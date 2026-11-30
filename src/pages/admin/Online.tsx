@@ -4,6 +4,7 @@ import { NavBar, Segmented, EmptyState, useConfirm, Avatar, Sheet } from '../../
 import { useBulk, Pick, BulkBar, useBulkDelete } from '../../components/BulkSelect'
 import { PERM_GROUPS, expandPerms } from '../../lib/perms'
 import { BADGE_STYLES, Badge } from '../../components/Badge'
+import { Fold } from '../../components/Fold'
 import { DirtyBanner } from '../../components/DirtyBanner'
 import { api, type AdminPerm } from '../../lib/api'
 import { formatDate } from '../../lib/format'
@@ -1144,7 +1145,7 @@ function UserForm({
         </p>
       </div>
 
-      <p className="form-section">身份与权限</p>
+      <Fold title="身份与权限" summary="身份、权限、身份铭牌">
 
       {editableRole ? (
         <div className="card" style={{ padding: 16, marginBottom: 16 }}>
@@ -1242,7 +1243,9 @@ function UserForm({
         <p className="field__hint">覆盖账号默认的身份铭牌；下方的「已拥有铭牌」是对方可自由搭配的铭牌。</p>
       </div>
 
-      <p className="form-section">关联关系</p>
+      </Fold>
+
+      <Fold title="关联关系" summary="绑定成员页">
 
       <div className="field">
         <label className="field__label" htmlFor="user-member">
@@ -1267,7 +1270,9 @@ function UserForm({
         </p>
       </div>
 
-      <p className="form-section">称号与外观</p>
+      </Fold>
+
+      <Fold title="资产（称号 / 铭牌 / 头像框 / 积分 / 合作伙伴）" summary="称号、铭牌、头像框、积分、合作">
 
       <div className="card" style={{ padding: 16, marginBottom: 16 }}>
         <p className="t-caption faint">发放时长</p>
@@ -1558,7 +1563,10 @@ function UserForm({
       </div>
 
       <div className="card" style={{ padding: 16, marginBottom: 16 }}>
-        <p className="t-caption faint">发放积分</p>
+        <p className="t-caption faint">积分</p>
+        <p className="field__hint" style={{ marginTop: 4 }}>
+          当前：{user.points ?? 0} 积分 · {user.memberPoints ?? 0} 会员积分
+        </p>
         <div className="row gap-2" style={{ marginTop: 10 }}>
           <input
             className="input"
@@ -1599,7 +1607,9 @@ function UserForm({
         </div>
       </div>
 
-      <p className="form-section">昵称与安全</p>
+      </Fold>
+
+      <Fold title="昵称与安全" summary="昵称、密码、删除">
 
       <div className="field">
         <label className="field__label" htmlFor="user-name">
@@ -1652,6 +1662,8 @@ function UserForm({
           {isSelf ? '不能删除自己的账号。' : '总管理员账号不能删除。'}
         </p>
       )}
+      </Fold>
+
     </Sheet>
   )
 }

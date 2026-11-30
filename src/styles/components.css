@@ -5085,3 +5085,55 @@ html[data-motion="performance"] .ptr__spinner--busy {
   align-items: center;
   gap: 5px;
 }
+
+/* 折叠分区 */
+.fold {
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  background: var(--glass-surface);
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.fold__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  background: none;
+  border: 0;
+  text-align: left;
+}
+
+.fold__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.fold__summary {
+  flex: 1;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold__chev {
+  margin-left: auto;
+  color: var(--text-3);
+  transition: transform var(--dur-fast) var(--ease);
+  display: grid;
+  place-items: center;
+}
+
+.fold__chev--open {
+  transform: rotate(180deg);
+}
+
+.fold__body {
+  padding: 0 16px 16px;
+}

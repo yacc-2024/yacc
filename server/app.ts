@@ -3467,8 +3467,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           `SELECT u.id, u.uid, u.name, u.avatar, u.title, u.titles, u.shown_titles, u.role, u.verified, u.created_at,
                   u.badge_style, u.title_styles, u.avatar_frame, u.avatar_frame_until,
                   u.plates, u.title_expires, u.plate_expires, u.sponsor_until, u.member_id,
+                  IFNULL(s.points, 0) AS points, IFNULL(s.member_points, 0) AS member_points,
                   k.code AS key_code
            FROM users u
+           LEFT JOIN user_stats s ON s.user_id = u.id
            LEFT JOIN activation_keys k ON k.used_by = u.id
            ORDER BY u.uid ASC`,
         )
@@ -3503,6 +3505,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             }
           })(),
           sponsorUntil: (r.sponsor_until as string | null) ?? null,
+          points: Number(r.points ?? 0),
+          memberPoints: Number(r.member_points ?? 0),
           title: (r.title as string | null) ?? null,
           titles: parseTitles(r.titles as string | null, r.title as string | null),
           shownTitles: parseShown(
