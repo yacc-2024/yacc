@@ -763,6 +763,8 @@ interface AdminUser {
   skinVipUntil: string | null
   skinSvipUntil: string | null
   sponsorUntil: string | null
+  points: number
+  memberPoints: number
   titleStyles: Record<string, string>
   keyCode: string | null
   createdAt: string
