@@ -401,6 +401,26 @@ export function KeysPanel() {
               </button>
             )}
           </div>
+          {bulk.selecting && bulk.count > 0 ? (
+            <button
+              type="button"
+              className="btn btn--ghost btn--block"
+              style={{ marginTop: 10 }}
+              onClick={async () => {
+                const picked = keys
+                  .filter((k) => bulk.has(k.code) && !k.usedAt)
+                  .map((k) => k.code)
+                try {
+                  await navigator.clipboard.writeText(picked.join('\n'))
+                  toast(`已复制 ${picked.length} 个密钥`)
+                } catch {
+                  toast('复制失败，请手动选择', 'error')
+                }
+              }}
+            >
+              复制已选 {bulk.count} 个
+            </button>
+          ) : null}
           <div style={{ marginTop: 10 }}>
             {loading ? (
               <p className="t-caption faint">加载中…</p>
@@ -753,6 +773,16 @@ export function UsersPanel() {
   const askBulkDelete = useBulkDelete()
   const [bulkBusy, setBulkBusy] = useState(false)
   const [users, setUsers] = useState<AdminUser[]>([])
+  const [query, setQuery] = useState('')
+
+  const filtered = users.filter((u) => {
+    const q = query.trim().toLowerCase()
+    if (!q) return true
+    return (
+      u.name.toLowerCase().includes(q) ||
+      String(u.uid ?? '').toLowerCase().includes(q)
+    )
+  })
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<AdminUser | null>(null)
 
@@ -832,17 +862,26 @@ export function UsersPanel() {
           )}
         </div>
 
+        <input
+          className="input"
+          style={{ marginTop: 12 }}
+          placeholder="搜索昵称或数字 ID"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="搜索账号"
+        />
+
         {loading ? (
           <p className="t-caption faint" style={{ marginTop: 20 }}>
             加载中…
           </p>
-        ) : users.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <p className="t-caption faint" style={{ marginTop: 20 }}>
-            还没有账号。
+            {query ? '没有匹配的账号。' : '还没有账号。'}
           </p>
         ) : (
           <div className="list" style={{ marginTop: 16 }}>
-            {users.map((u) => (
+            {filtered.map((u) => (
               <div key={u.id} className="list__row">
                 {bulk.selecting ? (
                   <Pick
