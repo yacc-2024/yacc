@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { Suspense, lazy, useEffect, useRef } from 'react'
 import {
   Navigate,
   Outlet,
@@ -16,21 +16,23 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { useIsDesktop } from './hooks/useMediaQuery'
 import { RequireAdmin } from './components/guards'
 import { Home } from './pages/Home'
-import { About } from './pages/About'
-import { NewsList, EventsList } from './pages/News'
+const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })))
+const NewsList = lazy(() => import('./pages/News').then((m) => ({ default: m.NewsList })))
+const EventsList = lazy(() => import('./pages/News').then((m) => ({ default: m.EventsList })))
 import { Members } from './pages/Members'
-import { MemberDetail } from './pages/MemberDetail'
+const MemberDetail = lazy(() => import('./pages/MemberDetail').then((m) => ({ default: m.MemberDetail })))
 import { Works } from './pages/Works'
-import { Watch } from './pages/Watch'
-import { UserProfile } from './pages/UserProfile'
-import { Notifications } from './pages/Notifications'
-import { Devices } from './pages/Devices'
+const Watch = lazy(() => import('./pages/Watch').then((m) => ({ default: m.Watch })))
+const UserProfile = lazy(() => import('./pages/UserProfile').then((m) => ({ default: m.UserProfile })))
+const Notifications = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.Notifications })))
+const Devices = lazy(() => import('./pages/Devices').then((m) => ({ default: m.Devices })))
 import { Forum } from './pages/Forum'
-import { NewPost } from './pages/NewPost'
-import { PostDetail } from './pages/PostDetail'
+const NewPost = lazy(() => import('./pages/NewPost').then((m) => ({ default: m.NewPost })))
+const PostDetail = lazy(() => import('./pages/PostDetail').then((m) => ({ default: m.PostDetail })))
 import { Me } from './pages/Me'
-import { Login } from './pages/Login'
-import { Favorites, History } from './pages/Library'
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })))
+const Favorites = lazy(() => import('./pages/Library').then((m) => ({ default: m.Favorites })))
+const History = lazy(() => import('./pages/Library').then((m) => ({ default: m.History })))
 import {
   Settings,
   ProfileSettings,
@@ -38,19 +40,21 @@ import {
   AppearanceSettings,
   Version,
 } from './pages/Account'
-import { Store } from './pages/Store'
-import { Sponsors } from './pages/Sponsors'
-import { FollowList } from './pages/FollowList'
-import { PrivacySettings } from './pages/PrivacySettings'
-import { ProductsAdmin } from './pages/admin/Products'
-import { TasksAdmin } from './pages/admin/Tasks'
-import { AdminIndex } from './pages/admin/Index'
-import { HomeEdit, AboutEdit } from './pages/admin/ContentEdit'
-import { MembersAdmin } from './pages/admin/MembersAdmin'
-import { WorksAdmin } from './pages/admin/WorksAdmin'
-import { DataAdmin } from './pages/admin/DataAdmin'
-import { AccountsAdmin, CommentsAdmin } from './pages/admin/Online'
-import { ChangelogAdmin } from './pages/admin/Changelog'
+const Store = lazy(() => import('./pages/Store').then((m) => ({ default: m.Store })))
+const Sponsors = lazy(() => import('./pages/Sponsors').then((m) => ({ default: m.Sponsors })))
+const FollowList = lazy(() => import('./pages/FollowList').then((m) => ({ default: m.FollowList })))
+const PrivacySettings = lazy(() => import('./pages/PrivacySettings').then((m) => ({ default: m.PrivacySettings })))
+const ProductsAdmin = lazy(() => import('./pages/admin/Products').then((m) => ({ default: m.ProductsAdmin })))
+const TasksAdmin = lazy(() => import('./pages/admin/Tasks').then((m) => ({ default: m.TasksAdmin })))
+const AdminIndex = lazy(() => import('./pages/admin/Index').then((m) => ({ default: m.AdminIndex })))
+const HomeEdit = lazy(() => import('./pages/admin/ContentEdit').then((m) => ({ default: m.HomeEdit })))
+const AboutEdit = lazy(() => import('./pages/admin/ContentEdit').then((m) => ({ default: m.AboutEdit })))
+const MembersAdmin = lazy(() => import('./pages/admin/MembersAdmin').then((m) => ({ default: m.MembersAdmin })))
+const WorksAdmin = lazy(() => import('./pages/admin/WorksAdmin').then((m) => ({ default: m.WorksAdmin })))
+const DataAdmin = lazy(() => import('./pages/admin/DataAdmin').then((m) => ({ default: m.DataAdmin })))
+const AccountsAdmin = lazy(() => import('./pages/admin/Online').then((m) => ({ default: m.AccountsAdmin })))
+const CommentsAdmin = lazy(() => import('./pages/admin/Online').then((m) => ({ default: m.CommentsAdmin })))
+const ChangelogAdmin = lazy(() => import('./pages/admin/Changelog').then((m) => ({ default: m.ChangelogAdmin })))
 
 /** 记住每个历史记录项的滚动位置，返回时还原 */
 function ScrollMemory() {
@@ -163,6 +167,7 @@ export function App() {
         }}
       >
       <ErrorBoundary>
+      <Suspense fallback={<PageSkeleton />}>
       <Routes>
       <Route element={<TabLayout />}>
         <Route index element={<Home />} />
@@ -229,6 +234,7 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       </Routes>
+      </Suspense>
       </ErrorBoundary>
       </RefreshGate>
 

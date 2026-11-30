@@ -249,11 +249,26 @@ export const api = {
   },
 
   /** 内容不是信封结构，单独处理 */
+  /** 先返回本地缓存让界面立刻出现，同时在后台拉最新内容 */
   async getContent(): Promise<{ content: unknown; publishedAt: string | null } | null> {
+    const cached = readCache<{ content: unknown; publishedAt: string | null }>('content', 7 * 86400_000)
+    if (cached) {
+      void fetch(`${API_BASE}/api/content`, { headers: authHeader() })
+        .then(async (res) => {
+          if (!res.ok) return
+          const fresh = { content: await res.json(), publishedAt: res.headers.get('x-published-at') }
+          writeCache('content', fresh)
+        })
+        .catch(() => {})
+      return cached
+    }
+
     const res = await fetch(`${API_BASE}/api/content`, { headers: authHeader() })
     if (res.status === 404) return null
     if (!res.ok) throw new ApiError('内容加载失败', res.status)
-    return { content: await res.json(), publishedAt: res.headers.get('x-published-at') }
+    const fresh = { content: await res.json(), publishedAt: res.headers.get('x-published-at') }
+    writeCache('content', fresh)
+    return fresh
   },
 
   login: (name: string, password: string, options?: { replace?: boolean; device?: string }) =>
