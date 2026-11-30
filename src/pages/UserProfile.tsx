@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, Avatar, EmptyState, Sheet, useConfirm } from '../components/ui'
 import { TitleBadges } from '../components/Badge'
+import { PartnerMark } from '../components/PartnerMark'
 import { Spinner, usePageRefresh } from '../components/PullToRefresh'
 import { EpisodeRow } from '../components/media'
 import { Icon } from '../components/Icon'
@@ -200,7 +201,10 @@ export function UserProfile() {
 
             {user.isSponsor && user.profileStyle !== 'sponsor' ? (
               <div className="sponsor-card">
-                <span className="sponsor-card__badge">赞助者</span>
+                <span className="sponsor-card__badge">
+                  <PartnerMark size={16} />
+                  合作伙伴
+                </span>
                 <p className="sponsor-card__text">
                   感谢 {user.name} 对 YACC 创作组的支持
                 </p>

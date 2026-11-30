@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon'
 import { rolesOf, seasonsSorted } from '../lib/selectors'
 import type { Member } from '../data/schema'
 import { api } from '../lib/api'
+import { PartnerMark } from '../components/PartnerMark'
 
 export interface MemberLink {
   memberId: string
@@ -155,7 +156,9 @@ export function Members() {
 
       <div style={{ padding: '0 var(--gutter)' }}>
         <Link to="/sponsors" className="sponsor-entry">
-          <span className="sponsor-entry__icon">★</span>
+          <span className="sponsor-entry__icon">
+            <PartnerMark size={26} />
+          </span>
           <span className="grow">
             <span className="sponsor-entry__title">合作伙伴</span>
             <span className="sponsor-entry__sub">

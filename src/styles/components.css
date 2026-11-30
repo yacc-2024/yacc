@@ -5060,3 +5060,28 @@ html[data-motion="performance"] .ptr__spinner--busy {
   color: rgba(255, 233, 192, 0.8);
   letter-spacing: 0.2px;
 }
+
+/* 合作伙伴徽章 */
+.partner-mark {
+  display: block;
+}
+
+.sponsor-entry {
+  border-radius: 26px;
+}
+
+.sponsor-entry__icon {
+  background: rgba(255, 255, 255, 0.75);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  box-shadow: 0 2px 10px rgba(180, 140, 50, 0.35);
+}
+
+.sponsor-card__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
