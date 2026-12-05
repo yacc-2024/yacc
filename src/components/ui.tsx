@@ -125,7 +125,7 @@ export function TabBar() {
       onPointerUp={(e) => settle(moved.current ? e.clientX : null)}
       onPointerCancel={() => settle(null)}
     >
-      {glass ? <span className="tabbar__lens" aria-hidden="true" /> : null}
+      {glass && pressed ? <span className="tabbar__lens" aria-hidden="true" /> : null}
       {TABS.map((t, i) => {
         const isCompose = compose && i === 2
         return (

@@ -5170,9 +5170,13 @@ html[data-dock='glass'] .tabbar__item {
   color: rgba(255, 255, 255, 0.66);
 }
 
+/* 静止时保留网站原有的选中块，保证大小与位置完全一致 */
 html[data-dock='glass'] .tabbar__item[aria-current='page'] {
-  background: transparent;
   color: var(--accent);
+}
+
+html[data-dock='glass'] .tabbar.is-pressed .tabbar__item[aria-current='page'] {
+  background: transparent;
 }
 
 html[data-dock='glass'] .tabbar__item[aria-current='page'] .tabbar__label {
