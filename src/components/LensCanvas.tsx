@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { captureStrip, setLensStatus, type Strip } from '../lib/lens'
+import { captureStrip, getPrefetchedStrip, setLensStatus, type Strip } from '../lib/lens'
 
 const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'
 const FS = `precision highp float;
@@ -72,6 +72,12 @@ export function LensCanvas({
     let cancelled = false
     const grab = async () => {
       if (stripRef.current) return
+      const cached = getPrefetchedStrip()
+      if (cached) {
+        stripRef.current = cached
+        setLensStatus('ok')
+        return
+      }
       const strip = await captureStrip(300)
       if (!cancelled && strip) stripRef.current = strip
     }

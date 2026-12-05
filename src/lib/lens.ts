@@ -31,6 +31,8 @@ function loadLib(): Promise<boolean> {
   return libPromise
 }
 
+let prefetched: Strip | null = null
+
 export interface Strip {
   canvas: HTMLCanvasElement
   /** 截取区域在视口中的顶部坐标 */
@@ -39,6 +41,16 @@ export interface Strip {
 }
 
 /** 截取视口底部一条，用作透镜纹理；失败返回 null */
+/** 预取一次，供 TabBar / LensCanvas 共用 */
+export async function prefetchStrip(height = 300): Promise<void> {
+  if (prefetched) return
+  prefetched = await captureStrip(height)
+}
+
+export function getPrefetchedStrip(): Strip | null {
+  return prefetched
+}
+
 export async function captureStrip(height = 280): Promise<Strip | null> {
   setLensStatus('loading')
   const ok = await loadLib()
@@ -51,6 +63,10 @@ export async function captureStrip(height = 280): Promise<Strip | null> {
   }).html2canvas
   const h = Math.min(height, window.innerHeight)
   const top = window.innerHeight - h
+  // 截图时把底栏藏起来，避免透镜采到“底栏自己”
+  const bar = document.querySelector<HTMLElement>('.tabbar')
+  const prevVisibility = bar ? bar.style.visibility : ''
+  if (bar) bar.style.visibility = 'hidden'
   try {
     const shot = await h2c(document.body, {
       backgroundColor: null,
@@ -69,5 +85,7 @@ export async function captureStrip(height = 280): Promise<Strip | null> {
   } catch {
     setLensStatus('fail')
     return null
+  } finally {
+    if (bar) bar.style.visibility = prevVisibility
   }
 }

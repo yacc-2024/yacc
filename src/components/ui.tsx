@@ -15,6 +15,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
 import { getDock, getRefraction, type DockMode } from '../lib/dock'
 import { LensCanvas, type LensGeometry } from './LensCanvas'
+import { prefetchStrip } from '../lib/lens'
 
 /* ---------------- TabBar ---------------- */
 
@@ -50,6 +51,13 @@ export function TabBar() {
     window.addEventListener('yacc:dock', read)
     return () => window.removeEventListener('yacc:dock', read)
   }, [])
+
+  // Liquid Glass 开启折射时，空闲就先把底栏附近的画面截好
+  useEffect(() => {
+    if (!(glass && refraction)) return
+    const t = window.setTimeout(() => void prefetchStrip(300), 1500)
+    return () => window.clearTimeout(t)
+  }, [glass, refraction])
 
   // 每帧把透镜的几何写给 WebGL（位置/大小/放大程度）
   useEffect(() => {
@@ -88,9 +96,7 @@ export function TabBar() {
       const item = nav.querySelector<HTMLElement>('[aria-current="page"]')
       const rect = nav.getBoundingClientRect()
       if (!item) return
-      // 论坛发帖态时，透镜按圆圈加号的尺寸起步
-      const circle = item.querySelector<HTMLElement>('.tabbar__compose')
-      const r = (circle ?? item).getBoundingClientRect()
+      const r = item.getBoundingClientRect()
       setPill({ w: r.width, h: r.height, x: r.left - rect.left + r.width / 2 })
     }
     measure()
