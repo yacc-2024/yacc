@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,7 +53,7 @@ float sdPill(float2 p, float2 hs, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-half4 main(float2 p) {
+float4 main(float2 p) {
     float rad = min(uRadius.x, uRadius.y);
     float d = sdPill(p - uCenter, uRadius, rad);
     if (d > 0.7) {
@@ -75,14 +75,14 @@ half4 main(float2 p) {
     // 彩边
     float2 ca = -n * k * 1.6 * uAmount;
 
-    half4 c = half4(
+    float4 c = float4(
         content.eval(q + off + ca).r,
         content.eval(q + off).g,
         content.eval(q + off - ca).b,
         1.0
     );
     float rim = 1.0 - smoothstep(0.0, 1.8, -d);
-    c.rgb = mix(c.rgb, half3(1.0), half(rim * 0.5));
+    c.rgb = mix(c.rgb, float3(1.0), rim * 0.5);
     return c;
 }
 """
@@ -159,11 +159,11 @@ fun Demo() {
                                 .fillMaxWidth()
                                 .height(130.dp)
                                 .background(
-                                    brush = ShaderBrush(
-                                        androidx.compose.ui.graphics.LinearGradient(
-                                            0f to Color(0xFFFF9A76),
-                                            0.55f to Color(0xFF8A5CFF),
-                                            1f to Color(0xFF4DBDF5),
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color(0xFFFF9A76),
+                                            Color(0xFF8A5CFF),
+                                            Color(0xFF4DBDF5),
                                         )
                                     ),
                                     shape = RoundedCornerShape(18.dp)
