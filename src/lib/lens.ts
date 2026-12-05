@@ -9,8 +9,8 @@ export function getLensStatus(): LensStatus {
   return status
 }
 
-export function setLensStatus(next: LensStatus): void {
-  status = next
+export function setLensStatus(next: LensStatus | ((cur: LensStatus) => LensStatus)): void {
+  status = typeof next === 'function' ? next(status) : next
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('yacc:lens'))
 }
 
@@ -53,6 +53,8 @@ export function getPrefetchedStrip(): Strip | null {
 
 export async function captureStrip(height = 280): Promise<Strip | null> {
   setLensStatus('loading')
+  // 看门狗：截图卡住时 4 秒后判定失败，避免一直“准备中”
+  const watchdog = window.setTimeout(() => setLensStatus((cur) => (cur === 'loading' ? 'fail' : cur)), 4000)
   const ok = await loadLib()
   if (!ok) {
     setLensStatus('fail')
@@ -80,9 +82,11 @@ export async function captureStrip(height = 280): Promise<Strip | null> {
       scrollY: -window.scrollY,
       logging: false,
     })
+    window.clearTimeout(watchdog)
     setLensStatus('ok')
     return { canvas: shot, top, height: h }
   } catch {
+    window.clearTimeout(watchdog)
     setLensStatus('fail')
     return null
   } finally {

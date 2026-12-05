@@ -8,7 +8,7 @@ import { api } from '../lib/api'
 import { ACCENTS, getAccent, setAccent } from '../lib/accent'
 import { Slider } from '../components/Slider'
 import { getDock, setDock, getRefraction, setRefraction } from '../lib/dock'
-import { getLensStatus, type LensStatus } from '../lib/lens'
+import { getLensStatus, prefetchStrip, type LensStatus } from '../lib/lens'
 import {
   getGlassAlpha,
   setGlassAlpha,
@@ -754,6 +754,10 @@ export function AppearanceSettings() {
                     setRefraction(true)
                     setRefractionState(true)
                   }
+                  if (next === 'glass') {
+                    // 在设置页就立即开始截屏，状态马上能显示
+                    void prefetchStrip(300)
+                  }
                   window.dispatchEvent(new Event('yacc:dock'))
                 }}
               >
@@ -773,7 +777,7 @@ export function AppearanceSettings() {
                       ? '准备中…'
                       : lensStatus === 'fail'
                         ? '不可用（已退回普通透镜）'
-                        : '未启用'}
+                        : '等待截图（拖动底栏后生效）'}
                 </span>
               </span>
               <input
@@ -782,6 +786,7 @@ export function AppearanceSettings() {
                 onChange={(e) => {
                   setRefraction(e.target.checked)
                   setRefractionState(e.target.checked)
+                  if (e.target.checked) void prefetchStrip(300)
                 }}
               />
             </label>
