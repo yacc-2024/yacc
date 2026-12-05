@@ -747,8 +747,13 @@ export function AppearanceSettings() {
                 className="chip"
                 aria-pressed={dockMode === value}
                 onClick={() => {
-                  setDock(value as 'classic' | 'glass')
-                  setDockMode(value as 'classic' | 'glass')
+                  const next = value as 'classic' | 'glass'
+                  setDock(next)
+                  setDockMode(next)
+                  if (next === 'glass' && !refraction) {
+                    setRefraction(true)
+                    setRefractionState(true)
+                  }
                   window.dispatchEvent(new Event('yacc:dock'))
                 }}
               >
@@ -782,6 +787,8 @@ export function AppearanceSettings() {
             </label>
           ) : null}
 
+          {dockMode === 'classic' ? (
+          <>
           <div
             className="glass-demo"
             aria-hidden="true"
@@ -828,6 +835,12 @@ export function AppearanceSettings() {
           <p className="field__hint" style={{ marginTop: 8 }}>
             模糊度越高越柔和，透明度越低越能看清背后的内容。默认 {DEFAULT_BLUR}px / {DEFAULT_ALPHA}%。
           </p>
+          </>
+          ) : (
+            <p className="field__hint">
+              Liquid Glass 使用固定光学参数（模糊与折射由着色器计算），毛玻璃选项仅在经典样式下可用。
+            </p>
+          )}
         </section>
 
         <section className="section">
