@@ -3,7 +3,14 @@ package org.yacc.glassdemo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import org.yacc.glassdemo.liquid.lens
 import org.yacc.glassdemo.liquid.vibrancy
 import top.yukonga.miuix.kmp.blur.blur
@@ -146,53 +154,134 @@ fun App() {
             }
         }
 
-        // 底栏
-        Row(
+        // 底栏：外层深色玻璃 + 会移动/放大的选中透镜
+        var barWidth by remember { mutableFloatStateOf(0f) }
+        var pressed by remember { mutableStateOf(false) }
+        var dragPx by remember { mutableFloatStateOf(0f) }
+        val slot = if (barWidth > 0f) barWidth / TABS.size else 0f
+        val baseCenter = slot * (tab + 0.5f)
+        val grow by animateFloatAsState(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+            label = "grow",
+        )
+        val centerX by animateFloatAsState(
+            targetValue = baseCenter + dragPx,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
+            label = "center",
+        )
+        val pillW = slot * 0.86f * (1f + 0.5f * grow)
+        val pillH = 50.dp * (1f + 0.55f * grow)
+
+        Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 14.dp)
                 .padding(bottom = 18.dp)
                 .fillMaxWidth()
                 .height(64.dp)
-                .then(
-                    if (shaderOk) {
-                        Modifier.drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { CircleShape },
-                            effects = {
-                                vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
-                                lens(
-                                    refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
-                                    chromaticAberration = 1.6f,
-                                )
-                            },
-                            onDrawSurface = { drawRect(Color(0x8C16161A)) },
-                        )
-                    } else {
-                        Modifier.background(Color(0xE616161A), CircleShape)
-                    }
-                ),
-            verticalAlignment = Alignment.CenterVertically,
+                .onGloballyPositioned { barWidth = it.size.width.toFloat() }
         ) {
-            TABS.forEachIndexed { i, label ->
+            // 底栏本体：轻微模糊的深色玻璃，不做夸张折射
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (shaderOk) {
+                            Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { CircleShape },
+                                effects = {
+                                    vibrancy()
+                                    blur(3.dp.toPx(), 3.dp.toPx())
+                                },
+                                onDrawSurface = { drawRect(Color(0x9916161A)) },
+                            )
+                        } else {
+                            Modifier.background(Color(0xE616161A), CircleShape)
+                        }
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { }
+
+            // 选中透镜：按住放大，可拖动
+            if (slot > 0f) {
                 Box(
                     Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable { tab = i },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            if (i == 2 && tab == 2) "＋" else label.take(1),
-                            color = if (i == tab) ACCENT else Color(0xB3FFFFFF),
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
+                        .offset {
+                            IntOffset(
+                                (centerX - pillW / 2f).roundToInt(),
+                                ((64.dp.toPx() - pillH.toPx()) / 2f).roundToInt(),
+                            )
+                        }
+                        .size(with(androidx.compose.ui.platform.LocalDensity.current) { pillW.toDp() },
+                              pillH)
+                        .then(
+                            if (shaderOk) {
+                                Modifier.drawBackdrop(
+                                    backdrop = backdrop,
+                                    shape = { CircleShape },
+                                    effects = {
+                                        vibrancy()
+                                        blur(1.dp.toPx(), 1.dp.toPx())
+                                        lens(
+                                            refractionHeight = 18.dp.toPx(),
+                                            refractionAmount = 18.dp.toPx(),
+                                            chromaticAberration = 0.5f,
+                                        )
+                                    },
+                                    onDrawSurface = { drawRect(Color.White.copy(alpha = 0.10f)) },
+                                )
+                            } else {
+                                Modifier.background(Color.White.copy(alpha = 0.14f), CircleShape)
+                            }
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(label, color = if (i == tab) ACCENT else Color(0xB3FFFFFF), fontSize = 10.sp)
+                )
+            }
+
+            // 图标层（可点击、可拖动）
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { pressed = true },
+                            onDragEnd = {
+                                pressed = false
+                                if (slot > 0f) {
+                                    val target = ((baseCenter + dragPx) / slot).toInt().coerceIn(0, TABS.size - 1)
+                                    tab = target
+                                }
+                                dragPx = 0f
+                            },
+                            onDragCancel = { pressed = false; dragPx = 0f },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                pressed = true
+                                dragPx += amount.x
+                            },
+                        )
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TABS.forEachIndexed { i, label ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { tab = i },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                if (i == 2 && tab == 2) "＋" else label.take(1),
+                                color = if (i == tab) ACCENT else Color(0xB3FFFFFF),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(label, color = if (i == tab) ACCENT else Color(0xB3FFFFFF), fontSize = 10.sp)
+                        }
                     }
                 }
             }
