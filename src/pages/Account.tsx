@@ -8,6 +8,7 @@ import { api } from '../lib/api'
 import { ACCENTS, getAccent, setAccent } from '../lib/accent'
 import { Slider } from '../components/Slider'
 import { getDock, setDock, getRefraction, setRefraction } from '../lib/dock'
+import { getLensStatus, type LensStatus } from '../lib/lens'
 import {
   getGlassAlpha,
   setGlassAlpha,
@@ -650,6 +651,13 @@ export function AppearanceSettings() {
   const [alpha, setAlpha] = useState(getGlassAlpha())
   const [dockMode, setDockMode] = useState(getDock())
   const [refraction, setRefractionState] = useState(getRefraction())
+  const [lensStatus, setLensStatusState] = useState<LensStatus>(getLensStatus())
+
+  useEffect(() => {
+    const read = () => setLensStatusState(getLensStatus())
+    window.addEventListener('yacc:lens', read)
+    return () => window.removeEventListener('yacc:lens', read)
+  }, [])
   const [pickerOpen, setPickerOpen] = useState(false)
 
   const onTheme = (value: ThemeMode) => {
@@ -751,7 +759,18 @@ export function AppearanceSettings() {
 
           {dockMode === 'glass' ? (
             <label className="between" style={{ marginBottom: 12 }}>
-              <span className="t-body">折射效果（实验）</span>
+              <span className="t-body">
+                折射效果（实验）
+                <span className="t-caption faint" style={{ marginLeft: 8 }}>
+                  {lensStatus === 'ok'
+                    ? '已就绪'
+                    : lensStatus === 'loading'
+                      ? '准备中…'
+                      : lensStatus === 'fail'
+                        ? '不可用（已退回普通透镜）'
+                        : '未启用'}
+                </span>
+              </span>
               <input
                 type="checkbox"
                 checked={refraction}

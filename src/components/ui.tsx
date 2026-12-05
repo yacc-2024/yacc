@@ -121,7 +121,6 @@ export function TabBar() {
     let best = activeIndex
     let bestDist = Infinity
     TABS.forEach((_t, i) => {
-      if (compose && i === 2) return
       const d = Math.abs(slotCenterLocal(i) - localX(clientX))
       if (d < bestDist) {
         bestDist = d

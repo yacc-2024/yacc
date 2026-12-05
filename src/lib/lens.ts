@@ -2,6 +2,18 @@
 
 let libPromise: Promise<boolean> | null = null
 
+export type LensStatus = 'idle' | 'loading' | 'ok' | 'fail'
+let status: LensStatus = 'idle'
+
+export function getLensStatus(): LensStatus {
+  return status
+}
+
+export function setLensStatus(next: LensStatus): void {
+  status = next
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('yacc:lens'))
+}
+
 function loadLib(): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false)
   const w = window as unknown as { html2canvas?: unknown }
@@ -28,8 +40,12 @@ export interface Strip {
 
 /** 截取视口底部一条，用作透镜纹理；失败返回 null */
 export async function captureStrip(height = 280): Promise<Strip | null> {
+  setLensStatus('loading')
   const ok = await loadLib()
-  if (!ok) return null
+  if (!ok) {
+    setLensStatus('fail')
+    return null
+  }
   const h2c = (window as unknown as {
     html2canvas: (el: Element, opt?: Record<string, unknown>) => Promise<HTMLCanvasElement>
   }).html2canvas
@@ -48,8 +64,10 @@ export async function captureStrip(height = 280): Promise<Strip | null> {
       scrollY: -window.scrollY,
       logging: false,
     })
+    setLensStatus('ok')
     return { canvas: shot, top, height: h }
   } catch {
+    setLensStatus('fail')
     return null
   }
 }

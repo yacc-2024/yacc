@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { captureStrip, type Strip } from '../lib/lens'
+import { captureStrip, setLensStatus, type Strip } from '../lib/lens'
 
 const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}'
 const FS = `precision highp float;
@@ -87,6 +87,7 @@ export function LensCanvas({
     if (!cv) return
     const gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: false })
     if (!gl) {
+      setLensStatus('fail')
       setFailed(true)
       return
     }
@@ -101,6 +102,7 @@ export function LensCanvas({
     gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS))
     gl.linkProgram(p)
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      setLensStatus('fail')
       setFailed(true)
       return
     }
