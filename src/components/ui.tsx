@@ -13,7 +13,8 @@ import {
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
-import { getDock, type DockMode } from '../lib/dock'
+import { getDock, getRefraction, type DockMode } from '../lib/dock'
+import { LensCanvas, type LensGeometry } from './LensCanvas'
 
 /* ---------------- TabBar ---------------- */
 
@@ -34,14 +35,47 @@ export function TabBar() {
   const [dragging, setDragging] = useState(false)
   const [lensX, setLensX] = useState<number | null>(null)
   const [pill, setPill] = useState({ w: 64, h: 46, x: 0 })
+  const [refraction, setRefraction] = useState(getRefraction())
+  const glass = mode === 'glass'
+  const geoRef = useRef<LensGeometry | null>(null)
+  const originRef = useRef({ x: 0, y: 0 })
   const moved = useRef(false)
   const startX = useRef(0)
 
   useEffect(() => {
-    const read = () => setMode(getDock())
+    const read = () => {
+      setMode(getDock())
+      setRefraction(getRefraction())
+    }
     window.addEventListener('yacc:dock', read)
     return () => window.removeEventListener('yacc:dock', read)
   }, [])
+
+  // 每帧把透镜的几何写给 WebGL（位置/大小/放大程度）
+  useEffect(() => {
+    if (!(glass && refraction && dragging)) return
+    let raf = 0
+    const loop = () => {
+      const nav = navRef.current
+      if (nav) {
+        const rect = nav.getBoundingClientRect()
+        originRef.current = { x: rect.left - 18, y: rect.top - 26 }
+        const a = pill.w * 0.25
+        const grow = 1
+        geoRef.current = {
+          cx: (lensX ?? pill.x) + 18,
+          cy: rect.height / 2 + 26,
+          hw: (pill.w * 1.5) / 2,
+          hh: (pill.h * 1.68) / 2,
+          grow,
+        }
+        void a
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [glass, refraction, dragging, lensX, pill])
 
   const activeIndex = TABS.findIndex((t) =>
     t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to),
@@ -64,7 +98,6 @@ export function TabBar() {
     return () => window.removeEventListener('resize', measure)
   }, [location.pathname])
   const compose = activeIndex === 2 && location.pathname.startsWith('/forum')
-  const glass = mode === 'glass'
 
   const localX = (clientX: number) => {
     const el = navRef.current
@@ -133,7 +166,14 @@ export function TabBar() {
       onPointerUp={(e) => settle(moved.current ? e.clientX : null)}
       onPointerCancel={() => settle(null)}
     >
-      {glass && dragging ? <span className="tabbar__lens" aria-hidden="true" /> : null}
+      {glass && dragging ? (
+        <>
+          {refraction ? (
+            <LensCanvas geoRef={geoRef} originRef={originRef} active={dragging} />
+          ) : null}
+          <span className="tabbar__lens" aria-hidden="true" />
+        </>
+      ) : null}
       {TABS.map((t, i) => {
         const isCompose = compose && i === 2
         return (

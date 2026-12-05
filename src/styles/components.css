@@ -5213,3 +5213,18 @@ html[data-dock='glass'] .tabbar.is-pressed .tabbar__lens {
 html[data-dock='glass'] .page {
   padding-bottom: calc(62px + 14px + env(safe-area-inset-bottom, 0px) + 26px);
 }
+
+/* 透镜画布覆盖底栏区域 */
+.dock-lens-gl {
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  top: -26px;
+  bottom: -26px;
+  width: calc(100% + 36px);
+  height: calc(100% + 52px);
+  pointer-events: none;
+  z-index: 5;
+}
+
+html[data-dock='glass'] .tabbar.is-pressed { overflow: visible; }

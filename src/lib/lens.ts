@@ -1,0 +1,55 @@
+/** 底栏折射用的背景纹理：只截底栏附近一小条，带超时保护 */
+
+let libPromise: Promise<boolean> | null = null
+
+function loadLib(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false)
+  const w = window as unknown as { html2canvas?: unknown }
+  if (w.html2canvas) return Promise.resolve(true)
+  if (libPromise) return libPromise
+  libPromise = new Promise((resolve) => {
+    const s = document.createElement('script')
+    s.src = '/vendor/html2canvas.min.js'
+    s.async = true
+    s.onload = () => resolve(Boolean((window as unknown as { html2canvas?: unknown }).html2canvas))
+    s.onerror = () => resolve(false)
+    document.head.appendChild(s)
+    window.setTimeout(() => resolve(Boolean((window as unknown as { html2canvas?: unknown }).html2canvas)), 5000)
+  })
+  return libPromise
+}
+
+export interface Strip {
+  canvas: HTMLCanvasElement
+  /** 截取区域在视口中的顶部坐标 */
+  top: number
+  height: number
+}
+
+/** 截取视口底部一条，用作透镜纹理；失败返回 null */
+export async function captureStrip(height = 280): Promise<Strip | null> {
+  const ok = await loadLib()
+  if (!ok) return null
+  const h2c = (window as unknown as {
+    html2canvas: (el: Element, opt?: Record<string, unknown>) => Promise<HTMLCanvasElement>
+  }).html2canvas
+  const h = Math.min(height, window.innerHeight)
+  const top = window.innerHeight - h
+  try {
+    const shot = await h2c(document.body, {
+      backgroundColor: null,
+      x: 0,
+      y: top,
+      width: window.innerWidth,
+      height: h,
+      windowWidth: window.innerWidth,
+      windowHeight: window.innerHeight,
+      scrollX: 0,
+      scrollY: -window.scrollY,
+      logging: false,
+    })
+    return { canvas: shot, top, height: h }
+  } catch {
+    return null
+  }
+}

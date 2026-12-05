@@ -7,7 +7,7 @@ import { formatDate } from '../lib/format'
 import { api } from '../lib/api'
 import { ACCENTS, getAccent, setAccent } from '../lib/accent'
 import { Slider } from '../components/Slider'
-import { getDock, setDock } from '../lib/dock'
+import { getDock, setDock, getRefraction, setRefraction } from '../lib/dock'
 import {
   getGlassAlpha,
   setGlassAlpha,
@@ -649,6 +649,7 @@ export function AppearanceSettings() {
   const [accent, setAccentValue] = useState(getAccent())
   const [alpha, setAlpha] = useState(getGlassAlpha())
   const [dockMode, setDockMode] = useState(getDock())
+  const [refraction, setRefractionState] = useState(getRefraction())
   const [pickerOpen, setPickerOpen] = useState(false)
 
   const onTheme = (value: ThemeMode) => {
@@ -725,7 +726,7 @@ export function AppearanceSettings() {
         </section>
 
         <section className="section">
-          <h2 className="field__label">Liquid Glass</h2>
+          <h2 className="field__label">界面UI样式</h2>
 
           <div className="row gap-2" style={{ marginBottom: 12 }}>
             {[
@@ -747,6 +748,20 @@ export function AppearanceSettings() {
               </button>
             ))}
           </div>
+
+          {dockMode === 'glass' ? (
+            <label className="between" style={{ marginBottom: 12 }}>
+              <span className="t-body">折射效果（实验）</span>
+              <input
+                type="checkbox"
+                checked={refraction}
+                onChange={(e) => {
+                  setRefraction(e.target.checked)
+                  setRefractionState(e.target.checked)
+                }}
+              />
+            </label>
+          ) : null}
 
           <div
             className="glass-demo"
