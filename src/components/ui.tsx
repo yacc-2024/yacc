@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
+import { getDock, type DockMode } from '../lib/dock'
 
 /* ---------------- TabBar ---------------- */
 
@@ -26,33 +27,117 @@ const TABS: Array<{ to: string; label: string; icon: IconName }> = [
 export function TabBar() {
   const navigate = useNavigate()
   const location = useLocation()
+  const navRef = useRef<HTMLElement | null>(null)
+  const [mode, setMode] = useState<DockMode>(getDock())
+  const [pressed, setPressed] = useState(false)
+  const [lensX, setLensX] = useState<number | null>(null)
+  const moved = useRef(false)
+  const startX = useRef(0)
+
+  useEffect(() => {
+    const read = () => setMode(getDock())
+    window.addEventListener('yacc:dock', read)
+    return () => window.removeEventListener('yacc:dock', read)
+  }, [])
+
+  const activeIndex = TABS.findIndex((t) =>
+    t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to),
+  )
+  const compose = activeIndex === 2 && location.pathname.startsWith('/forum')
+  const glass = mode === 'glass'
+
+  const localX = (clientX: number) => {
+    const el = navRef.current
+    if (!el) return 0
+    const rect = el.getBoundingClientRect()
+    return Math.max(8, Math.min(rect.width - 8, clientX - rect.left))
+  }
+
+  const slotCenterLocal = (index: number) => {
+    const el = navRef.current
+    if (!el) return 0
+    const rect = el.getBoundingClientRect()
+    return (rect.width / TABS.length) * (index + 0.5)
+  }
+
+  const settle = (clientX: number | null) => {
+    setPressed(false)
+    setLensX(null)
+    if (!glass || clientX === null) return
+    let best = activeIndex
+    let bestDist = Infinity
+    TABS.forEach((_t, i) => {
+      if (compose && i === 2) return
+      const d = Math.abs(slotCenterLocal(i) - localX(clientX))
+      if (d < bestDist) {
+        bestDist = d
+        best = i
+      }
+    })
+    if (best !== activeIndex) navigate(TABS[best].to)
+  }
+
+  const lensStyle: React.CSSProperties | undefined = glass
+    ? {
+        ['--lx' as string]: `${
+          lensX ?? slotCenterLocal(Math.max(0, activeIndex))
+        }px`,
+      }
+    : undefined
+
   return (
-    <nav className="tabbar" aria-label="主导航">
-      {TABS.map((t) => {
-        const active = t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to)
-        const compose = t.to === '/forum' && active
+    <nav
+      ref={navRef}
+      className={`tabbar${glass ? ' tabbar--glass' : ''}${pressed ? ' is-pressed' : ''}`}
+      aria-label="主导航"
+      data-no-refresh
+      style={lensStyle}
+      onPointerDown={(e) => {
+        if (!glass) return
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        moved.current = false
+        startX.current = e.clientX
+        setPressed(true)
+        setLensX(localX(e.clientX))
+      }}
+      onPointerMove={(e) => {
+        if (!glass || !pressed) return
+        if (Math.abs(e.clientX - startX.current) > 8) moved.current = true
+        setLensX(localX(e.clientX))
+      }}
+      onPointerUp={(e) => settle(moved.current ? e.clientX : null)}
+      onPointerCancel={() => settle(null)}
+    >
+      {glass ? <span className="tabbar__lens" aria-hidden="true" /> : null}
+      {TABS.map((t, i) => {
+        const isCompose = compose && i === 2
         return (
           <NavLink
             key={t.to}
             to={t.to}
             end={t.to === '/'}
             className="tabbar__item"
-            aria-label={compose ? '发帖' : t.label}
+            aria-label={isCompose ? '发帖' : t.label}
             onClick={(e) => {
-              if (compose) {
+              if (moved.current) {
+                e.preventDefault()
+                moved.current = false
+                return
+              }
+              if (isCompose) {
                 e.preventDefault()
                 navigate('/forum/new')
               }
             }}
           >
-            {compose ? (
+            {isCompose ? (
               <span className="tabbar__compose">
                 <Icon name="plus" size={22} />
               </span>
             ) : (
               <Icon name={t.icon} size={24} />
             )}
-            <span className="tabbar__label">{compose ? '发帖' : t.label}</span>
+            <span className="tabbar__label">{isCompose ? '发帖' : t.label}</span>
           </NavLink>
         )
       })}

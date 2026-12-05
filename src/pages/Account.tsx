@@ -7,6 +7,7 @@ import { formatDate } from '../lib/format'
 import { api } from '../lib/api'
 import { ACCENTS, getAccent, setAccent } from '../lib/accent'
 import { Slider } from '../components/Slider'
+import { getDock, setDock } from '../lib/dock'
 import {
   getGlassAlpha,
   setGlassAlpha,
@@ -647,6 +648,7 @@ export function AppearanceSettings() {
   const [blur, setBlur] = useState(getGlassBlur())
   const [accent, setAccentValue] = useState(getAccent())
   const [alpha, setAlpha] = useState(getGlassAlpha())
+  const [dockMode, setDockMode] = useState(getDock())
   const [pickerOpen, setPickerOpen] = useState(false)
 
   const onTheme = (value: ThemeMode) => {
@@ -770,6 +772,33 @@ export function AppearanceSettings() {
 
           <p className="field__hint" style={{ marginTop: 8 }}>
             模糊度越高越柔和，透明度越低越能看清背后的内容。默认 {DEFAULT_BLUR}px / {DEFAULT_ALPHA}%。
+          </p>
+        </section>
+
+        <section className="section">
+          <h2 className="field__label">底栏样式</h2>
+          <div className="row gap-2" style={{ marginTop: 8 }}>
+            {[
+              ['classic', '经典'],
+              ['glass', '液态玻璃（实验）'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className="chip"
+                aria-pressed={dockMode === value}
+                onClick={() => {
+                  setDock(value as 'classic' | 'glass')
+                  setDockMode(value as 'classic' | 'glass')
+                  window.dispatchEvent(new Event('yacc:dock'))
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="field__hint" style={{ marginTop: 8 }}>
+            液态玻璃是实验功能：悬浮胶囊、可按住拖动。觉得不合适随时切回经典。
           </p>
         </section>
 

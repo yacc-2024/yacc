@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>YACC 液态玻璃底栏 · 响应式</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #0d0d0f; overflow: hidden; }
+  #cv { position: fixed; inset: 0; display: block; width: 100vw; height: 100dvh; touch-action: none; }
+  #tip {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 110px;
+    z-index: 20; font-size: 11px; color: #fff;
+    background: rgba(0,0,0,.45); padding: 5px 12px; border-radius: 999px;
+    font-family: -apple-system, "PingFang SC", sans-serif;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="tip">按住底栏左右拖 · 松手吸附 · 缩放窗口试试</div>
+
+<script src="./dock-gl.js"></script>
+<script>
+(function () {
+  'use strict';
+  if (!window.GlassDock) { document.getElementById('tip').textContent = '渲染器没加载'; return; }
+  const { DockGL, DockSim } = window.GlassDock;
+  const tip = document.getElementById('tip');
+  const host = document.body;
+
+  let R = null, sim = null, cv = null, idx = 0;
+  let scroll = 0, sv = 0, mode = null, lastY = 0, lastT = 0;
+  let VW = 0, VH = 0, FEED_H = 0;
+
+  function createCanvas() {
+    const old = document.getElementById('cv');
+    if (old) old.remove();
+    const c = document.createElement('canvas');
+    c.id = 'cv';
+    host.insertBefore(c, host.firstChild);
+    return c;
+  }
+
+  function boot() {
+    VW = window.innerWidth;
+    VH = window.innerHeight;
+    FEED_H = Math.max(VH + 600, 2200);
+
+    cv = createCanvas();
+    try {
+      R = new DockGL(cv, {
+        vw: VW, vh: VH,
+        dpr: Math.min(3, Math.max(2, window.devicePixelRatio || 2)),
+        feedH: FEED_H,
+        font: "'PingFang SC','Microsoft YaHei',sans-serif",
+      });
+    } catch (err) {
+      tip.textContent = '渲染器启动失败：' + (err && err.message ? err.message : err);
+      return;
+    }
+
+    sim = new DockSim(VW, VH, { light: false, skip: true });
+    sim.S.idx = idx;
+
+    // 选中块：高度不变（保持胶囊形），只让宽度随底栏变宽
+    const slotW = (VW - 28) / 5;
+    const selH = 50;                       // 固定，和演示页一致
+    const selW = Math.min(slotW * 0.82, 64 * Math.max(1, VW / 390));
+    sim.P.selW = selW;
+    sim.P.selH = selH;
+    // 透镜：高度也固定，宽度按选中块等比放大，保持 64:50 的胶囊比例
+    sim.P.lensW = selW * 1.5;
+    sim.P.lensH = selH * 1.68;
+    sim.P.mag = 1.28;
+    sim.P.refr = 9;
+    sim.P.disp = 1.6;
+
+    sim.S.x = sim.slotX(idx);
+
+    bind();
+    tip.textContent = '按住底栏左右拖 · 松手吸附 · 缩放窗口试试';
+    prev = performance.now();
+    if (!raf) raf = requestAnimationFrame(loop);
+  }
+
+  function bind() {
+    cv.addEventListener('pointerdown', (e) => {
+      cv.setPointerCapture(e.pointerId);
+      const p = pt(e);
+      if (onBar(p)) { mode = 'bar'; sim.press(p.x); }
+      else { mode = 'scroll'; lastY = p.y; lastT = performance.now(); sv = 0; }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const p = pt(e);
+      if (mode === 'bar') sim.move(p.x);
+      if (mode === 'scroll') {
+        const now = performance.now();
+        const dy = p.y - lastY;
+        scroll -= dy;
+        sv = -dy / Math.max(1, now - lastT) * 1000;
+        lastY = p.y; lastT = now;
+      }
+    });
+    const up = () => {
+      if (mode === 'bar') {
+        sim.release();
+        idx = sim.S.idx;
+      }
+      mode = null;
+    };
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', (e) => { scroll += e.deltaY; e.preventDefault(); }, { passive: false });
+  }
+
+  function pt(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * VW / r.width, y: (e.clientY - r.top) * VH / r.height };
+  }
+  function onBar(p) {
+    const L = R.layout(sim.S.fl);
+    return p.y > L.cy - L.h / 2 - 16 && p.y < L.cy + L.h / 2 + 16 && p.x > L.x0 - 8 && p.x < L.x0 + L.w + 8;
+  }
+
+  let raf = 0, prev = 0;
+  function loop(now) {
+    const dt = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    if (mode !== 'scroll') { scroll += sv * dt; sv *= Math.exp(-dt * 3.5); }
+    const max = Math.max(0, FEED_H - VH);
+    if (scroll < 0) { scroll *= 0.8; sv = 0; }
+    if (scroll > max) { scroll = max + (scroll - max) * 0.8; sv = 0; }
+    try {
+      sim.step(dt);
+      R.render(sim.view(scroll));
+    } catch (err) {
+      tip.textContent = '渲染出错：' + (err && err.message ? err.message : err);
+      raf = 0;
+      return;
+    }
+    raf = requestAnimationFrame(loop);
+  }
+
+  // 宽度变化：重建渲染器，底栏与选中块随宽度变化
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!raf) raf = 0;
+      scroll = 0; sv = 0; mode = null;
+      boot();
+    }, 180);
+  });
+
+  boot();
+  if (!raf) raf = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

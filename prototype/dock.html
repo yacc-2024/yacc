@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>YACC 底栏原型 v2</title>
+<style>
+  :root {
+    --accent: #4dbdf5;
+    --bg: #f2f2f5;
+    --card: #ffffff;
+    --text: #16161a;
+    --text2: #6c6c74;
+    --bar: 62px;
+    --gap: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+    overflow: hidden;
+  }
+  .screen {
+    position: relative;
+    max-width: 430px;
+    height: 100dvh;
+    margin: 0 auto;
+    overflow-y: auto;
+    /* 留一点空间，让最后的内容也能滚到底栏下方 */
+    padding-bottom: 40px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 5;
+    padding: 14px 18px 10px;
+    font-size: 28px; font-weight: 800; letter-spacing: -0.5px;
+    background: linear-gradient(180deg, var(--bg) 72%, transparent);
+  }
+  .card {
+    margin: 0 16px 14px;
+    padding: 16px;
+    border-radius: 18px;
+    background: var(--card);
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card p { margin: 0; font-size: 13px; color: var(--text2); line-height: 1.6; }
+  .band {
+    margin: 0 16px 14px; height: 130px; border-radius: 18px;
+    background: linear-gradient(120deg, #ff9a76, #8a5cff 55%, #4dbdf5);
+    display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px;
+  }
+  .photo {
+    margin: 0 16px 14px; height: 150px; border-radius: 18px;
+    background:
+      radial-gradient(circle at 25% 30%, #ffd166, transparent 45%),
+      radial-gradient(circle at 75% 25%, #ef476f, transparent 45%),
+      radial-gradient(circle at 50% 80%, #06d6a0, transparent 50%),
+      linear-gradient(140deg, #2b2d42, #8d99ae);
+  }
+
+  /* ================= 底栏 ================= */
+  .dock {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(var(--gap) + env(safe-area-inset-bottom, 0px));
+    width: min(calc(100vw - 28px), 402px);
+    height: var(--bar);
+    padding: 6px;
+    border-radius: calc(var(--bar) / 2);
+    display: flex;
+    align-items: stretch;
+    /* 深色玻璃 */
+    background: rgba(22, 22, 26, 0.52);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8) brightness(0.92);
+    backdrop-filter: blur(20px) saturate(1.8) brightness(0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 12px 34px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    touch-action: none;
+    overflow: visible;
+    z-index: 50;
+  }
+  .dock__item {
+    position: relative; z-index: 2;
+    flex: 1;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px;
+    border: 0; background: none; padding: 0;
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 10px; font-weight: 500;
+    cursor: pointer;
+    transition: color 140ms ease;
+  }
+  .dock__item.is-active { color: var(--accent); font-weight: 700; }
+  .dock__plus {
+    display: grid; place-items: center;
+    width: 34px; height: 34px; border-radius: 50%;
+    background: var(--accent); color: #06131c;
+  }
+
+  /* 选中胶囊 / 透镜（CSS 兜底） */
+  .dock__lens {
+    position: absolute;
+    top: 50%; left: 0;
+    width: 64px; height: 50px;
+    border-radius: 999px;
+    transform: translateX(calc(var(--lx, 0px) - 50%)) translateY(-50%);
+    background: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    pointer-events: none;
+    z-index: 1;
+    transition: width 120ms ease-out, height 120ms ease-out, opacity 120ms;
+  }
+  .dock.is-pressed.gl-ready .dock__lens { opacity: 0; }
+  .dock__gl {
+    position: absolute;
+    left: -16px; right: -16px; top: -24px; bottom: -24px;
+    width: calc(100% + 32px); height: calc(100% + 48px);
+    pointer-events: none;
+    z-index: 4;
+    opacity: 0;
+    transition: opacity 100ms ease;
+  }
+  .dock.is-pressed.gl-ready .dock__gl { opacity: 1; }
+
+  .panel {
+    position: fixed; top: 12px; right: 12px; z-index: 60;
+    background: rgba(255,255,255,.92); border-radius: 14px; padding: 10px 12px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.12);
+    font-size: 12px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .panel label { display: flex; align-items: center; gap: 6px; }
+  .hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: 96px; z-index: 55;
+    font-size: 11px; color: #5b5b63;
+    background: rgba(255,255,255,.75); padding: 4px 10px; border-radius: 999px;
+  }
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%) translateY(8px);
+    bottom: 150px; z-index: 70;
+    padding: 8px 16px; border-radius: 999px;
+    background: #16161a; color: #fff; font-size: 12px;
+    opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="screen" id="screen">
+  <div class="topbar">yacc</div>
+  <div class="band">反对校园霸凌，人人有责</div>
+  <div class="photo"></div>
+  <div class="card"><h3>第二季第三集已上线</h3><p>第三集已经在 B 站发布，欢迎去看，也欢迎转发给需要的人。</p></div>
+  <div class="card"><h3>这周暂停拍摄</h3><p>期中考试周，本周不安排拍摄，下周三恢复。</p></div>
+  <div class="photo"></div>
+  <div class="card"><h3>换场地通知</h3><p>之后的拍摄改到教学楼后的小操场，从东门进。</p></div>
+  <div class="card"><h3>关于我们</h3><p>YACC 创作组，北师大天津静海实验学校出品。我们拍短片，是为了让沉默被看见。</p></div>
+  <div class="photo"></div>
+  <div class="card"><h3>成员</h3><p>导演、摄影、剪辑、演员——一个班底，一年四季。</p></div>
+  <div class="card"><h3>作品</h3><p>第二季正在更新，往期可以在作品页查看。</p></div>
+  <div class="photo"></div>
+  <div class="card"><h3>联系</h3><p>在学校找高二（3）班的同学，或在论坛留言。</p></div>
+</div>
+
+<div class="dock" id="dock" aria-label="主导航">
+  <canvas class="dock__gl" id="gl" aria-hidden="true"></canvas>
+  <span class="dock__lens" id="lens" aria-hidden="true"></span>
+</div>
+<div class="hint" id="status">按住底栏左右拖动试试</div>
+<div class="panel">
+  <label><input type="checkbox" id="useGL" checked /> WebGL 折射</label>
+  <label><input type="checkbox" id="spring" checked /> 弹簧手感</label>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="./html2canvas.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  const TABS = ['主页', '成员', '论坛', '作品', '我的'];
+  const ICONS = {
+    home: '<path d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    members: '<circle cx="9" cy="9" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6S14 16 14.6 19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16.5" cy="9.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 14.6c2.6-.2 4.6 1.3 5.2 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    forum: '<path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16H10l-4 3.4V16H7a2.5 2.5 0 0 1-2.5-2.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    works: '<rect x="3.5" y="5" width="17" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4" stroke="currentColor" stroke-width="1.4"/>',
+    me: '<circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 20c.9-4 3.9-5.8 7.2-5.8s6.3 1.8 7.2 5.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  };
+  const KEYS = ['home', 'members', 'forum', 'works', 'me'];
+
+  const dock = document.getElementById('dock');
+  const lens = document.getElementById('lens');
+  const statusEl = document.getElementById('status');
+  const useGLBox = document.getElementById('useGL');
+  const springBox = document.getElementById('spring');
+  const glCanvas = document.getElementById('gl');
+
+  let active = 0, pressed = false, moving = false;
+  let x = 0, vx = 0;              // 透镜中心（相对底栏左边）
+  let grow = 0, vgrow = 0;        // 0..1 按下程度
+  let targetGrow = 0, targetX = 0;
+  let downX = 0, lastX = 0, lastT = 0;
+
+  /* ---------- 生成按钮 ---------- */
+  TABS.forEach((label, i) => {
+    const b = document.createElement('button');
+    b.className = 'dock__item' + (i === 0 ? ' is-active' : '');
+    b.dataset.index = String(i);
+    b.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24">' + ICONS[KEYS[i]] + '</svg><span>' + label + '</span>';
+    b.addEventListener('click', (e) => {
+      if (moving) { e.preventDefault(); return; }
+      if (i === 2 && active === 2) { toast('发帖'); return; }
+      setActive(i);
+    });
+    dock.appendChild(b);
+  });
+  const items = [...dock.querySelectorAll('.dock__item')];
+
+  const dockRect = () => dock.getBoundingClientRect();
+  const slotCenter = (i) => {
+    const r = dockRect();
+    return r.left + (r.width / TABS.length) * (i + 0.5);
+  };
+  const toLocal = (clientX) => clientX - dockRect().left;
+
+  function setActive(i) {
+    active = i;
+    items.forEach((el, k) => el.classList.toggle('is-active', k === i));
+    const forumEl = items[2];
+    if (i === 2) {
+      forumEl.innerHTML = '<span class="dock__plus"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span><span>发帖</span>';
+    } else {
+      forumEl.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24">' + ICONS.forum + '</svg><span>论坛</span>';
+    }
+    targetX = toLocal(slotCenter(i));
+    if (!pressed) kick();
+  }
+
+  /* ---------- 弹簧积分 ---------- */
+  function springStep(dt, stiffness, damping, value, vel, target) {
+    const c = 2 * damping * Math.sqrt(stiffness);
+    const n = Math.max(1, Math.ceil(dt / (1 / 240)));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const acc = -stiffness * (value - target) - c * (vel + 0 * value);
+      vel += acc * h;
+      value += vel * h;
+    }
+    return [value, vel];
+  }
+
+  let raf = 0, prev = 0;
+  function kick() { if (!raf) { prev = performance.now(); raf = requestAnimationFrame(loop); } }
+
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
+    prev = now;
+    const spring = springBox.checked;
+
+    // 透镜位置：拖动时直接跟手，松手后弹簧吸附
+    if (!pressed) {
+      if (spring) {
+        [x, vx] = springStep(dt, 260, 0.55, x, vx, targetX);
+      } else {
+        x += (targetX - x) * Math.min(1, dt * 14);
+        vx = 0;
+      }
+    }
+
+    // 放大程度：带过冲的弹簧
+    targetGrow = pressed ? 1 : 0;
+    if (spring) {
+      [grow, vgrow] = springStep(dt, 420, 0.62, grow, vgrow, targetGrow);
+    } else {
+      grow += (targetGrow - grow) * Math.min(1, dt * 14);
+      vgrow = 0;
+    }
+    if (grow < 0.002 && targetGrow === 0) { grow = 0; vgrow = 0; }
+    if (grow > 1.12) { grow = 1.12; vgrow = 0; }
+
+    // 速度拉伸
+    const stretch = Math.min(0.35, Math.abs(vx) * 0.00035) * Math.min(1, grow * 1.6);
+    const w = (64 + (96 - 64) * grow) * (1 + stretch);
+    const h = (50 + (84 - 50) * grow) * (1 - stretch * 0.45);
+
+    lens.style.width = w + 'px';
+    lens.style.height = h + 'px';
+    lens.style.setProperty('--lx', x + 'px');
+
+    drawGL(w, h);
+
+    const settled = !pressed && grow === 0 && Math.abs(x - targetX) < 0.4 && Math.abs(vx) < 0.4;
+    if (settled) { raf = 0; return; }
+    raf = requestAnimationFrame(loop);
+  }
+
+  /* ---------- WebGL 折射 ---------- */
+  const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+  const FS = `precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uSize, uOrigin, uViewport, uLens, uLensR;
+uniform float uGrow, uDpr;
+float sdPill(vec2 p, vec2 hs, float r){ vec2 q=abs(p)-hs+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
+vec3 sampleAt(vec2 p){ vec2 uv=(p+uOrigin)/uViewport; return texture2D(uTex, clamp(uv,0.,1.)).rgb; }
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, uSize.y*uDpr - gl_FragCoord.y)/uDpr;
+  float rad = min(uLensR.x,uLensR.y);
+  float d = sdPill(p-uLens, uLensR, rad);
+  if (d > 0.7) { gl_FragColor = vec4(0.); return; }
+  vec2 e = vec2(.5,0.);
+  vec2 n = normalize(vec2(
+    sdPill(p+e.xy-uLens,uLensR,rad)-sdPill(p-e.xy-uLens,uLensR,rad),
+    sdPill(p+e.yx-uLens,uLensR,rad)-sdPill(p-e.yx-uLens,uLensR,rad)
+  )+1e-6);
+  float t = clamp(-d/(rad*0.6), 0., 1.);
+  float k = pow(1.-t, 2.0);
+  vec2 q = uLens + (p-uLens)/mix(1.0, 1.28, uGrow);
+  vec2 off = -n*k*9.0*uGrow;
+  vec2 ca  = -n*k*1.6*uGrow;
+  vec3 col = vec3(sampleAt(q+off+ca).r, sampleAt(q+off).g, sampleAt(q+off-ca).b);
+  col = col*1.08 + 0.02;
+  float rim = 1.-smoothstep(0., 1.8, -d);
+  float lt = clamp(dot(n, normalize(vec2(-0.5,-1.))), 0., 1.);
+  col = mix(col, vec3(1.), rim*(0.35+0.5*lt));
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+  let gl = null, tex = null, U = {}, glReady = false, snapping = false;
+  const snapCache = new WeakMap();
+
+  function initGL() {
+    const g = glCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: false });
+    if (!g) return false;
+    const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); return s; };
+    const p = g.createProgram();
+    g.attachShader(p, sh(g.VERTEX_SHADER, VS));
+    g.attachShader(p, sh(g.FRAGMENT_SHADER, FS));
+    g.linkProgram(p);
+    if (!g.getProgramParameter(p, g.LINK_STATUS)) return false;
+    g.useProgram(p);
+    g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), g.STATIC_DRAW);
+    const a = g.getAttribLocation(p, 'a');
+    g.enableVertexAttribArray(a);
+    g.vertexAttribPointer(a, 2, g.FLOAT, false, 0, 0);
+    ['uTex','uSize','uOrigin','uViewport','uLens','uLensR','uGrow','uDpr'].forEach((n) => (U[n] = g.getUniformLocation(p, n)));
+    gl = g;
+    glReady = true;
+    return true;
+  }
+
+  async function ensureTexture() {
+    if (tex || snapping || !window.html2canvas) return;
+    snapping = true;
+    // 截图前把底栏藏起来，否则透镜里会采到“底栏自己”
+    const prevVisibility = dock.style.visibility;
+    dock.style.visibility = 'hidden';
+    try {
+      const shot = await window.html2canvas(document.body, {
+        backgroundColor: null,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        windowWidth: window.innerWidth,
+        windowHeight: window.innerHeight,
+        scrollX: 0, scrollY: -window.scrollY, logging: false,
+      });
+      if (!gl) return;
+      tex = tex || gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, shot);
+      dock.classList.add('gl-ready');
+    } catch (err) {
+      statusEl.textContent = '截图失败，退回普通透镜';
+    } finally {
+      dock.style.visibility = prevVisibility;
+      snapping = false;
+    }
+  }
+
+  function drawGL(w, h) {
+    if (!glReady || !tex || !useGLBox.checked) return;
+    const r = dockRect();
+    const cw = glCanvas.clientWidth || (r.width + 32);
+    const ch = glCanvas.clientHeight || (r.height + 48);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (glCanvas.width !== Math.round(cw * dpr) || glCanvas.height !== Math.round(ch * dpr)) {
+      glCanvas.width = Math.round(cw * dpr);
+      glCanvas.height = Math.round(ch * dpr);
+    }
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(U.uTex, 0);
+    gl.uniform1f(U.uDpr, dpr);
+    gl.uniform2f(U.uSize, cw, ch);
+    gl.uniform2f(U.uOrigin, r.left - 16, r.top - 24);
+    gl.uniform2f(U.uViewport, window.innerWidth, window.innerHeight);
+    gl.uniform2f(U.uLens, x + 16, ch / 2);
+    gl.uniform2f(U.uLensR, w / 2, h / 2);
+    gl.uniform1f(U.uGrow, Math.max(0, Math.min(1, grow)));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /* ---------- 手势 ---------- */
+  dock.addEventListener('pointerdown', (e) => {
+    dock.setPointerCapture(e.pointerId);
+    pressed = true; moving = false;
+    downX = e.clientX; lastX = e.clientX; lastT = performance.now();
+    x = toLocal(e.clientX); vx = 0;
+    if (useGLBox.checked) {
+      if (!glReady && !initGL()) statusEl.textContent = '浏览器不支持 WebGL，使用普通透镜';
+      else void ensureTexture();
+    }
+    kick();
+  });
+
+  dock.addEventListener('pointermove', (e) => {
+    if (!pressed) return;
+    if (Math.abs(e.clientX - downX) > 8) moving = true;
+    const now = performance.now();
+    const nx = Math.max(8, Math.min(dockRect().width - 8, toLocal(e.clientX)));
+    const dt = Math.max(1, now - lastT);
+    vx += ((nx - x) / dt - vx) * 0.5;
+    x = nx;
+    lastX = nx; lastT = now;
+    kick();
+  });
+
+  function release(e) {
+    if (!pressed) return;
+    pressed = false;
+    if (moving) {
+      let best = active, bd = Infinity;
+      for (let i = 0; i < TABS.length; i++) {
+        if (i === 2 && active === 2) continue;   // 加号不参与吸附
+        const d = Math.abs(slotCenter(i) - e.clientX);
+        if (d < bd) { bd = d; best = i; }
+      }
+      setActive(best);
+      vx = vx * 0.6; // 保留手指速度，冲过头再回弹
+    } else {
+      targetX = toLocal(slotCenter(active));
+    }
+    kick();
+  }
+  dock.addEventListener('pointerup', release);
+  dock.addEventListener('pointercancel', () => { pressed = false; targetX = toLocal(slotCenter(active)); kick(); });
+
+  window.addEventListener('resize', () => { targetX = toLocal(slotCenter(active)); kick(); });
+
+  let toastTimer = 0;
+  function toast(text) {
+    const el = document.getElementById('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1200);
+  }
+
+  /* ---------- 初始化 ---------- */
+  x = toLocal(slotCenter(0));
+  targetX = x;
+  lens.style.setProperty('--lx', x + 'px');
+  requestAnimationFrame(() => {
+    x = toLocal(slotCenter(0));
+    targetX = x;
+    lens.style.setProperty('--lx', x + 'px');
+  });
+})();
+</script>
+</body>
+</html>
