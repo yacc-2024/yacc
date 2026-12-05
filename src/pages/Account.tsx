@@ -777,7 +777,7 @@ export function AppearanceSettings() {
                       ? '准备中…'
                       : lensStatus === 'fail'
                         ? '不可用（已退回普通透镜）'
-                        : '等待截图（拖动底栏后生效）'}
+                        : '未启用'}
                 </span>
               </span>
               <input
