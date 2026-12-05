@@ -1,0 +1,29 @@
+name: Build Android Demo
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'native-demo/**'
+      - '.github/workflows/android-demo.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+      - name: Build debug APK
+        working-directory: native-demo
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: yacc-glass-demo
+          path: native-demo/app/build/outputs/apk/debug/*.apk
