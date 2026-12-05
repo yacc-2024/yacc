@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,9 +12,6 @@ import {
 import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
-import { getDock, getRefraction, type DockMode } from '../lib/dock'
-import { LensCanvas, type LensGeometry } from './LensCanvas'
-import { prefetchStrip } from '../lib/lens'
 
 /* ---------------- TabBar ---------------- */
 
@@ -30,184 +26,33 @@ const TABS: Array<{ to: string; label: string; icon: IconName }> = [
 export function TabBar() {
   const navigate = useNavigate()
   const location = useLocation()
-  const navRef = useRef<HTMLElement | null>(null)
-  const [mode, setMode] = useState<DockMode>(getDock())
-  const [pressed, setPressed] = useState(false)
-  const [dragging, setDragging] = useState(false)
-  const [lensX, setLensX] = useState<number | null>(null)
-  const [pill, setPill] = useState({ w: 64, h: 46, x: 0 })
-  const [refraction, setRefraction] = useState(getRefraction())
-  const glass = mode === 'glass'
-  const geoRef = useRef<LensGeometry | null>(null)
-  const originRef = useRef({ x: 0, y: 0 })
-  const moved = useRef(false)
-  const startX = useRef(0)
-
-  useEffect(() => {
-    const read = () => {
-      setMode(getDock())
-      setRefraction(getRefraction())
-    }
-    window.addEventListener('yacc:dock', read)
-    return () => window.removeEventListener('yacc:dock', read)
-  }, [])
-
-  // Liquid Glass 开启折射时，空闲就先把底栏附近的画面截好
-  useEffect(() => {
-    if (!(glass && refraction)) return
-    const t = window.setTimeout(() => void prefetchStrip(300), 1500)
-    return () => window.clearTimeout(t)
-  }, [glass, refraction])
-
-  // 每帧把透镜的几何写给 WebGL（位置/大小/放大程度）
-  useEffect(() => {
-    if (!(glass && refraction && dragging)) return
-    let raf = 0
-    const loop = () => {
-      const nav = navRef.current
-      if (nav) {
-        const rect = nav.getBoundingClientRect()
-        originRef.current = { x: rect.left - 18, y: rect.top - 26 }
-        const a = pill.w * 0.25
-        const grow = 1
-        geoRef.current = {
-          cx: (lensX ?? pill.x) + 18,
-          cy: rect.height / 2 + 26,
-          hw: (pill.w * 1.5) / 2,
-          hh: (pill.h * 1.68) / 2,
-          grow,
-        }
-        void a
-      }
-      raf = requestAnimationFrame(loop)
-    }
-    raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
-  }, [glass, refraction, dragging, lensX, pill])
-
-  const activeIndex = TABS.findIndex((t) =>
-    t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to),
-  )
-
-  useLayoutEffect(() => {
-    const nav = navRef.current
-    if (!nav) return
-    const measure = () => {
-      const item = nav.querySelector<HTMLElement>('[aria-current="page"]')
-      const rect = nav.getBoundingClientRect()
-      if (!item) return
-      const r = item.getBoundingClientRect()
-      setPill({ w: r.width, h: r.height, x: r.left - rect.left + r.width / 2 })
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [location.pathname])
-  const compose = activeIndex === 2 && location.pathname.startsWith('/forum')
-
-  const localX = (clientX: number) => {
-    const el = navRef.current
-    if (!el) return 0
-    const rect = el.getBoundingClientRect()
-    return Math.max(8, Math.min(rect.width - 8, clientX - rect.left))
-  }
-
-  const slotCenterLocal = (index: number) => {
-    const el = navRef.current
-    if (!el) return 0
-    const rect = el.getBoundingClientRect()
-    return (rect.width / TABS.length) * (index + 0.5)
-  }
-
-  const settle = (clientX: number | null) => {
-    setPressed(false)
-    setDragging(false)
-    setLensX(null)
-    if (!glass || clientX === null) return
-    let best = activeIndex
-    let bestDist = Infinity
-    TABS.forEach((_t, i) => {
-      const d = Math.abs(slotCenterLocal(i) - localX(clientX))
-      if (d < bestDist) {
-        bestDist = d
-        best = i
-      }
-    })
-    if (best !== activeIndex) navigate(TABS[best].to)
-  }
-
-  const lensStyle: React.CSSProperties | undefined = glass
-    ? {
-        ['--lx' as string]: `${lensX ?? pill.x}px`,
-        ['--lens-w' as string]: `${pill.w}px`,
-        ['--lens-h' as string]: `${pill.h}px`,
-      }
-    : undefined
-
   return (
-    <nav
-      ref={navRef}
-      className={`tabbar${glass ? ' tabbar--glass' : ''}${dragging ? ' is-pressed' : ''}`}
-      aria-label="主导航"
-      data-no-refresh
-      style={lensStyle}
-      onPointerDown={(e) => {
-        if (!glass) return
-        e.currentTarget.setPointerCapture?.(e.pointerId)
-        moved.current = false
-        startX.current = e.clientX
-        setPressed(true)
-        setDragging(false)
-        setLensX(localX(e.clientX))
-      }}
-      onPointerMove={(e) => {
-        if (!glass || !pressed) return
-        if (Math.abs(e.clientX - startX.current) > 8) {
-          moved.current = true
-          setDragging(true)
-        }
-        setLensX(localX(e.clientX))
-      }}
-      onPointerUp={(e) => settle(moved.current ? e.clientX : null)}
-      onPointerCancel={() => settle(null)}
-    >
-      {glass && dragging ? (
-        <>
-          {refraction ? (
-            <LensCanvas geoRef={geoRef} originRef={originRef} active={dragging} />
-          ) : null}
-          <span className="tabbar__lens" aria-hidden="true" />
-        </>
-      ) : null}
-      {TABS.map((t, i) => {
-        const isCompose = compose && i === 2
+    <nav className="tabbar" aria-label="主导航">
+      {TABS.map((t) => {
+        const active = t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to)
+        const compose = t.to === '/forum' && active
         return (
           <NavLink
             key={t.to}
             to={t.to}
             end={t.to === '/'}
             className="tabbar__item"
-            aria-label={isCompose ? '发帖' : t.label}
+            aria-label={compose ? '发帖' : t.label}
             onClick={(e) => {
-              if (moved.current) {
-                e.preventDefault()
-                moved.current = false
-                return
-              }
-              if (isCompose) {
+              if (compose) {
                 e.preventDefault()
                 navigate('/forum/new')
               }
             }}
           >
-            {isCompose ? (
+            {compose ? (
               <span className="tabbar__compose">
                 <Icon name="plus" size={22} />
               </span>
             ) : (
               <Icon name={t.icon} size={24} />
             )}
-            <span className="tabbar__label">{isCompose ? '发帖' : t.label}</span>
+            <span className="tabbar__label">{compose ? '发帖' : t.label}</span>
           </NavLink>
         )
       })}

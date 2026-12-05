@@ -7,8 +7,6 @@ import { formatDate } from '../lib/format'
 import { api } from '../lib/api'
 import { ACCENTS, getAccent, setAccent } from '../lib/accent'
 import { Slider } from '../components/Slider'
-import { getDock, setDock, getRefraction, setRefraction } from '../lib/dock'
-import { getLensStatus, prefetchStrip, type LensStatus } from '../lib/lens'
 import {
   getGlassAlpha,
   setGlassAlpha,
@@ -649,15 +647,6 @@ export function AppearanceSettings() {
   const [blur, setBlur] = useState(getGlassBlur())
   const [accent, setAccentValue] = useState(getAccent())
   const [alpha, setAlpha] = useState(getGlassAlpha())
-  const [dockMode, setDockMode] = useState(getDock())
-  const [refraction, setRefractionState] = useState(getRefraction())
-  const [lensStatus, setLensStatusState] = useState<LensStatus>(getLensStatus())
-
-  useEffect(() => {
-    const read = () => setLensStatusState(getLensStatus())
-    window.addEventListener('yacc:lens', read)
-    return () => window.removeEventListener('yacc:lens', read)
-  }, [])
   const [pickerOpen, setPickerOpen] = useState(false)
 
   const onTheme = (value: ThemeMode) => {
@@ -734,66 +723,8 @@ export function AppearanceSettings() {
         </section>
 
         <section className="section">
-          <h2 className="field__label">界面UI样式</h2>
+          <h2 className="field__label">毛玻璃</h2>
 
-          <div className="row gap-2" style={{ marginBottom: 12 }}>
-            {[
-              ['classic', '经典'],
-              ['glass', 'Liquid Glass'],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className="chip"
-                aria-pressed={dockMode === value}
-                onClick={() => {
-                  const next = value as 'classic' | 'glass'
-                  setDock(next)
-                  setDockMode(next)
-                  if (next === 'glass' && !refraction) {
-                    setRefraction(true)
-                    setRefractionState(true)
-                  }
-                  if (next === 'glass') {
-                    // 在设置页就立即开始截屏，状态马上能显示
-                    void prefetchStrip(300)
-                  }
-                  window.dispatchEvent(new Event('yacc:dock'))
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {dockMode === 'glass' ? (
-            <label className="between" style={{ marginBottom: 12 }}>
-              <span className="t-body">
-                折射效果（实验）
-                <span className="t-caption faint" style={{ marginLeft: 8 }}>
-                  {lensStatus === 'ok'
-                    ? '已就绪'
-                    : lensStatus === 'loading'
-                      ? '准备中…'
-                      : lensStatus === 'fail'
-                        ? '不可用（已退回普通透镜）'
-                        : '未启用'}
-                </span>
-              </span>
-              <input
-                type="checkbox"
-                checked={refraction}
-                onChange={(e) => {
-                  setRefraction(e.target.checked)
-                  setRefractionState(e.target.checked)
-                  if (e.target.checked) void prefetchStrip(300)
-                }}
-              />
-            </label>
-          ) : null}
-
-          {dockMode === 'classic' ? (
-          <>
           <div
             className="glass-demo"
             aria-hidden="true"
@@ -840,12 +771,6 @@ export function AppearanceSettings() {
           <p className="field__hint" style={{ marginTop: 8 }}>
             模糊度越高越柔和，透明度越低越能看清背后的内容。默认 {DEFAULT_BLUR}px / {DEFAULT_ALPHA}%。
           </p>
-          </>
-          ) : (
-            <p className="field__hint">
-              Liquid Glass 使用固定光学参数（模糊与折射由着色器计算），毛玻璃选项仅在经典样式下可用。
-            </p>
-          )}
         </section>
 
         <section className="section">
