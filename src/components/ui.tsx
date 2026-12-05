@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,6 +32,7 @@ export function TabBar() {
   const [mode, setMode] = useState<DockMode>(getDock())
   const [pressed, setPressed] = useState(false)
   const [lensX, setLensX] = useState<number | null>(null)
+  const [pill, setPill] = useState({ w: 64, h: 46, x: 0 })
   const moved = useRef(false)
   const startX = useRef(0)
 
@@ -43,6 +45,21 @@ export function TabBar() {
   const activeIndex = TABS.findIndex((t) =>
     t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to),
   )
+
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const measure = () => {
+      const cur = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      const rect = nav.getBoundingClientRect()
+      if (!cur) return
+      const r = cur.getBoundingClientRect()
+      setPill({ w: r.width, h: r.height, x: r.left - rect.left + r.width / 2 })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [location.pathname])
   const compose = activeIndex === 2 && location.pathname.startsWith('/forum')
   const glass = mode === 'glass'
 
@@ -79,9 +96,9 @@ export function TabBar() {
 
   const lensStyle: React.CSSProperties | undefined = glass
     ? {
-        ['--lx' as string]: `${
-          lensX ?? slotCenterLocal(Math.max(0, activeIndex))
-        }px`,
+        ['--lx' as string]: `${lensX ?? pill.x}px`,
+        ['--lens-w' as string]: `${pill.w}px`,
+        ['--lens-h' as string]: `${pill.h}px`,
       }
     : undefined
 

@@ -5184,8 +5184,8 @@ html[data-dock='glass'] .tabbar__item[aria-current='page'] .tabbar__label {
   position: absolute;
   top: 50%;
   left: 0;
-  width: clamp(56px, 18vw, 96px);
-  height: 50px;
+  width: var(--lens-w, 64px);
+  height: var(--lens-h, 46px);
   border-radius: 999px;
   transform: translateX(calc(var(--lx, 0px) - 50%)) translateY(-50%);
   background: rgba(255, 255, 255, 0.18);
@@ -5197,9 +5197,10 @@ html[data-dock='glass'] .tabbar__item[aria-current='page'] .tabbar__label {
 }
 
 html[data-dock='glass'] .tabbar.is-pressed .tabbar__lens {
-  width: clamp(84px, 26vw, 140px);
-  height: 84px;
-  border-radius: 42px;
+  /* 按下时按选中框原尺寸的 1.5 / 1.68 倍放大 */
+  width: calc(var(--lens-w, 64px) * 1.5);
+  height: calc(var(--lens-h, 46px) * 1.68);
+  border-radius: 999px;
   -webkit-backdrop-filter: blur(14px) saturate(1.9) brightness(1.1);
   backdrop-filter: blur(14px) saturate(1.9) brightness(1.1);
 }
