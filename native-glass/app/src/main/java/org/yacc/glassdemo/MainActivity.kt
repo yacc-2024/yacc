@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -154,35 +155,43 @@ fun App() {
             }
         }
 
-        // 底栏：外层深色玻璃 + 会移动/放大的选中透镜
+        // 底栏：照 LiquidBottomTabs 的参数
+        // 容器 64dp，内层玻璃 56dp（四周留 4dp），指示器 = 整格宽 × 56dp，按下整体等比放大
         var barWidth by remember { mutableFloatStateOf(0f) }
         var pressed by remember { mutableStateOf(false) }
         var dragPx by remember { mutableFloatStateOf(0f) }
-        val slot = if (barWidth > 0f) barWidth / TABS.size else 0f
-        val baseCenter = slot * (tab + 0.5f)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val padPx = with(density) { 4.dp.toPx() }
+        val slot = if (barWidth > 0f) (barWidth - padPx * 2) / TABS.size else 0f
+        val baseCenter = padPx + slot * (tab + 0.5f)
+
         val grow by animateFloatAsState(
             targetValue = if (pressed) 1f else 0f,
-            animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 480f),
             label = "grow",
         )
         val centerX by animateFloatAsState(
             targetValue = baseCenter + dragPx,
-            animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = 320f),
             label = "center",
         )
-        val pillW = slot * 0.86f * (1f + 0.5f * grow)
-        val pillH = 50.dp * (1f + 0.55f * grow)
 
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 18.dp)
                 .padding(bottom = 18.dp)
                 .fillMaxWidth()
                 .height(64.dp)
+                .graphicsLayer {
+                    // 整条底栏轻微放大，模拟容器整体缩放
+                    val s = 1f + 0.03f * grow
+                    scaleX = s
+                    scaleY = s
+                }
                 .onGloballyPositioned { barWidth = it.size.width.toFloat() }
         ) {
-            // 底栏本体：轻微模糊的深色玻璃，不做夸张折射
+            // 容器：8dp 模糊 + 1.5 饱和 + 24dp 折射的玻璃
             Row(
                 Modifier
                     .fillMaxSize()
@@ -193,53 +202,72 @@ fun App() {
                                 shape = { CircleShape },
                                 effects = {
                                     vibrancy()
-                                    blur(3.dp.toPx(), 3.dp.toPx())
+                                    blur(8.dp.toPx(), 8.dp.toPx())
+                                    lens(
+                                        refractionHeight = 24.dp.toPx(),
+                                        refractionAmount = 24.dp.toPx(),
+                                        depthEffect = true,
+                                    )
                                 },
-                                onDrawSurface = { drawRect(Color(0x9916161A)) },
+                                onDrawSurface = { drawRect(Color(0x991A1A1F)) },
                             )
                         } else {
-                            Modifier.background(Color(0xE616161A), CircleShape)
+                            Modifier.background(Color(0xE61A1A1F), CircleShape)
                         }
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) { }
 
-            // 选中透镜：按住放大，可拖动
+            // 指示器：整格宽 × 56dp 的透明玻璃，按下等比放大并出现透镜折射
             if (slot > 0f) {
+                val indW = slot
+                val indH = with(density) { 56.dp.toPx() }
+                val scale = 1f + 0.16f * grow
                 Box(
                     Modifier
                         .offset {
                             IntOffset(
-                                (centerX - pillW / 2f).roundToInt(),
-                                ((64.dp.toPx() - pillH.toPx()) / 2f).roundToInt(),
+                                (centerX - indW / 2f).roundToInt(),
+                                ((64.dp.toPx() - indH) / 2f).roundToInt(),
                             )
                         }
-                        .size(with(androidx.compose.ui.platform.LocalDensity.current) { pillW.toDp() },
-                              pillH)
+                        .size(with(density) { indW.toDp() }, 56.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                        }
                         .then(
                             if (shaderOk) {
                                 Modifier.drawBackdrop(
                                     backdrop = backdrop,
                                     shape = { CircleShape },
                                     effects = {
-                                        vibrancy()
-                                        blur(1.dp.toPx(), 1.dp.toPx())
+                                        // 指示器只有透镜，没有模糊与饱和（忠于原版）
                                         lens(
-                                            refractionHeight = 18.dp.toPx(),
-                                            refractionAmount = 18.dp.toPx(),
-                                            chromaticAberration = 0.5f,
+                                            refractionHeight = 10.dp.toPx(),
+                                            refractionAmount = 14.dp.toPx(),
+                                            chromaticAberration = 0.25f,
                                         )
                                     },
-                                    onDrawSurface = { drawRect(Color.White.copy(alpha = 0.10f)) },
+                                    onDrawSurface = {
+                                        // 静止时是淡淡的暗色遮罩，按下变透明
+                                        drawRect(
+                                            Color.Black.copy(alpha = 0.10f * (1f - grow)),
+                                        )
+                                    },
                                 )
                             } else {
-                                Modifier.background(Color.White.copy(alpha = 0.14f), CircleShape)
+                                Modifier.background(
+                                    Color.White.copy(alpha = 0.16f),
+                                    CircleShape,
+                                )
                             }
                         )
                 )
             }
 
-            // 图标层（可点击、可拖动）
+            // 图标层
             Row(
                 Modifier
                     .fillMaxSize()
@@ -249,7 +277,8 @@ fun App() {
                             onDragEnd = {
                                 pressed = false
                                 if (slot > 0f) {
-                                    val target = ((baseCenter + dragPx) / slot).toInt().coerceIn(0, TABS.size - 1)
+                                    val target = ((baseCenter + dragPx - padPx) / slot)
+                                        .toInt().coerceIn(0, TABS.size - 1)
                                     tab = target
                                 }
                                 dragPx = 0f
