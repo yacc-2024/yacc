@@ -725,7 +725,28 @@ export function AppearanceSettings() {
         </section>
 
         <section className="section">
-          <h2 className="field__label">毛玻璃</h2>
+          <h2 className="field__label">Liquid Glass</h2>
+
+          <div className="row gap-2" style={{ marginBottom: 12 }}>
+            {[
+              ['classic', '经典'],
+              ['glass', 'Liquid Glass'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className="chip"
+                aria-pressed={dockMode === value}
+                onClick={() => {
+                  setDock(value as 'classic' | 'glass')
+                  setDockMode(value as 'classic' | 'glass')
+                  window.dispatchEvent(new Event('yacc:dock'))
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
           <div
             className="glass-demo"
@@ -772,33 +793,6 @@ export function AppearanceSettings() {
 
           <p className="field__hint" style={{ marginTop: 8 }}>
             模糊度越高越柔和，透明度越低越能看清背后的内容。默认 {DEFAULT_BLUR}px / {DEFAULT_ALPHA}%。
-          </p>
-        </section>
-
-        <section className="section">
-          <h2 className="field__label">底栏样式</h2>
-          <div className="row gap-2" style={{ marginTop: 8 }}>
-            {[
-              ['classic', '经典'],
-              ['glass', '液态玻璃（实验）'],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className="chip"
-                aria-pressed={dockMode === value}
-                onClick={() => {
-                  setDock(value as 'classic' | 'glass')
-                  setDockMode(value as 'classic' | 'glass')
-                  window.dispatchEvent(new Event('yacc:dock'))
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <p className="field__hint" style={{ marginTop: 8 }}>
-            液态玻璃是实验功能：悬浮胶囊、可按住拖动。觉得不合适随时切回经典。
           </p>
         </section>
 

@@ -3613,10 +3613,11 @@ select.input {
 
 /* tab 上的发帖大圆钮 */
 .tabbar__compose {
-  display: grid;
-  place-items: center;
+  flex: 0 0 auto;
   width: 34px;
   height: 34px;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
   background: var(--accent);
   color: #fff;

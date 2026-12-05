@@ -31,6 +31,7 @@ export function TabBar() {
   const navRef = useRef<HTMLElement | null>(null)
   const [mode, setMode] = useState<DockMode>(getDock())
   const [pressed, setPressed] = useState(false)
+  const [dragging, setDragging] = useState(false)
   const [lensX, setLensX] = useState<number | null>(null)
   const [pill, setPill] = useState({ w: 64, h: 46, x: 0 })
   const moved = useRef(false)
@@ -50,10 +51,12 @@ export function TabBar() {
     const nav = navRef.current
     if (!nav) return
     const measure = () => {
-      const cur = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      const item = nav.querySelector<HTMLElement>('[aria-current="page"]')
       const rect = nav.getBoundingClientRect()
-      if (!cur) return
-      const r = cur.getBoundingClientRect()
+      if (!item) return
+      // 论坛发帖态时，透镜按圆圈加号的尺寸起步
+      const circle = item.querySelector<HTMLElement>('.tabbar__compose')
+      const r = (circle ?? item).getBoundingClientRect()
       setPill({ w: r.width, h: r.height, x: r.left - rect.left + r.width / 2 })
     }
     measure()
@@ -79,6 +82,7 @@ export function TabBar() {
 
   const settle = (clientX: number | null) => {
     setPressed(false)
+    setDragging(false)
     setLensX(null)
     if (!glass || clientX === null) return
     let best = activeIndex
@@ -105,7 +109,7 @@ export function TabBar() {
   return (
     <nav
       ref={navRef}
-      className={`tabbar${glass ? ' tabbar--glass' : ''}${pressed ? ' is-pressed' : ''}`}
+      className={`tabbar${glass ? ' tabbar--glass' : ''}${dragging ? ' is-pressed' : ''}`}
       aria-label="主导航"
       data-no-refresh
       style={lensStyle}
@@ -115,17 +119,21 @@ export function TabBar() {
         moved.current = false
         startX.current = e.clientX
         setPressed(true)
+        setDragging(false)
         setLensX(localX(e.clientX))
       }}
       onPointerMove={(e) => {
         if (!glass || !pressed) return
-        if (Math.abs(e.clientX - startX.current) > 8) moved.current = true
+        if (Math.abs(e.clientX - startX.current) > 8) {
+          moved.current = true
+          setDragging(true)
+        }
         setLensX(localX(e.clientX))
       }}
       onPointerUp={(e) => settle(moved.current ? e.clientX : null)}
       onPointerCancel={() => settle(null)}
     >
-      {glass && pressed ? <span className="tabbar__lens" aria-hidden="true" /> : null}
+      {glass && dragging ? <span className="tabbar__lens" aria-hidden="true" /> : null}
       {TABS.map((t, i) => {
         const isCompose = compose && i === 2
         return (
