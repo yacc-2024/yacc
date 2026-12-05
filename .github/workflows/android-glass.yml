@@ -39,6 +39,16 @@ jobs:
         with:
           name: yacc-glass
           path: native-glass/app/build/outputs/apk/debug/*.apk
+      - name: Publish APK to Release
+        if: steps.build.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: glass-demo
+          name: YACC 液态玻璃验证版
+          body: |
+            原生安卓验证包：miuix-blur + AGSL 液态玻璃底栏。
+            安装后按住底栏左右拖动，观察折射与色散。
+          files: native-glass/app/build/outputs/apk/debug/*.apk
       - name: Report failure
         if: steps.build.outcome == 'failure'
         env:
