@@ -58,6 +58,7 @@ fun App() {
         Box(
             Modifier
                 .fillMaxSize()
+                .background(p.bg)
                 .layerBackdrop(backdrop)
                 .statusBarsPadding(),
         ) {

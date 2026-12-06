@@ -4,7 +4,6 @@
 package org.yacc.glassdemo.liquid
 
 import androidx.compose.foundation.shape.CornerBasedShape
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtMost
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
@@ -16,8 +15,6 @@ fun BackdropEffectScope.lens(
     refractionAmount: Float,
     depthEffect: Boolean = false,
     chromaticAberration: Float = 0f,
-    /** 采样越界（画面外）时用来兜底的颜色，避免出现黑色 */
-    fallback: Color = Color.Transparent,
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -56,13 +53,6 @@ fun BackdropEffectScope.lens(
         setFloatUniform("refractionHeight", scaledRefractionHeight)
         setFloatUniform("refractionAmount", -scaledRefractionAmount)
         setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
-        setFloatUniform(
-            "fallbackColor",
-            fallback.red,
-            fallback.green,
-            fallback.blue,
-            fallback.alpha,
-        )
         if (dispersionEnabled) {
             setFloatUniform("chromaticAberration", chromaticAberration)
         }
@@ -124,13 +114,8 @@ uniform float4 cornerRadii;
 uniform float refractionHeight;
 uniform float refractionAmount;
 uniform float depthEffect;
-uniform float4 fallbackColor;
 
 $ROUNDED_RECT_SDF
-
-half4 overBackground(half4 c) {
-    return half4(mix(fallbackColor.rgb, c.rgb, c.a), 1.0);
-}
 
 float circleMap(float x) {
     return 1.0 - sqrt(1.0 - x * x);
@@ -143,7 +128,7 @@ half4 main(float2 coord) {
 
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     if (-sd >= refractionHeight) {
-        return overBackground(content.eval(coord));
+        return content.eval(coord);
     }
     sd = min(sd, 0.0);
 
@@ -152,7 +137,7 @@ half4 main(float2 coord) {
     float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
 
     float2 refractedCoord = coord + d * grad;
-    return overBackground(content.eval(refractedCoord));
+    return content.eval(refractedCoord);
 }
 """
 
@@ -166,13 +151,8 @@ uniform float refractionHeight;
 uniform float refractionAmount;
 uniform float depthEffect;
 uniform float chromaticAberration;
-uniform float4 fallbackColor;
 
 $ROUNDED_RECT_SDF
-
-half4 overBackground(half4 c) {
-    return half4(mix(fallbackColor.rgb, c.rgb, c.a), 1.0);
-}
 
 float circleMap(float x) {
     return 1.0 - sqrt(1.0 - x * x);
@@ -185,7 +165,7 @@ half4 main(float2 coord) {
 
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     if (-sd >= refractionHeight) {
-        return overBackground(content.eval(coord));
+        return content.eval(coord);
     }
     sd = min(sd, 0.0);
 

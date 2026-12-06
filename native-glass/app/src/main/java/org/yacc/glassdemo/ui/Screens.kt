@@ -521,6 +521,25 @@ fun SubPage(key: String, onBack: () -> Unit) {
             },
     ) {
         SubHeader(key, onBack)
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .width(28.dp)
+                .align(Alignment.Start)
+                .pointerInput(key) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (dragAcc > 60f) onBack()
+                            dragAcc = 0f
+                        },
+                        onDragCancel = { dragAcc = 0f },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            dragAcc += amount
+                        },
+                    )
+                },
+        )
         LazyColumn(contentPadding = PaddingValues(bottom = 130.dp)) {
             when (key) {
                 "外观" -> {
