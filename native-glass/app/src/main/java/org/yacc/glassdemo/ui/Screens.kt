@@ -1,6 +1,7 @@
 package org.yacc.glassdemo.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -298,64 +299,120 @@ fun WorksScreen() {
 
 /* ---------------- 我的 ---------------- */
 
-private val ME_ITEMS = listOf("消息", "积分商城", "我的收藏", "观看历史", "账号设置", "版本与更新日志")
+@Composable
+private fun MeRow(title: String, value: String = "", onClick: () -> Unit = {}) {
+    val p = palette()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (value.isNotEmpty()) Text(value, color = p.text2, fontSize = 13.sp)
+        Spacer(Modifier.width(6.dp))
+        Text("›", color = p.text2, fontSize = 18.sp)
+    }
+}
 
 @Composable
 fun MeScreen() {
     val p = palette()
     LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
         item {
+            // 头部
             Row(
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AvatarCircle("王", 56)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("王同学", color = p.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                AvatarCircle("王", 60)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("王同学", color = p.text, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Spacer(Modifier.height(2.dp))
                     Text("ID 11201", color = p.text2, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(p.accent.copy(alpha = 0.16f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("剧组成员", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(p.accent.copy(alpha = 0.16f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("第二季", color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
+
+        // 数据卡片
         item {
-            Column(
+            Row(
                 Modifier
                     .padding(horizontal = 16.dp)
+                    .padding(bottom = 14.dp)
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(p.surface),
+                    .background(p.surface)
+                    .padding(vertical = 16.dp),
             ) {
-                ME_ITEMS.forEachIndexed { i, item ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(item, color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                        Text("›", color = p.text2, fontSize = 18.sp)
-                    }
-                    if (i != ME_ITEMS.lastIndex) {
-                        Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(p.line))
+                listOf("120" to "积分", "3" to "等级", "18" to "访客").forEach { (v, k) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(v, color = p.text, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                        Text(k, color = p.text2, fontSize = 11.sp)
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .padding(horizontal = 16.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(p.surface)
-                    .padding(16.dp),
-            ) {
-                Text("管理中心", color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-            Spacer(Modifier.height(20.dp))
+        }
+
+        item { MeSection("消息与内容", listOf("消息" to "2", "我的收藏" to "", "观看历史" to "", "积分商城" to "")) }
+        item { MeSection("设置", listOf("账号设置" to "", "外观" to "", "隐私设置" to "")) }
+        item { MeSection("关于", listOf("版本与更新日志" to "1.1.7", "管理中心" to "")) }
+
+        item {
             Text(
                 "© 2026 YACC · 北京师范大学天津静海实验学校",
                 color = p.text2,
                 fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+        }
+    }
+}
+
+@Composable
+private fun MeSection(title: String, items: List<Pair<String, String>>) {
+    val p = palette()
+    Column(Modifier.padding(bottom = 14.dp)) {
+        Text(
+            title,
+            color = p.text2,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 28.dp, bottom = 6.dp),
+        )
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(p.surface),
+        ) {
+            items.forEachIndexed { i, (label, value) ->
+                MeRow(label, value)
+                if (i != items.lastIndex) {
+                    Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(p.line))
+                }
+            }
         }
     }
 }
