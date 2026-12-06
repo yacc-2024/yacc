@@ -462,7 +462,10 @@ fun FloatingBottomBar(
             Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .padding(4.dp),
+                .padding(4.dp)
+                // 手势挂在最上层，指示器在下面也能收到按压/拖动
+                .then(interactiveHighlight.gestureModifier)
+                .then(dampedDragAnimation.modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CompositionLocalProvider(LocalContentColor provides tabContentColor) {
