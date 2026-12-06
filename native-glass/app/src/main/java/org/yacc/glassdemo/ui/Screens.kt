@@ -81,7 +81,7 @@ private val NOTICES = listOf(
 @Composable
 fun HomeScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(18.dp))
@@ -168,7 +168,7 @@ private val MEMBERS = listOf(
 @Composable
 fun MembersScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
         item { SectionTitle("成员") }
         items(MEMBERS.chunked(2)) { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -215,7 +215,7 @@ private val POSTS = listOf(
 @Composable
 fun ForumScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
         item { SectionTitle("论坛") }
         items(POSTS) { post ->
             CardBox {
@@ -267,7 +267,7 @@ private val WORKS = listOf(
 @Composable
 fun WorksScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
         item { SectionTitle("作品") }
         items(WORKS) { w ->
             CardBox {
@@ -323,7 +323,7 @@ private fun MeRow(title: String, value: String = "", onClick: () -> Unit = {}) {
 @Composable
 fun MeScreen(onOpen: (String) -> Unit = {}) {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 190.dp)) {
         item {
             // 头部
             Row(
@@ -384,6 +384,7 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
         item { MeSection("关于", listOf("版本与更新日志" to "1.1.7", "管理中心" to "")) { } }
 
         item {
+            Spacer(Modifier.height(40.dp))
             Text(
                 "© 2026 YACC · 北京师范大学天津静海实验学校",
                 color = p.text2,
