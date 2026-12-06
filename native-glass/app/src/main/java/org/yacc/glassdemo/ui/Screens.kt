@@ -76,7 +76,7 @@ private val NOTICES = listOf(
 @Composable
 fun HomeScreen() {
     val p = palette()
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(18.dp))
@@ -163,7 +163,7 @@ private val MEMBERS = listOf(
 @Composable
 fun MembersScreen() {
     val p = palette()
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
         item { SectionTitle("成员") }
         items(MEMBERS.chunked(2)) { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -210,7 +210,7 @@ private val POSTS = listOf(
 @Composable
 fun ForumScreen() {
     val p = palette()
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
         item { SectionTitle("论坛") }
         items(POSTS) { post ->
             CardBox {
@@ -262,7 +262,7 @@ private val WORKS = listOf(
 @Composable
 fun WorksScreen() {
     val p = palette()
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
         item { SectionTitle("作品") }
         items(WORKS) { w ->
             CardBox {
@@ -303,7 +303,7 @@ private val ME_ITEMS = listOf("消息", "积分商城", "我的收藏", "观看�
 @Composable
 fun MeScreen() {
     val p = palette()
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
         item {
             Row(
                 Modifier.fillMaxWidth().padding(16.dp),

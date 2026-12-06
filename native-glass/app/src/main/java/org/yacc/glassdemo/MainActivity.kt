@@ -67,8 +67,6 @@ fun App() {
                 3 -> WorksScreen()
                 else -> MeScreen()
             }
-            // 底部留出底栏空间
-            Spacer(Modifier.fillMaxWidth().height(110.dp))
         }
 
         FloatingBottomBar(
