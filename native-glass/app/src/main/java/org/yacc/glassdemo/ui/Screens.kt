@@ -504,7 +504,22 @@ fun SubPage(key: String, onBack: () -> Unit) {
     var v3 by remember(key) { mutableStateOf(true) }
     var dragAcc by remember(key) { mutableFloatStateOf(0f) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(key) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (dragAcc > 60f) onBack()
+                        dragAcc = 0f
+                    },
+                    onDragCancel = { dragAcc = 0f },
+                    onHorizontalDrag = { change, amount ->
+                        dragAcc += amount
+                    },
+                )
+            },
+    ) {
         Column(Modifier.fillMaxSize()) {
             SubHeader(key, onBack)
             LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -558,25 +573,5 @@ fun SubPage(key: String, onBack: () -> Unit) {
             }
         }
 
-        // 左侧边缘 24dp 浮层：右滑返回
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .width(32.dp)
-                .pointerInput(key) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (dragAcc > 40f) onBack()
-                            dragAcc = 0f
-                        },
-                        onDragCancel = { dragAcc = 0f },
-                        onHorizontalDrag = { change, amount ->
-                            change.consume()
-                            dragAcc += amount
-                        },
-                    )
-                },
-        )
     }
 }
