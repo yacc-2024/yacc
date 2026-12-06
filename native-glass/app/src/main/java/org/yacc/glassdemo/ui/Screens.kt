@@ -2,6 +2,9 @@ package org.yacc.glassdemo.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -500,7 +503,23 @@ fun SubPage(key: String, onBack: () -> Unit) {
     var v2 by remember(key) { mutableStateOf(false) }
     var v3 by remember(key) { mutableStateOf(true) }
 
-    Column(Modifier.fillMaxSize()) {
+    var dragAcc by remember(key) { mutableFloatStateOf(0f) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(key) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (dragAcc > 120f) onBack()
+                        dragAcc = 0f
+                    },
+                    onDragCancel = { dragAcc = 0f },
+                ) { change, amount ->
+                    change.consume()
+                    dragAcc += amount
+                }
+            },
+    ) {
         SubHeader(key, onBack)
         LazyColumn(contentPadding = PaddingValues(bottom = 130.dp)) {
             when (key) {

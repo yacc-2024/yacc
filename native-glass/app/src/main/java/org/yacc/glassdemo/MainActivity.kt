@@ -74,7 +74,7 @@ fun App() {
             }
         }
 
-        FloatingBottomBar(
+        if (sub == null) FloatingBottomBar(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
