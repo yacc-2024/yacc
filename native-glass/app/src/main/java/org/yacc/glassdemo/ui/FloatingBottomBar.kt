@@ -406,8 +406,8 @@ fun FloatingBottomBar(
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
                                 lens(
-                                    refractionHeight = 10.dp.toPx() * progress,
-                                    refractionAmount = 14.dp.toPx() * progress,
+                                    refractionHeight = 6.dp.toPx() * progress,
+                                    refractionAmount = 6.dp.toPx() * progress,
                                     depthEffect = true,
                                     chromaticAberration = 0.5f,
                                 )

@@ -49,6 +49,7 @@ private val TABS = listOf("主页", "成员", "论坛", "作品", "我的")
 @Composable
 fun App() {
     var tab by remember { mutableIntStateOf(0) }
+    var sub by remember { mutableStateOf<String?>(null) }
     val backdrop = rememberLayerBackdrop()
     val p = palette()
 
@@ -60,12 +61,16 @@ fun App() {
                 .layerBackdrop(backdrop)
                 .statusBarsPadding(),
         ) {
-            when (tab) {
-                0 -> HomeScreen()
-                1 -> MembersScreen()
-                2 -> ForumScreen()
-                3 -> WorksScreen()
-                else -> MeScreen()
+            if (sub != null) {
+                SubPage(sub!!) { sub = null }
+            } else {
+                when (tab) {
+                    0 -> HomeScreen()
+                    1 -> MembersScreen()
+                    2 -> ForumScreen()
+                    3 -> WorksScreen()
+                    else -> MeScreen { sub = it }
+                }
             }
         }
 

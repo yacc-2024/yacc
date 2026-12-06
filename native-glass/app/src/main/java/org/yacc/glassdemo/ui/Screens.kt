@@ -77,7 +77,7 @@ private val NOTICES = listOf(
 @Composable
 fun HomeScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(18.dp))
@@ -164,7 +164,7 @@ private val MEMBERS = listOf(
 @Composable
 fun MembersScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
         item { SectionTitle("成员") }
         items(MEMBERS.chunked(2)) { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -211,7 +211,7 @@ private val POSTS = listOf(
 @Composable
 fun ForumScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
         item { SectionTitle("论坛") }
         items(POSTS) { post ->
             CardBox {
@@ -263,7 +263,7 @@ private val WORKS = listOf(
 @Composable
 fun WorksScreen() {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
         item { SectionTitle("作品") }
         items(WORKS) { w ->
             CardBox {
@@ -317,9 +317,9 @@ private fun MeRow(title: String, value: String = "", onClick: () -> Unit = {}) {
 }
 
 @Composable
-fun MeScreen() {
+fun MeScreen(onOpen: (String) -> Unit = {}) {
     val p = palette()
-    LazyColumn(contentPadding = PaddingValues(bottom = 110.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
         item {
             // 头部
             Row(
@@ -375,9 +375,9 @@ fun MeScreen() {
             }
         }
 
-        item { MeSection("消息与内容", listOf("消息" to "2", "我的收藏" to "", "观看历史" to "", "积分商城" to "")) }
-        item { MeSection("设置", listOf("账号设置" to "", "外观" to "", "隐私设置" to "")) }
-        item { MeSection("关于", listOf("版本与更新日志" to "1.1.7", "管理中心" to "")) }
+        item { MeSection("消息与内容", listOf("消息" to "2", "我的收藏" to "", "观看历史" to "", "积分商城" to "")) {}
+        item { MeSection("设置", listOf("账号设置" to "", "外观" to "", "隐私设置" to ""), onOpen) }
+        item { MeSection("关于", listOf("版本与更新日志" to "1.1.7", "管理中心" to "")) {} }
 
         item {
             Text(
@@ -392,7 +392,11 @@ fun MeScreen() {
 }
 
 @Composable
-private fun MeSection(title: String, items: List<Pair<String, String>>) {
+private fun MeSection(
+    title: String,
+    items: List<Pair<String, String>>,
+    onOpen: (String) -> Unit = {},
+) {
     val p = palette()
     Column(Modifier.padding(bottom = 14.dp)) {
         Text(
@@ -408,9 +412,143 @@ private fun MeSection(title: String, items: List<Pair<String, String>>) {
                 .background(p.surface),
         ) {
             items.forEachIndexed { i, (label, value) ->
-                MeRow(label, value)
+                MeRow(label, value) { onOpen(label) }
                 if (i != items.lastIndex) {
                     Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(p.line))
+                }
+            }
+        }
+    }
+}
+
+/* ---------------- 子页面 ---------------- */
+
+@Composable
+private fun SubHeader(title: String, onBack: () -> Unit) {
+    val p = palette()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "‹",
+            color = p.accent,
+            fontSize = 26.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onBack)
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+        Text(title, color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val p = palette()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun SliderRow(title: String, value: Float, onChange: (Float) -> Unit) {
+    val p = palette()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row {
+            Text(title, color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text("${(value * 100).toInt()}%", color = p.text2, fontSize = 13.sp)
+        }
+        androidx.compose.material3.Slider(value = value, onValueChange = onChange)
+    }
+}
+
+@Composable
+private fun ChipRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val p = palette()
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        options.forEachIndexed { i, label ->
+            Box(
+                Modifier
+                    .padding(end = 8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (i == selected) p.accent else p.surfaceAlt)
+                    .clickable { onSelect(i) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Text(label, color = if (i == selected) Color.White else p.text, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun SubPage(key: String, onBack: () -> Unit) {
+    val p = palette()
+    var darkMode by remember(key) { mutableStateOf(0) }
+    var blur by remember(key) { mutableStateOf(0.6f) }
+    var v1 by remember(key) { mutableStateOf(true) }
+    var v2 by remember(key) { mutableStateOf(false) }
+    var v3 by remember(key) { mutableStateOf(true) }
+
+    Column(Modifier.fillMaxSize()) {
+        SubHeader(key, onBack)
+        LazyColumn(contentPadding = PaddingValues(bottom = 130.dp)) {
+            when (key) {
+                "外观" -> {
+                    item {
+                        Column(Modifier.padding(bottom = 10.dp)) {
+                            Text("深浅色", color = p.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                            ChipRow(listOf("跟随系统", "浅色", "深色"), darkMode) { darkMode = it }
+                            Text("毛玻璃", color = p.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
+                            SliderRow("模糊度", blur) { blur = it }
+                            Text("主题色", color = p.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                listOf(
+                                    Color(0xFF4DBDF5), Color(0xFF16161A), Color(0xFF2FB37A),
+                                    Color(0xFF8A5CFF), Color(0xFFD9A441), Color(0xFFE8577B),
+                                ).forEach { c ->
+                                    Box(
+                                        Modifier
+                                            .padding(end = 10.dp)
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(c),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                "隐私设置" -> {
+                    item {
+                        Column(
+                            Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(p.surface),
+                        ) {
+                            SwitchRow("展示我的访客记录", v1) { v1 = it }
+                            SwitchRow("允许别人关注我", v2) { v2 = it }
+                            SwitchRow("公开我的收藏", v3) { v3 = it }
+                        }
+                    }
+                }
+                else -> {
+                    items(listOf("个人资料", "编辑资料", "修改密码", "设备管理")) { row ->
+                        Column(
+                            Modifier
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 10.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(p.surface)
+                                .padding(16.dp),
+                        ) {
+                            Text(row, color = p.text, fontSize = 15.sp)
+                        }
+                    }
                 }
             }
         }
