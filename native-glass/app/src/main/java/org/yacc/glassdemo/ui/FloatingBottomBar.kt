@@ -328,7 +328,6 @@ fun FloatingBottomBar(
                                 lens(
                                     refractionHeight = 24.dp.toPx(),
                                     refractionAmount = 12.dp.toPx(),
-                                    fallback = if (isInDark) Color(0xFF0E0E11) else Color(0xFFF2F2F5),
                                 )
                             },
                             highlight = { baseHighlight.copy(alpha = 0.75f) },
@@ -376,7 +375,6 @@ fun FloatingBottomBar(
                                 lens(
                                     refractionHeight = 24.dp.toPx(),
                                     refractionAmount = 12.dp.toPx(),
-                                    fallback = if (isInDark) Color(0xFF0E0E11) else Color(0xFFF2F2F5),
                                 )
                             },
                             onDrawSurface = { drawRect(containerColor) },
@@ -412,7 +410,6 @@ fun FloatingBottomBar(
                                     refractionAmount = 6.dp.toPx() * progress,
                                     depthEffect = true,
                                     chromaticAberration = 0.5f,
-                                    fallback = if (isInDark) Color(0xFF0E0E11) else Color(0xFFF2F2F5),
                                 )
                             },
                             highlight = { pillHighlight.copy(alpha = dampedDragAnimation.pressProgress) },
