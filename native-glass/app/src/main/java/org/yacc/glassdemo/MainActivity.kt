@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -64,8 +65,9 @@ fun App() {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop),
-            contentPadding = PaddingValues(bottom = 120.dp),
+                .layerBackdrop(backdrop)
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 120.dp),
         ) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -137,6 +139,7 @@ fun App() {
         FloatingBottomBar(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .padding(horizontal = 14.dp)
                 .padding(bottom = 18.dp),
             selectedIndex = { tab },
