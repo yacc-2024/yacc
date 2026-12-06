@@ -184,14 +184,11 @@ fun FloatingBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val isInDark = isSystemInDarkTheme()
-    val palette = org.yacc.glassdemo.ui.palette()
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
-    val containerColor = if (isBlurEnabled) {
-        if (isInDark) Color(0xCC1A1A1F) else Color(0xCCFFFFFF)
-    } else surfaceContainer
+    val containerColor = if (isBlurEnabled) surfaceContainer.copy(0.4f) else surfaceContainer
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -329,8 +326,8 @@ fun FloatingBottomBar(
                                 vibrancy()
                                 blur(4.dp.toPx(), 4.dp.toPx())
                                 lens(
-                                    refractionHeight = 16.dp.toPx(),
-                                    refractionAmount = 12.dp.toPx(),
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
                                 )
                             },
                             highlight = { baseHighlight.copy(alpha = 0.75f) },
@@ -376,8 +373,8 @@ fun FloatingBottomBar(
                                 vibrancy()
                                 blur(4.dp.toPx(), 4.dp.toPx())
                                 lens(
-                                    refractionHeight = 16.dp.toPx(),
-                                    refractionAmount = 12.dp.toPx(),
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
                                 )
                             },
                             onDrawSurface = { drawRect(containerColor) },
@@ -425,10 +422,9 @@ fun FloatingBottomBar(
                             },
                             onDrawSurface = {
                                 val progress = dampedDragAnimation.pressProgress
-                                // 静止：纯色胶囊；按下：淡出，露出玻璃透镜
                                 drawRect(
-                                    color = palette.barSurface,
-                                    alpha = 0.72f * (1f - progress),
+                                    color = if (!isInDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
+                                    alpha = 1f - progress,
                                 )
                                 drawRect(Color.Black.copy(alpha = 0.03f * progress))
                             },
