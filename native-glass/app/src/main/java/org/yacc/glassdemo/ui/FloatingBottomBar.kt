@@ -422,8 +422,9 @@ fun FloatingBottomBar(
                             },
                             onDrawSurface = {
                                 val progress = dampedDragAnimation.pressProgress
+                                // 静止：纯色胶囊；按下：淡出，露出玻璃透镜
                                 drawRect(
-                                    color = if (!isInDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
+                                    color = if (isInDark) Color(0xFF2C2C34) else Color(0xFFE8E8EE),
                                     alpha = 1f - progress,
                                 )
                                 drawRect(Color.Black.copy(alpha = 0.03f * progress))
