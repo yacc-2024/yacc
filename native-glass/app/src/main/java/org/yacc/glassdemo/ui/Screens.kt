@@ -375,9 +375,9 @@ fun MeScreen(onOpen: (String) -> Unit = {}) {
             }
         }
 
-        item { MeSection("消息与内容", listOf("消息" to "2", "我的收藏" to "", "观看历史" to "", "积分商城" to "")) {}
+        item { MeSection("消息与内容", listOf("消息" to "2", "我的收藏" to "", "观看历史" to "", "积分商城" to "")) { } }
         item { MeSection("设置", listOf("账号设置" to "", "外观" to "", "隐私设置" to ""), onOpen) }
-        item { MeSection("关于", listOf("版本与更新日志" to "1.1.7", "管理中心" to "")) {} }
+        item { MeSection("关于", listOf("版本与更新日志" to "1.1.7", "管理中心" to "")) { } }
 
         item {
             Text(
