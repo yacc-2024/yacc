@@ -54,11 +54,11 @@ import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import org.yacc.glassdemo.ui.liquid.InnerShadow
-import org.yacc.glassdemo.ui.liquid.innerShadow
-import org.yacc.glassdemo.ui.liquid.lens
-import org.yacc.glassdemo.ui.liquid.rememberCombinedBackdrop
-import org.yacc.glassdemo.ui.liquid.vibrancy
+import org.yacc.glassdemo.liquid.InnerShadow
+import org.yacc.glassdemo.liquid.innerShadow
+import org.yacc.glassdemo.liquid.lens
+import org.yacc.glassdemo.liquid.rememberCombinedBackdrop
+import org.yacc.glassdemo.liquid.vibrancy
 import org.yacc.glassdemo.ui.animation.DampedDragAnimation
 import org.yacc.glassdemo.ui.animation.InteractiveHighlight
 import androidx.compose.foundation.isSystemInDarkTheme
