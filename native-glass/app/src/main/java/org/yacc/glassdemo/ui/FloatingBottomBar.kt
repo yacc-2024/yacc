@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -297,12 +296,11 @@ fun FloatingBottomBar(
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
     Box(
-        modifier = modifier,
+        modifier = modifier.width(IntrinsicSize.Min),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
             Modifier
-                .fillMaxWidth()
                 .onGloballyPositioned { coords ->
                     totalWidthPx = coords.size.width.toFloat()
                     val contentWidthPx = totalWidthPx - with(density) { 8.dp.toPx() }
@@ -352,7 +350,11 @@ fun FloatingBottomBar(
                 .height(64.dp)
                 .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
-        ) { }
+        ) {
+            CompositionLocalProvider(LocalContentColor provides tabContentColor) {
+                content()
+            }
+        }
 
         if (isBlurEnabled) {
             CompositionLocalProvider(
@@ -457,21 +459,5 @@ fun FloatingBottomBar(
                 )
             }
         }
-
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .padding(4.dp)
-                // 手势挂在最上层，指示器在下面也能收到按压/拖动
-                .then(interactiveHighlight.gestureModifier)
-                .then(dampedDragAnimation.modifier),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides tabContentColor) {
-                content()
-            }
-        }
-
     }
 }
