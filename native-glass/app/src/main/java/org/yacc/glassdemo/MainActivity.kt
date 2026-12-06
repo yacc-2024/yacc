@@ -3,16 +3,7 @@ package org.yacc.glassdemo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,19 +19,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
-import org.yacc.glassdemo.liquid.lens
-import org.yacc.glassdemo.liquid.vibrancy
-import top.yukonga.miuix.kmp.blur.blur
-import top.yukonga.miuix.kmp.blur.drawBackdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import org.yacc.glassdemo.ui.FloatingBottomBar
+import org.yacc.glassdemo.ui.FloatingBottomBarItem
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App() }
+        setContent {
+            MiuixTheme {
+                App()
+            }
+        }
     }
 }
 
@@ -65,17 +58,14 @@ private val POSTS = listOf(
 @Composable
 fun App() {
     var tab by remember { mutableIntStateOf(0) }
-    var taps by remember { mutableIntStateOf(0) }   // 用来确认点击是否生效
     val backdrop = rememberLayerBackdrop()
-    val shaderOk = remember { runCatching { isRuntimeShaderSupported() }.getOrDefault(false) }
 
     Box(Modifier.fillMaxSize().background(BG)) {
-        // 可滚动内容：只有它参与 backdrop
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop),
-            contentPadding = PaddingValues(bottom = 110.dp),
+            contentPadding = PaddingValues(bottom = 120.dp),
         ) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -103,19 +93,8 @@ fun App() {
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(CARD)
-                            .clickable { taps++ }
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("点我测试：点击 $taps 次", color = T2, fontSize = 13.sp)
-                        Text("当前：${TABS[tab]}", color = ACCENT, fontSize = 13.sp)
-                    }
-                    Spacer(Modifier.height(16.dp))
+                    Text("当前页面：${TABS[tab]}", color = T2, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
                 }
             }
 
@@ -155,167 +134,32 @@ fun App() {
             }
         }
 
-        // 底栏：照 LiquidBottomTabs 的参数
-        // 容器 64dp，内层玻璃 56dp（四周留 4dp），指示器 = 整格宽 × 56dp，按下整体等比放大
-        var barWidth by remember { mutableFloatStateOf(0f) }
-        var pressed by remember { mutableStateOf(false) }
-        var dragPx by remember { mutableFloatStateOf(0f) }
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val padPx = with(density) { 4.dp.toPx() }
-        val slot = if (barWidth > 0f) (barWidth - padPx * 2) / TABS.size else 0f
-        val baseCenter = padPx + slot * (tab + 0.5f)
-
-        val grow by animateFloatAsState(
-            targetValue = if (pressed) 1f else 0f,
-            animationSpec = spring(dampingRatio = 0.55f, stiffness = 480f),
-            label = "grow",
-        )
-        val centerX by animateFloatAsState(
-            targetValue = baseCenter + dragPx,
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = 320f),
-            label = "center",
-        )
-
-        Box(
-            Modifier
+        FloatingBottomBar(
+            modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 18.dp)
-                .fillMaxWidth()
-                .height(64.dp)
-                .graphicsLayer {
-                    // 整条底栏轻微放大，模拟容器整体缩放
-                    val s = 1f + 0.03f * grow
-                    scaleX = s
-                    scaleY = s
-                }
-                .onGloballyPositioned { barWidth = it.size.width.toFloat() }
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 18.dp),
+            selectedIndex = { tab },
+            onSelected = { tab = it },
+            backdrop = backdrop,
+            tabsCount = TABS.size,
         ) {
-            // 容器：8dp 模糊 + 1.5 饱和 + 24dp 折射的玻璃
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (shaderOk) {
-                            Modifier.drawBackdrop(
-                                backdrop = backdrop,
-                                shape = { CircleShape },
-                                effects = {
-                                    vibrancy()
-                                    blur(8.dp.toPx(), 8.dp.toPx())
-                                    lens(
-                                        refractionHeight = 24.dp.toPx(),
-                                        refractionAmount = 24.dp.toPx(),
-                                        depthEffect = true,
-                                    )
-                                },
-                                onDrawSurface = { drawRect(Color(0x991A1A1F)) },
-                            )
-                        } else {
-                            Modifier.background(Color(0xE61A1A1F), CircleShape)
-                        }
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) { }
-
-            // 指示器：整格宽 × 56dp 的透明玻璃，按下等比放大并出现透镜折射
-            if (slot > 0f) {
-                val indW = slot
-                val indH = with(density) { 56.dp.toPx() }
-                val scale = 1f + 0.16f * grow
-                Box(
-                    Modifier
-                        .offset {
-                            IntOffset(
-                                (centerX - indW / 2f).roundToInt(),
-                                ((64.dp.toPx() - indH) / 2f).roundToInt(),
-                            )
-                        }
-                        .size(with(density) { indW.toDp() }, 56.dp)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
-                        }
-                        .then(
-                            if (shaderOk) {
-                                Modifier.drawBackdrop(
-                                    backdrop = backdrop,
-                                    shape = { CircleShape },
-                                    effects = {
-                                        // 指示器只有透镜，没有模糊与饱和（忠于原版）
-                                        lens(
-                                            refractionHeight = 10.dp.toPx(),
-                                            refractionAmount = 14.dp.toPx(),
-                                            chromaticAberration = 0.25f,
-                                        )
-                                    },
-                                    onDrawSurface = {
-                                        // 静止时是淡淡的暗色遮罩，按下变透明
-                                        drawRect(
-                                            Color.Black.copy(alpha = 0.10f * (1f - grow)),
-                                        )
-                                    },
-                                )
-                            } else {
-                                Modifier.background(
-                                    Color.White.copy(alpha = 0.16f),
-                                    CircleShape,
-                                )
-                            }
-                        )
-                )
-            }
-
-            // 图标层
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { pressed = true },
-                            onDragEnd = {
-                                pressed = false
-                                if (slot > 0f) {
-                                    val target = ((baseCenter + dragPx - padPx) / slot)
-                                        .toInt().coerceIn(0, TABS.size - 1)
-                                    tab = target
-                                }
-                                dragPx = 0f
-                            },
-                            onDragCancel = { pressed = false; dragPx = 0f },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                pressed = true
-                                dragPx += amount.x
-                            },
-                        )
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TABS.forEachIndexed { i, label ->
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable { tab = i },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                if (i == 2 && tab == 2) "＋" else label.take(1),
-                                color = if (i == tab) ACCENT else Color(0xB3FFFFFF),
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(label, color = if (i == tab) ACCENT else Color(0xB3FFFFFF), fontSize = 10.sp)
-                        }
-                    }
+            TABS.forEachIndexed { i, label ->
+                FloatingBottomBarItem(onClick = { tab = i }) {
+                    Text(
+                        text = if (i == 2 && tab == 2) "＋" else label.take(1),
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LocalContentColor.current,
+                    )
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        color = LocalContentColor.current,
+                    )
                 }
             }
         }
     }
 }
-
-// build trigger 2026-12-06
