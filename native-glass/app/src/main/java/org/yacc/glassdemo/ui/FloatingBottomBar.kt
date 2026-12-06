@@ -327,7 +327,7 @@ fun FloatingBottomBar(
                                 blur(4.dp.toPx(), 4.dp.toPx())
                                 lens(
                                     refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 12.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
                                 )
                             },
                             highlight = { baseHighlight.copy(alpha = 0.75f) },
@@ -374,7 +374,7 @@ fun FloatingBottomBar(
                                 blur(4.dp.toPx(), 4.dp.toPx())
                                 lens(
                                     refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 12.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
                                 )
                             },
                             onDrawSurface = { drawRect(containerColor) },
@@ -405,8 +405,12 @@ fun FloatingBottomBar(
                             shape = { pillShape },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
-                                // 指示器不再做折射：放大时边缘会采到画面外，产生黑圈
-
+                                lens(
+                                    refractionHeight = 6.dp.toPx() * progress,
+                                    refractionAmount = 6.dp.toPx() * progress,
+                                    depthEffect = true,
+                                    chromaticAberration = 0.5f,
+                                )
                             },
                             highlight = { pillHighlight.copy(alpha = dampedDragAnimation.pressProgress) },
                             layerBlock = {

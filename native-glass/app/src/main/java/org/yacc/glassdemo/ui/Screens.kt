@@ -563,11 +563,11 @@ fun SubPage(key: String, onBack: () -> Unit) {
             Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxHeight()
-                .width(24.dp)
+                .width(32.dp)
                 .pointerInput(key) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
-                            if (dragAcc > 50f) onBack()
+                            if (dragAcc > 40f) onBack()
                             dragAcc = 0f
                         },
                         onDragCancel = { dragAcc = 0f },

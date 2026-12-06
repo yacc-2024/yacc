@@ -128,7 +128,7 @@ half4 main(float2 coord) {
 
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     if (-sd >= refractionHeight) {
-        return content.eval(clamp(coord, float2(0.0), size - 1.0));
+        return content.eval(coord);
     }
     sd = min(sd, 0.0);
 
@@ -136,7 +136,7 @@ half4 main(float2 coord) {
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
     float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
 
-    float2 refractedCoord = clamp(coord + d * grad, float2(0.0), size - 1.0);
+    float2 refractedCoord = coord + d * grad;
     return content.eval(refractedCoord);
 }
 """
@@ -165,7 +165,7 @@ half4 main(float2 coord) {
 
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     if (-sd >= refractionHeight) {
-        return content.eval(clamp(coord, float2(0.0), size - 1.0));
+        return content.eval(coord);
     }
     sd = min(sd, 0.0);
 
