@@ -502,35 +502,14 @@ fun SubPage(key: String, onBack: () -> Unit) {
     var v1 by remember(key) { mutableStateOf(true) }
     var v2 by remember(key) { mutableStateOf(false) }
     var v3 by remember(key) { mutableStateOf(true) }
-
     var dragAcc by remember(key) { mutableFloatStateOf(0f) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-        SubHeader(key, onBack)
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .width(28.dp)
-                .align(Alignment.Start)
-                .pointerInput(key) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (dragAcc > 60f) onBack()
-                            dragAcc = 0f
-                        },
-                        onDragCancel = { dragAcc = 0f },
-                        onHorizontalDrag = { change, amount ->
-                            change.consume()
-                            dragAcc += amount
-                        },
-                    )
-                },
-        )
-        LazyColumn(contentPadding = PaddingValues(bottom = 130.dp)) {
-            when (key) {
-                "外观" -> {
-                    item {
+            SubHeader(key, onBack)
+            LazyColumn(contentPadding = PaddingValues(bottom = 40.dp)) {
+                when (key) {
+                    "外观" -> item {
                         Column(Modifier.padding(bottom = 10.dp)) {
                             Text("深浅色", color = p.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                             ChipRow(listOf("跟随系统", "浅色", "深色"), darkMode) { darkMode = it }
@@ -553,9 +532,7 @@ fun SubPage(key: String, onBack: () -> Unit) {
                             }
                         }
                     }
-                }
-                "隐私设置" -> {
-                    item {
+                    "隐私设置" -> item {
                         Column(
                             Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(p.surface),
                         ) {
@@ -564,9 +541,7 @@ fun SubPage(key: String, onBack: () -> Unit) {
                             SwitchRow("公开我的收藏", v3) { v3 = it }
                         }
                     }
-                }
-                else -> {
-                    items(listOf("个人资料", "编辑资料", "修改密码", "设备管理")) { row ->
+                    else -> items(listOf("个人资料", "编辑资料", "修改密码", "设备管理")) { row ->
                         Column(
                             Modifier
                                 .padding(horizontal = 16.dp)
@@ -583,7 +558,7 @@ fun SubPage(key: String, onBack: () -> Unit) {
             }
         }
 
-        // 左侧边缘：右滑返回（浮层，不影响列表滚动）
+        // 左侧边缘 24dp 浮层：右滑返回
         Box(
             Modifier
                 .align(Alignment.CenterStart)
