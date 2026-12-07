@@ -1947,3 +1947,38 @@ describe('管理员可改时限（v1.1）', () => {
     expect(row.plateExpires.vip).toBe(until)
   })
 })
+
+describe('系统消息', () => {
+  it('管理员发布、用户收到并提交，7 天内可改', async () => {
+    const token = await bootstrapAdmin()
+    const key = await makeKey(token, 'visitor')
+    const reg = await registerWithKey(key, '收消息的人')
+    const uid = reg.body.data.user.id
+
+    const created = await call('POST', '/admin/messages', {
+      title: '邀请加入剧组',
+      body: '填写你的班级',
+      fields: [{ key: 'cls', label: '班级', type: 'text', required: true }],
+      targetType: 'user',
+      targetId: uid,
+    }, token)
+    expect(created.status).toBe(200)
+    const mid = created.body.data.id
+
+    const sent = await call('POST', `/admin/messages/${mid}/send`, undefined, token)
+    expect(sent.body.data.sent).toBe(1)
+
+    const list = await call('GET', '/me/messages', undefined, reg.body.data.token)
+    expect(list.body.data.messages.length).toBe(1)
+
+    const submit = await call('POST', `/me/messages/${mid}/submit`, { data: { cls: '高二3班' } }, reg.body.data.token)
+    expect(submit.status).toBe(200)
+
+    const again = await call('POST', `/me/messages/${mid}/submit`, { data: { cls: '高二4班' } }, reg.body.data.token)
+    expect(again.status).toBe(200)
+
+    await call('POST', `/admin/messages/${mid}/withdraw`, undefined, token)
+    const after = await call('GET', '/me/messages', undefined, reg.body.data.token)
+    expect(after.body.data.messages.length).toBe(0)
+  })
+})

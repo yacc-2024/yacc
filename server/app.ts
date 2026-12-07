@@ -2893,6 +2893,161 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     /* ---------- 回复通知 ---------- */
 
+    /* ---------- 系统消息 ---------- */
+
+    const isAdminUser = () => Boolean(me && (me.role === 'superadmin' || me.role === 'admin'))
+
+    if (path === '/admin/messages' && method === 'GET') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const rows = await db
+        .prepare(
+          `SELECT m.id, m.title, m.status, m.target_type, m.created_at, m.sent_at, m.withdrawn_at,
+                  (SELECT COUNT(*) FROM system_message_targets t WHERE t.message_id = m.id) AS total,
+                  (SELECT COUNT(*) FROM system_message_targets t WHERE t.message_id = m.id AND t.read_at IS NOT NULL) AS read_count,
+                  (SELECT COUNT(*) FROM system_message_targets t WHERE t.message_id = m.id AND t.submitted_at IS NOT NULL) AS submitted
+           FROM system_messages m ORDER BY m.created_at DESC LIMIT 100`,
+        )
+        .all<Record<string, unknown>>()
+      return ok({ messages: rows ?? [] })
+    }
+
+    if (path === '/admin/messages' && method === 'POST') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const body = await readJson(request)
+      const title = String(body?.title ?? '').trim().slice(0, 60)
+      const text = String(body?.body ?? '').trim().slice(0, 5000)
+      if (!title || !text) return fail('标题和内容不能为空')
+      const id = `msg_${Date.now().toString(36)}`
+      await db
+        .prepare(
+          `INSERT INTO system_messages (id, title, body, fields, target_type, target_id, status, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+        )
+        .bind(
+          id,
+          title,
+          text,
+          JSON.stringify(Array.isArray(body?.fields) ? body!.fields : []),
+          String(body?.targetType ?? 'all'),
+          body?.targetId ? String(body.targetId) : null,
+          me!.id,
+          nowIso(),
+        )
+        .run()
+      return ok({ id })
+    }
+
+    const adminMsg = path.match(/^\/admin\/messages\/([A-Za-z0-9_]+)(\/send|\/withdraw)?$/)
+    if (adminMsg && method === 'POST') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const id = adminMsg[1]
+      const action = adminMsg[2]
+      const msg = await db
+        .prepare('SELECT id, status, target_type, target_id FROM system_messages WHERE id = ?')
+        .bind(id)
+        .first<{ id: string; status: string; target_type: string; target_id: string | null }>()
+      if (!msg) return fail('找不到这条消息', 404)
+
+      if (action === '/withdraw') {
+        await db
+          .prepare(`UPDATE system_messages SET status = 'withdrawn', withdrawn_at = ? WHERE id = ?`)
+          .bind(nowIso(), id)
+          .run()
+        return ok()
+      }
+
+      let users: { id: string }[] = []
+      if (msg.target_type === 'user' && msg.target_id) {
+        users = [{ id: msg.target_id }]
+      } else if (msg.target_type === 'school' || msg.target_type === 'crew') {
+        const rows = await db
+          .prepare(
+            `SELECT u.id FROM users u JOIN activation_keys k ON k.used_by = u.id
+             WHERE k.spec = ? GROUP BY u.id`,
+          )
+          .bind(msg.target_type)
+          .all<{ id: string }>()
+        users = rows ?? []
+      } else {
+        const rows = await db.prepare('SELECT id FROM users').all<{ id: string }>()
+        users = rows ?? []
+      }
+      for (const u of users) {
+        await db
+          .prepare(
+            `INSERT INTO system_message_targets (message_id, user_id) VALUES (?, ?)
+             ON CONFLICT(message_id, user_id) DO NOTHING`,
+          )
+          .bind(id, u.id)
+          .run()
+      }
+      await db
+        .prepare(`UPDATE system_messages SET status = 'sent', sent_at = ? WHERE id = ?`)
+        .bind(nowIso(), id)
+        .run()
+      return ok({ sent: users.length })
+    }
+
+    if (path === '/me/messages' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const rows = await db
+        .prepare(
+          `SELECT m.id, m.title, m.body, m.fields, m.status, m.sent_at, m.withdrawn_at,
+                  t.read_at, t.submitted_at
+           FROM system_message_targets t JOIN system_messages m ON m.id = t.message_id
+           WHERE t.user_id = ? AND m.status = 'sent'
+           ORDER BY m.sent_at DESC LIMIT 100`,
+        )
+        .bind(me.id)
+        .all<Record<string, unknown>>()
+      return ok({ messages: rows ?? [] })
+    }
+
+    if (path.startsWith('/me/messages/') && method === 'POST' && path.endsWith('/read')) {
+      if (!me) return fail('未登录', 401)
+      const id = path.split('/')[3]
+      await db
+        .prepare(`UPDATE system_message_targets SET read_at = COALESCE(read_at, ?) WHERE message_id = ? AND user_id = ?`)
+        .bind(nowIso(), id, me.id)
+        .run()
+      return ok()
+    }
+
+    if (path.startsWith('/me/messages/') && method === 'POST' && path.endsWith('/submit')) {
+      if (!me) return fail('未登录', 401)
+      const id = path.split('/')[3]
+      const body = await readJson(request)
+      const target = await db
+        .prepare('SELECT submitted_at, read_at FROM system_message_targets WHERE message_id = ? AND user_id = ?')
+        .bind(id, me.id)
+        .first<{ submitted_at: string | null; read_at: string | null }>()
+      if (!target) return fail('没有收到这条消息', 404)
+      const now = nowIso()
+      if (target.submitted_at) {
+        const elapsed = Date.now() - new Date(target.submitted_at).getTime()
+        if (elapsed > 7 * 86400_000) return fail('已超过 7 天，不能再修改', 403)
+      }
+      await db
+        .prepare('DELETE FROM system_message_responses WHERE message_id = ? AND user_id = ?')
+        .bind(id, me.id)
+        .run()
+      await db
+        .prepare(
+          `INSERT INTO system_message_responses (id, message_id, user_id, data, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(`res_${Date.now().toString(36)}`, id, me.id, JSON.stringify(body?.data ?? {}), now, now)
+        .run()
+      await db
+        .prepare(
+          `UPDATE system_message_targets SET submitted_at = COALESCE(submitted_at, ?), read_at = COALESCE(read_at, ?)
+           WHERE message_id = ? AND user_id = ?`,
+        )
+        .bind(now, now, id, me.id)
+        .run()
+      return ok()
+    }
+
     if (path === '/notifications' && method === 'GET') {
       if (!me) return fail('未登录', 401)
       const rows = await db
