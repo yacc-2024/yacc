@@ -23,6 +23,7 @@ export function MessagesAdmin() {
   const [required, setRequired] = useState(true)
   const [targetType, setTargetType] = useState('all')
   const [busy, setBusy] = useState(false)
+  const [responses, setResponses] = useState<{ message_id: string; user_id: string; name: string; data: string; updated_at: string }[]>([])
 
   const load = async () => {
     try {
@@ -85,6 +86,34 @@ export function MessagesAdmin() {
             <button className="btn btn--primary" disabled={busy} onClick={() => void create(true)}>发送</button>
             <button className="btn btn--ghost" disabled={busy} onClick={() => void create(false)}>存草稿</button>
           </div>
+        </div>
+
+        <div className="card" style={{ padding: 16 }}>
+          <div className="between">
+            <span className="field__label" style={{ margin: 0 }}>回执</span>
+            <button
+              type="button"
+              className="linklike"
+              onClick={async () => {
+                const res = await api.adminMessageResponses()
+                setResponses(res.responses as typeof responses)
+              }}
+            >
+              刷新
+            </button>
+          </div>
+          {responses.length === 0 ? (
+            <p className="t-caption faint" style={{ marginTop: 6 }}>点「刷新」查看用户提交的内容。</p>
+          ) : (
+            responses.map((r, i) => (
+              <div key={`${r.message_id}-${r.user_id}-${i}`} style={{ marginTop: 10 }}>
+                <p className="t-caption">
+                  {r.name || r.user_id} · {r.updated_at.slice(0, 16).replace('T', ' ')}
+                </p>
+                <p className="t-body" style={{ whiteSpace: 'pre-wrap' }}>{r.data}</p>
+              </div>
+            ))
+          )}
         </div>
 
         <p className="field__label">已发送的消息</p>
