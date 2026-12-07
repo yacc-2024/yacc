@@ -86,6 +86,15 @@ export function AdminIndex() {
             />
           ) : null}
 
+          {can('users:edit') ? (
+            <ListRow
+              icon="bell"
+              title="系统消息"
+              sub="发布通知、收集成员填写的信息"
+              to="/admin/messages"
+            />
+          ) : null}
+
           <p className="form-section">发布与数据</p>
 
           {can('content:publish') ? (
