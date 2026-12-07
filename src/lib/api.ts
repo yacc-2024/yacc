@@ -250,6 +250,24 @@ export const api = {
 
   /** 内容不是信封结构，单独处理 */
   /** 先返回本地缓存让界面立刻出现，同时在后台拉最新内容 */
+  adminMessages: () => call<{ messages: any[] }>('/admin/messages'),
+  adminCreateMessage: (body: unknown) =>
+    call<{ id: string }>('/admin/messages', { method: 'POST', body }),
+  adminSendMessage: (id: string) =>
+    call<{ sent: number }>(`/admin/messages/${id}/send`, { method: 'POST' }),
+  adminWithdrawMessage: (id: string) =>
+    call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
+  adminMessageResponses: () => call<{ responses: any[] }>('/admin/messages/responses'),
+  meMessages: () => call<{ messages: any[] }>('/me/messages'),
+  meReadMessage: (id: string) =>
+    call<unknown>(`/me/messages/${id}/read`, { method: 'POST' }),
+  meSubmitMessage: (id: string, data: unknown) =>
+    call<unknown>(`/me/messages/${id}/submit`, { method: 'POST', body: { data } }),
+  uploadMessageFile: (id: string, file: unknown) =>
+    call<{ id: string }>(`/messages/${id}/files`, { method: 'POST', body: file }),
+  messageFile: (id: string) =>
+    call<{ name: string; mime: string; content: string }>(`/messages/files/${id}`),
+
   async getContent(): Promise<{ content: unknown; publishedAt: string | null } | null> {
     const cached = readCache<{ content: unknown; publishedAt: string | null }>('content', 7 * 86400_000)
     if (cached) {

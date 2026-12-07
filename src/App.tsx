@@ -46,6 +46,7 @@ const FollowList = lazy(() => import('./pages/FollowList').then((m) => ({ defaul
 const PrivacySettings = lazy(() => import('./pages/PrivacySettings').then((m) => ({ default: m.PrivacySettings })))
 const ProductsAdmin = lazy(() => import('./pages/admin/Products').then((m) => ({ default: m.ProductsAdmin })))
 const TasksAdmin = lazy(() => import('./pages/admin/Tasks').then((m) => ({ default: m.TasksAdmin })))
+const MessagesAdmin = lazy(() => import('./pages/admin/Messages').then((m) => ({ default: m.MessagesAdmin })))
 const AdminIndex = lazy(() => import('./pages/admin/Index').then((m) => ({ default: m.AdminIndex })))
 const HomeEdit = lazy(() => import('./pages/admin/ContentEdit').then((m) => ({ default: m.HomeEdit })))
 const AboutEdit = lazy(() => import('./pages/admin/ContentEdit').then((m) => ({ default: m.AboutEdit })))
@@ -207,6 +208,14 @@ export function App() {
 
         <Route path="admin" element={<RequireAdmin><AdminIndex /></RequireAdmin>} />
         <Route path="admin/tasks" element={<RequireAdmin><TasksAdmin /></RequireAdmin>} />
+        <Route
+          path="admin/messages"
+          element={
+            <RequireAdmin>
+              <MessagesAdmin />
+            </RequireAdmin>
+          }
+        />
         <Route path="admin/products" element={<RequireAdmin><ProductsAdmin /></RequireAdmin>} />
         <Route path="admin/home" element={<RequireAdmin><HomeEdit /></RequireAdmin>} />
         <Route path="admin/about" element={<RequireAdmin><AboutEdit /></RequireAdmin>} />
