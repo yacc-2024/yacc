@@ -3694,7 +3694,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
            FROM users u
            LEFT JOIN user_stats s ON s.user_id = u.id
            LEFT JOIN activation_keys k ON k.used_by = u.id
-           ORDER BY u.uid ASC`,
+           ORDER BY u.uid ASC
+           LIMIT 500`,
         )
         .all<Record<string, unknown>>()
       return ok({

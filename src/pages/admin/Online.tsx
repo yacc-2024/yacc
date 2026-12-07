@@ -465,11 +465,27 @@ export function KeysPanel() {
                       <span className="t-tag faint">
                         {k.note || '无备注'} · {formatDate(k.createdAt.slice(0, 10))}
                       </span>
-                      {!used && !expired ? (
-                        <button type="button" className="linklike" onClick={() => void revoke(k.code)}>
-                          作废
+                      <span className="row gap-2">
+                        <button
+                          type="button"
+                          className="linklike"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(k.code)
+                              toast('已复制密钥')
+                            } catch {
+                              toast('复制失败', 'error')
+                            }
+                          }}
+                        >
+                          复制
                         </button>
-                      ) : null}
+                        {!used && !expired ? (
+                          <button type="button" className="linklike" onClick={() => void revoke(k.code)}>
+                            作废
+                          </button>
+                        ) : null}
+                      </span>
                     </div>
                   </div>
                 )
