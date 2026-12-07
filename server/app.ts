@@ -2988,6 +2988,54 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({ sent: users.length })
     }
 
+    // 系统消息附件：管理员发布时上传 / 用户填写时上传
+    const msgFile = path.match(/^\/messages\/([A-Za-z0-9_]+)\/files$/)
+    if (msgFile && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const mid = msgFile[1]
+      const body = await readJson(request)
+      const name = String(body?.name ?? '').slice(0, 120)
+      const mime = String(body?.mime ?? 'application/octet-stream').slice(0, 80)
+      const content = String(body?.content ?? '')
+      if (!name || !content) return fail('文件内容为空')
+      const raw = Buffer.from(content, 'base64')
+      if (raw.length > 1_000_000) return fail('文件超过 1MB')
+      const fid = `f_${Date.now().toString(36)}`
+      await db
+        .prepare(
+          `INSERT INTO system_message_files (id, message_id, user_id, field_key, name, mime, size, content, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(fid, mid, me.id, String(body?.field ?? ''), name, mime, raw.length, content, nowIso())
+        .run()
+      return ok({ id: fid })
+    }
+
+    const fileGet = path.match(/^\/messages\/files\/([A-Za-z0-9_]+)$/)
+    if (fileGet && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const row = await db
+        .prepare('SELECT id, user_id, name, mime, content FROM system_message_files WHERE id = ?')
+        .bind(fileGet[1])
+        .first<{ id: string; user_id: string | null; name: string; mime: string; content: string }>()
+      if (!row) return fail('找不到文件', 404)
+      const admin = me.role === 'superadmin' || me.role === 'admin'
+      if (!admin && row.user_id !== me.id) return fail('没有权限', 403)
+      return ok({ name: row.name, mime: row.mime, content: row.content })
+    }
+
+    if (path === '/admin/messages/responses' && method === 'GET') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const rows = await db
+        .prepare(
+          `SELECT r.message_id, r.user_id, r.data, r.updated_at, u.name
+           FROM system_message_responses r LEFT JOIN users u ON u.id = r.user_id
+           ORDER BY r.updated_at DESC LIMIT 200`,
+        )
+        .all<Record<string, unknown>>()
+      return ok({ responses: rows ?? [] })
+    }
+
     if (path === '/me/messages' && method === 'GET') {
       if (!me) return fail('未登录', 401)
       const rows = await db
