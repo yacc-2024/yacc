@@ -1,4 +1,5 @@
-export const SCHEMA_SQL = `
+export const SCHEMA_SQL = 
+`
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   uid INTEGER,
@@ -217,4 +218,55 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- 系统消息（管理员可编辑发布，可带表单与文件）
+CREATE TABLE IF NOT EXISTS system_messages (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  fields TEXT NOT NULL DEFAULT '[]',
+  target_type TEXT NOT NULL DEFAULT 'all',
+  target_id TEXT,
+  status TEXT NOT NULL DEFAULT 'draft',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  sent_at TEXT,
+  withdrawn_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS system_message_targets (
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  read_at TEXT,
+  submitted_at TEXT,
+  PRIMARY KEY (message_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_smt_user ON system_message_targets (user_id, message_id);
+
+CREATE TABLE IF NOT EXISTS system_message_responses (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  locked_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_smr_message ON system_message_responses (message_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS system_message_files (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL,
+  user_id TEXT,
+  field_key TEXT,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_smf_message ON system_message_files (message_id, user_id);
 `
