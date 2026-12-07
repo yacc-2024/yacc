@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, EmptyState } from '../components/ui'
 import { api } from '../lib/api'
@@ -21,6 +21,7 @@ interface Item {
 }
 
 export function Notifications() {
+  const navigate = useNavigate()
   const { mode, account } = useApp()
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(true)
@@ -57,6 +58,17 @@ export function Notifications() {
   return (
     <>
       <NavBar title="消息" back />
+      <div className="page__body" style={{ paddingBottom: 0 }}>
+        <button
+          type="button"
+          className="card"
+          style={{ width: '100%', padding: 16, textAlign: 'left' }}
+          onClick={() => navigate('/me/system-messages')}
+        >
+          <span className="t-body" style={{ fontWeight: 700 }}>系统消息</span>
+          <p className="t-caption faint" style={{ marginTop: 4 }}>管理员发布的通知与需要填写的表单</p>
+        </button>
+      </div>
       <div className="page__body">
         <div className="seg" style={{ marginTop: 8 }}>
           {(
