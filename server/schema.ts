@@ -269,4 +269,13 @@ CREATE TABLE IF NOT EXISTS system_message_files (
 );
 
 CREATE INDEX IF NOT EXISTS idx_smf_message ON system_message_files (message_id, user_id);
+
+-- 文件内容统一入口（以后换 R2/OSS 时这张表就不再用）
+CREATE TABLE IF NOT EXISTS file_blobs (
+  key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 `
