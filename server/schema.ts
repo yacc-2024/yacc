@@ -281,4 +281,72 @@ CREATE TABLE IF NOT EXISTS file_blobs (
   content TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- 书架：小说与文章
+CREATE TABLE IF NOT EXISTS novels (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  intro TEXT NOT NULL DEFAULT '',
+  cover_seed TEXT,
+  tags TEXT NOT NULL DEFAULT '[]',
+  visibility TEXT NOT NULL DEFAULT 'public',
+  status TEXT NOT NULL DEFAULT 'draft',
+  review_note TEXT,
+  word_count INTEGER NOT NULL DEFAULT 0,
+  upload_mode TEXT NOT NULL DEFAULT 'chapter',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  published_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_novels_status ON novels (status, published_at);
+CREATE INDEX IF NOT EXISTS idx_novels_author ON novels (author_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS novel_chapters (
+  id TEXT PRIMARY KEY,
+  novel_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0,
+  word_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_chapters_novel ON novel_chapters (novel_id, sort);
+
+CREATE TABLE IF NOT EXISTS novel_likes (
+  novel_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (novel_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS novel_favorites (
+  novel_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (novel_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS chapter_comments (
+  id TEXT PRIMARY KEY,
+  chapter_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cc_chapter ON chapter_comments (chapter_id, created_at);
+
+CREATE TABLE IF NOT EXISTS novel_progress (
+  user_id TEXT NOT NULL,
+  novel_id TEXT NOT NULL,
+  chapter_id TEXT NOT NULL,
+  percent REAL NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, novel_id)
+);
 `
