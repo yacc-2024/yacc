@@ -7,11 +7,14 @@ interface Field {
   key: string
   label: string
   type: string
+  placeholder?: string
   required?: boolean
 }
 interface Msg {
   id: string
   title: string
+  style?: string
+  signature?: string | null
   body: string
   fields: string
   sent_at: string
@@ -80,11 +83,27 @@ export function SystemMessages() {
         {list.map((m) => (
           <div key={m.id} className="card" style={{ padding: 16 }}>
             <div className="between">
-              <span className="t-body" style={{ fontWeight: 700 }}>{m.title}</span>
+              <span
+                className="t-body"
+                style={{
+                  fontWeight: 700,
+                  flex: 1,
+                  textAlign: m.style === 'normal' ? 'left' : 'center',
+                  fontSize: m.style === 'good' ? 20 : m.style === 'notice' ? 17 : 15,
+                  letterSpacing: m.style === 'good' ? 2 : 0,
+                }}
+              >
+                {m.style === 'good' ? '🎉 ' : ''}{m.title}
+              </span>
               {!m.read_at ? <span className="chip" style={{ pointerEvents: 'none' }}>未读</span> : null}
             </div>
             <p className="t-caption faint" style={{ marginTop: 4 }}>{m.sent_at?.slice(0, 10)}</p>
             <p className="t-body" style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>{m.body}</p>
+            {m.signature ? (
+              <p className="t-caption faint" style={{ marginTop: 10, textAlign: 'right' }}>
+                {m.signature} · {(m.sent_at ?? '').slice(0, 10)}
+              </p>
+            ) : null}
 
             {openId === m.id ? (
               <div style={{ marginTop: 12 }}>
@@ -96,6 +115,7 @@ export function SystemMessages() {
                     </p>
                     <input
                       className="input"
+                      placeholder={f.placeholder || ''}
                       value={values[f.key] ?? ''}
                       onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
                     />

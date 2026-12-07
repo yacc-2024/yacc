@@ -187,7 +187,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-07'
+const SCHEMA_VERSION = '2026-12-08'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -242,6 +242,9 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE users ADD COLUMN privacy TEXT',
         'ALTER TABLE users ADD COLUMN sponsor_since TEXT',
         'ALTER TABLE users ADD COLUMN skin_vip_until TEXT',
+        'ALTER TABLE system_messages ADD COLUMN target_ids TEXT',
+        "ALTER TABLE system_messages ADD COLUMN style TEXT NOT NULL DEFAULT 'normal'",
+        'ALTER TABLE system_messages ADD COLUMN signature TEXT',
         'ALTER TABLE users ADD COLUMN skin_svip_until TEXT',
         'ALTER TABLE user_stats ADD COLUMN member_points INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE user_stats ADD COLUMN daily_kinds TEXT',
@@ -2918,10 +2921,11 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const text = String(body?.body ?? '').trim().slice(0, 5000)
       if (!title || !text) return fail('标题和内容不能为空')
       const id = `msg_${Date.now().toString(36)}`
+      const ids = Array.isArray(body?.targetIds) ? body!.targetIds : []
       await db
         .prepare(
-          `INSERT INTO system_messages (id, title, body, fields, target_type, target_id, status, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+          `INSERT INTO system_messages (id, title, body, fields, target_type, target_id, target_ids, style, signature, status, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
         )
         .bind(
           id,
@@ -2930,6 +2934,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           JSON.stringify(Array.isArray(body?.fields) ? body!.fields : []),
           String(body?.targetType ?? 'all'),
           body?.targetId ? String(body.targetId) : null,
+          JSON.stringify(ids),
+          String(body?.style ?? 'normal'),
+          body?.signature ? String(body.signature).slice(0, 40) : null,
           me!.id,
           nowIso(),
         )
@@ -2957,7 +2964,19 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
 
       let users: { id: string }[] = []
-      if (msg.target_type === 'user' && msg.target_id) {
+      const multi = await db
+        .prepare('SELECT target_ids FROM system_messages WHERE id = ?')
+        .bind(id)
+        .first<{ target_ids: string | null }>()
+      let many: string[] = []
+      try {
+        many = JSON.parse(multi?.target_ids ?? '[]') as string[]
+      } catch {
+        many = []
+      }
+      if (msg.target_type === 'users' && many.length) {
+        users = many.map((x) => ({ id: x }))
+      } else if (msg.target_type === 'user' && msg.target_id) {
         users = [{ id: msg.target_id }]
       } else if (msg.target_type === 'school' || msg.target_type === 'crew') {
         const rows = await db
@@ -3040,7 +3059,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!me) return fail('未登录', 401)
       const rows = await db
         .prepare(
-          `SELECT m.id, m.title, m.body, m.fields, m.status, m.sent_at, m.withdrawn_at,
+          `SELECT m.id, m.title, m.body, m.fields, m.style, m.signature, m.status, m.sent_at, m.withdrawn_at,
                   t.read_at, t.submitted_at
            FROM system_message_targets t JOIN system_messages m ON m.id = t.message_id
            WHERE t.user_id = ? AND m.status = 'sent'

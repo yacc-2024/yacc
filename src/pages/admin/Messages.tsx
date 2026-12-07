@@ -19,9 +19,12 @@ export function MessagesAdmin() {
   const [rows, setRows] = useState<Row[]>([])
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
-  const [fieldLabel, setFieldLabel] = useState('')
-  const [required, setRequired] = useState(true)
+  const [fields, setFields] = useState<{ key: string; label: string; placeholder: string; required: boolean }[]>([])
+  const [style, setStyle] = useState('normal')
+  const [signature, setSignature] = useState('')
   const [targetType, setTargetType] = useState('all')
+  const [users, setUsers] = useState<{ id: string; name: string }[]>([])
+  const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [responses, setResponses] = useState<{ message_id: string; user_id: string; name: string; data: string; updated_at: string }[]>([])
 
@@ -45,13 +48,19 @@ export function MessagesAdmin() {
     }
     setBusy(true)
     try {
-      const fields = fieldLabel.trim()
-        ? [{ key: 'f1', label: fieldLabel.trim(), type: 'text', required }]
-        : []
-      const res = await api.adminCreateMessage({ title, body, fields, targetType })
+      const clean = fields.filter((f) => f.label.trim())
+      const res = await api.adminCreateMessage({
+        title,
+        body,
+        fields: clean.map((f) => ({ key: f.key, label: f.label, type: 'text', placeholder: f.placeholder, required: f.required })),
+        style,
+        signature: signature.trim() || null,
+        targetType,
+        targetIds: targetType === 'users' ? picked : [],
+      })
       if (send) await api.adminSendMessage(res.id)
       toast(send ? '已发送' : '已保存草稿')
-      setTitle(''); setBody(''); setFieldLabel('')
+      setTitle(''); setBody(''); setFields([]); setSignature(''); setPicked([])
       await load()
     } catch {
       toast('操作失败', 'error')
@@ -70,18 +79,107 @@ export function MessagesAdmin() {
             onChange={(e) => setTitle(e.target.value)} style={{ marginTop: 8 }} />
           <textarea className="input" placeholder="消息内容" rows={4} value={body}
             onChange={(e) => setBody(e.target.value)} style={{ marginTop: 8 }} />
-          <input className="input" placeholder="需要用户填写的字段（留空则不需要）" value={fieldLabel}
-            onChange={(e) => setFieldLabel(e.target.value)} style={{ marginTop: 8 }} />
-          <label className="between" style={{ marginTop: 8 }}>
-            <span className="t-caption">该字段必填</span>
-            <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} />
-          </label>
+          <label className="field__label" style={{ display: 'block', marginTop: 12 }}>消息样式</label>
+          <select className="input" value={style} onChange={(e) => setStyle(e.target.value)}>
+            <option value="normal">普通消息（标题常规）</option>
+            <option value="notice">通知（标题居中）</option>
+            <option value="good">喜报（大标题居中）</option>
+            <option value="invite">邀请（标题居中 + 强调框）</option>
+          </select>
+
+          <div className="between" style={{ marginTop: 12 }}>
+            <span className="field__label" style={{ margin: 0 }}>用户填写项</span>
+            <button
+              type="button"
+              className="linklike"
+              onClick={() =>
+                setFields((prev) => [
+                  ...prev,
+                  { key: `f${prev.length + 1}_${Date.now().toString(36)}`, label: '', placeholder: '', required: false },
+                ])
+              }
+            >
+              + 添加一项
+            </button>
+          </div>
+          {fields.map((f, i) => (
+            <div key={f.key} className="card" style={{ padding: 12, marginTop: 8 }}>
+              <input
+                className="input"
+                placeholder="字段名，如：你的班级"
+                value={f.label}
+                onChange={(e) =>
+                  setFields((prev) => prev.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))
+                }
+              />
+              <input
+                className="input"
+                placeholder="提示词（留空则不显示）"
+                value={f.placeholder}
+                onChange={(e) =>
+                  setFields((prev) => prev.map((x, k) => (k === i ? { ...x, placeholder: e.target.value } : x)))
+                }
+                style={{ marginTop: 8 }}
+              />
+              <div className="between" style={{ marginTop: 8 }}>
+                <label className="t-caption">
+                  <input
+                    type="checkbox"
+                    checked={f.required}
+                    onChange={(e) =>
+                      setFields((prev) => prev.map((x, k) => (k === i ? { ...x, required: e.target.checked } : x)))
+                    }
+                  />{' '}
+                  必填
+                </label>
+                <button
+                  type="button"
+                  className="linklike"
+                  onClick={() => setFields((prev) => prev.filter((_, k) => k !== i))}
+                >
+                  删除
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <label className="field__label" style={{ display: 'block', marginTop: 12 }}>落款（留空不显示）</label>
+          <input className="input" placeholder="如：YACC 创作组" value={signature} onChange={(e) => setSignature(e.target.value)} />
+
           <label className="field__label" style={{ display: 'block', marginTop: 12 }}>发送对象</label>
-          <select className="input" value={targetType} onChange={(e) => setTargetType(e.target.value)}>
+          <select
+            className="input"
+            value={targetType}
+            onChange={async (e) => {
+              setTargetType(e.target.value)
+              if (e.target.value === 'users' && users.length === 0) {
+                const res = await api.admin.users()
+                setUsers(res.users.map((u) => ({ id: u.id, name: u.name })))
+              }
+            }}
+          >
             <option value="all">全体成员</option>
             <option value="school">学校认证</option>
             <option value="crew">剧组认证</option>
+            <option value="users">自选成员（可多选）</option>
           </select>
+          {targetType === 'users' ? (
+            <div style={{ maxHeight: 200, overflowY: 'auto', marginTop: 8 }}>
+              {users.map((u) => (
+                <label key={u.id} className="between" style={{ padding: '4px 0' }}>
+                  <span className="t-caption">{u.name}</span>
+                  <input
+                    type="checkbox"
+                    checked={picked.includes(u.id)}
+                    onChange={(e) =>
+                      setPicked((prev) => (e.target.checked ? [...prev, u.id] : prev.filter((x) => x !== u.id)))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          ) : null}
+
           <div className="row gap-2" style={{ marginTop: 12 }}>
             <button className="btn btn--primary" disabled={busy} onClick={() => void create(true)}>发送</button>
             <button className="btn btn--ghost" disabled={busy} onClick={() => void create(false)}>存草稿</button>
