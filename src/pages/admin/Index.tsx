@@ -86,6 +86,8 @@ export function AdminIndex() {
             />
           ) : null}
 
+          <p className="form-section">发布与数据</p>
+
           {can('users:edit') ? (
             <ListRow
               icon="bell"
@@ -95,7 +97,6 @@ export function AdminIndex() {
             />
           ) : null}
 
-          <p className="form-section">发布与数据</p>
 
           {can('content:publish') ? (
             <ListRow
