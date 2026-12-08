@@ -1460,6 +1460,35 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.1.8')
   })
 
+  it('同一版本出现多次时只保留一条', async () => {
+    const token = await bootstrapAdmin()
+    const base = validContent()
+    const duplicated = {
+      ...base,
+      changelog: [
+        { version: '1.1.9', date: '2026-12-08', items: ['旧的重复条目 1'] },
+        { version: '1.1.9', date: '2026-12-08', items: ['旧的重复条目 2'] },
+        { version: '1.1.7', date: '2026-11-28', items: ['旧的 1.1.7'] },
+        { version: '9.9.9', date: '2026-12-01', items: ['管理员自己加的'] },
+      ],
+    }
+    await call('POST', '/admin/publish', { content: duplicated }, token)
+    await env.db.prepare("DELETE FROM settings WHERE key = 'migrate:changelog-v23'").run()
+    await ensureChangelogSeed(env.db)
+
+    const res = await call('GET', '/content')
+    const changelog = (res.body as {
+      changelog: Array<{ version: string; items: string[] }>
+    }).changelog
+    const versions = changelog.map((c) => c.version)
+    expect(versions.filter((v) => v === '1.1.9')).toHaveLength(1)
+    expect(versions.filter((v) => v === '1.1.7')).toHaveLength(1)
+    expect(versions).toContain('9.9.9')
+    const entry = changelog.find((c) => c.version === '1.1.9')!
+    expect(entry.items.join(' ')).toContain('书架')
+    expect(entry.items.join(' ')).not.toContain('旧的重复条目')
+  })
+
   it('已有同版本时不重复添加', async () => {
     const token = await bootstrapAdmin()
     const base = validContent()

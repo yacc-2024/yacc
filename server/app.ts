@@ -1001,30 +1001,11 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
       for (const entry of CHANGELOG_SEED) {
         if (!byVersion.has(entry.version)) byVersion.set(entry.version, entry)
       }
+      // 以版本号为唯一键覆盖标准清单：同一版本只可能留下一条。
+      // 旧写法把「比 1.1.6 新的 1.1.x」先保留、再拼上标准清单，1.1.7 之后会重复。
+      for (const entry of CHANGELOG_CANON) byVersion.set(entry.version, entry)
       const originalJson = JSON.stringify(Array.isArray(doc.changelog) ? doc.changelog : [])
-      const merged = Array.from(byVersion.values()).sort((a, b) => {
-        const pa = a.version.split('.').map((n) => Number(n) || 0)
-        const pb = b.version.split('.').map((n) => Number(n) || 0)
-        for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-          const d = (pb[i] ?? 0) - (pa[i] ?? 0)
-          if (d !== 0) return d
-        }
-        return 0
-      })
-      // 1.1.x 以 CHANGELOG_CANON 为准；管理员后来加的更高版本保留
-      const cmp = (v: string) => v.split('.').map((n) => Number(n) || 0)
-      const newerThanCanon = (v: string) => {
-        const a = cmp(v)
-        const b = cmp('1.1.6')
-        for (let i = 0; i < 3; i += 1) {
-          if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
-        }
-        return false
-      }
-      const older = merged.filter(
-        (e) => !e.version.startsWith('1.1.') || newerThanCanon(e.version),
-      )
-      doc.changelog = [...older, ...CHANGELOG_CANON].sort((a, b) => {
+      doc.changelog = Array.from(byVersion.values()).sort((a, b) => {
         const pa = a.version.split('.').map((n) => Number(n) || 0)
         const pb = b.version.split('.').map((n) => Number(n) || 0)
         for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {

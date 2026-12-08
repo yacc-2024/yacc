@@ -127,15 +127,30 @@ export function compareVersion(a: string, b: string): number {
   return 0
 }
 
+/**
+ * 更新日志按版本号从新到旧排。
+ * 同一个版本如果因为历史迁移出现了多次，合并成一条，避免页面上重复。
+ */
+export function sortedChangelog(list: Content['changelog']): Content['changelog'] {
+  const byVersion = new Map<string, Content['changelog'][number]>()
+  for (const entry of list ?? []) {
+    const prev = byVersion.get(entry.version)
+    if (!prev) {
+      byVersion.set(entry.version, entry)
+      continue
+    }
+    byVersion.set(entry.version, {
+      version: entry.version,
+      date: prev.date > entry.date ? prev.date : entry.date,
+      items: [...new Set([...prev.items, ...entry.items])],
+    })
+  }
+  return [...byVersion.values()].sort((a, b) => compareVersion(b.version, a.version))
+}
+
 /** 最新一条更新日志：按版本号取最大的 */
 export function latestChangelog(
   list: Content['changelog'],
 ): Content['changelog'][number] | null {
-  if (!list || list.length === 0) return null
-  return [...list].sort((a, b) => compareVersion(b.version, a.version))[0]
-}
-
-/** 更新日志按版本号从新到旧排 */
-export function sortedChangelog(list: Content['changelog']): Content['changelog'] {
-  return [...list].sort((a, b) => compareVersion(b.version, a.version))
+  return sortedChangelog(list)[0] ?? null
 }
