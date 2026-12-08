@@ -1,0 +1,82 @@
+# YACC 主站 · 交接说明（2026-12-08）
+
+## 一、基本盘
+
+| 项 | 值 |
+| --- | --- |
+| 本地目录 | `/Users/wangpeiyu/Desktop/yaccexe` |
+| 仓库 | `github.com/yacc-2024/yacc`（分支 main） |
+| 线上 | `https://yacc2026.pages.dev` |
+| 部署 | Cloudflare Pages，推 main 自动构建 |
+| 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
+| 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
+| 测试 | Vitest：`tests/api`（117 个）+ `tests/integration`（84 个），共 201 个 |
+
+**跑测试（必须单进程，否则偶发卡住）**
+```bash
+node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleFork=true tests/api tests/integration
+```
+
+**构建**：`node node_modules/vite/bin/vite.js build`
+
+**推送**：`GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no" git push origin main`
+（网络不稳时先 `git fetch` 再 `git rebase origin/main`；CI 会自动提交 APK 更新，容易造成非快进）
+
+## 二、已完成的功能（都在线上）
+
+| 模块 | 状态 | 关键位置 |
+| --- | --- | --- |
+| 主页 / 成员 / 论坛 / 作品 / 我的 | ✅ | `src/pages/` |
+| 登录注册、密钥、设备管理 | ✅ | `server/app.ts` `/auth/*`、`/keys` |
+| 管理员后台（内容、成员、作品、数据、账号、评论、更新日志） | ✅ | `src/pages/admin/` |
+| 积分、等级、商城、任务、头像框、铭牌、称号 | ✅ | `POINT_RULES`、`/admin/*` |
+| 合作伙伴（原赞助）主页皮肤、年份区间 | ✅ | `src/pages/Sponsors.tsx` |
+| 系统消息（编辑、发送、撤回、填写、7 天可改、回执、多字段/提示词/必填、四种样式、落款、多人发送） | ✅ | `src/pages/admin/Messages.tsx`、`src/pages/SystemMessages.tsx`、`/admin/messages*`、`/me/messages*` |
+| 存储抽象层（D1 驱动，可换 R2/OSS） | ✅ | `server/storage.ts` |
+| 账号列表 LIMIT 500、密钥逐条/批量复制 | ✅ | `Online.tsx` |
+| 首屏优化（内容缓存、路由懒加载） | ✅ | `src/lib/api.ts`、`src/App.tsx` |
+| 液态玻璃底栏（网站） | ❌ 已回滚，勿再动 | 回滚点 tag `glass-stable-2` 是 Android 版本用 |
+
+## 三、进行中：书架（小说 / 文章区）
+
+**已完成**：数据库表（`server/schema.ts`）
+
+| 表 | 用途 |
+| --- | --- |
+| `novels` | 作品：author_id, title, intro, cover_seed, tags, visibility(public/verified), status(draft/pending/published/rejected), review_note, word_count, upload_mode |
+| `novel_chapters` | 章节：novel_id, title, content, sort, word_count, status |
+| `novel_likes` / `novel_favorites` | 点赞 / 收藏 |
+| `chapter_comments` | 章节评论 |
+| `novel_progress` | 阅读进度 |
+
+**待做（按顺序）**
+1. 接口：作品 CRUD、章节 CRUD、列表/详情/目录、点赞、收藏、评论、进度
+2. 权限：写与互动=**密钥注册用户**（学校认证、剧组认证都算）；阅读=公开作品所有人可看，`visibility=verified` 仅密钥用户
+3. 审核：全局开关 + 整本审核 / 章节审核两种模式；驳回必填理由
+4. 页面：书架首页、作品详情+目录、阅读页（滚动/翻页、字号、行高、背景、自动翻页、进度记忆）、我的创作、后台审核队列
+5. 上传：浏览器端 `mammoth.js` 解析 `.docx`（不支持 `.doc`），整本按标题拆章，可手动调整
+6. 封面：无上传时用书名生成 SVG（零存储）
+7. 文件：单文件 ≤1MB、每份回执最多 3 个
+
+## 四、Android App（暂停）
+
+| 项 | 值 |
+| --- | --- |
+| 工程 | `native-glass/`（Kotlin + Compose + miuix-blur + AGSL 液态玻璃） |
+| 打包 | GitHub Actions `android-glass.yml`，成功后发布到 `public/apk/yacc-glass.apk` 并同步到站点 `/apk/yacc-glass.apk` |
+| 现状 | 底栏可用（色散正常），**侧滑返回仍无效**，五个页面为示意内容 |
+| 回退标签 | `glass-stable-2` |
+
+## 五、约定与坑
+
+- **测试不可删、不可降标准**；每改必跑
+- 视觉改动先本地验证，不能验证就不要推线上
+- 改库文件（`liquid/Lens.kt` 等）前先确认，改坏了色散会消失
+- `SCHEMA_VERSION` 每次加列都要升级，否则线上跳过迁移
+- 推送若被拒：`git fetch` → `git rebase origin/main` → 再推；必要时 `--force`
+- 后台入口权限：`users:edit`（系统消息）、`content:publish`（内容/商品/任务）
+- 管理员账号：`yacc-admin`（超级管理员，密码由 `ensureSuperadmin` 管理）
+
+## 六、下一步第一件事
+
+新会话说：**「继续做书架，从接口开始」**，按第三节顺序推进即可。
