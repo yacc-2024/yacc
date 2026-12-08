@@ -32,6 +32,15 @@ if (hasDom && !window.matchMedia) {
   })
 }
 
+if (hasDom && !('ResizeObserver' in window)) {
+  class RO {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(window, 'ResizeObserver', { writable: true, value: RO })
+}
+
 if (hasDom && !('IntersectionObserver' in window)) {
   class IO {
     observe() {}

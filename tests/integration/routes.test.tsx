@@ -14,6 +14,7 @@ const PUBLIC_ROUTES: Array<[string, RegExp]> = [
   ['/news', /公告/],
   ['/events', /活动/],
   ['/works', /第一季/],
+  ['/shelf', /小说与文章/],
   ['/watch/ep-1-1', /反对校园霸凌/],
   ['/me', /yacc/],
   ['/me/version', /版本与更新日志/],
@@ -38,7 +39,10 @@ const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/admin/about', /为什么拍/],
   ['/admin/members', /成员管理/],
   ['/admin/works', /作品管理/],
+  ['/admin/shelf', /书架审核/],
   ['/admin/data', /数据管理/],
+  ['/shelf/mine', /我的创作/],
+  ['/shelf/favorites', /书架收藏/],
 ]
 
 describe('登录后可访问的路由全部能渲染', () => {

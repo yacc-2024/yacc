@@ -1,0 +1,533 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useApp } from '../../state/AppContext'
+import {
+  NavBar,
+  EmptyState,
+  Sheet,
+  Segmented,
+  useConfirm,
+} from '../../components/ui'
+import { Icon } from '../../components/Icon'
+import { ShelfCover } from '../../components/ShelfCover'
+import { Spinner } from '../../components/PullToRefresh'
+import { RequireAuth } from '../../components/guards'
+import {
+  api,
+  type ShelfChapter,
+  type ShelfDetail,
+  type ShelfVisibility,
+} from '../../lib/api'
+import { formatWords, statusText } from '../../lib/shelf'
+
+type EditingChapter = {
+  mode: 'new' | 'edit'
+  chapter?: ShelfChapter
+}
+
+export function WriteNovel() {
+  const { id = '' } = useParams()
+  const { toast, mode } = useApp()
+  const navigate = useNavigate()
+  const confirm = useConfirm()
+
+  const [data, setData] = useState<ShelfDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reviewMode, setReviewMode] = useState<'book' | 'chapter'>('book')
+  const [moderation, setModeration] = useState<'on' | 'off'>('on')
+
+  const [title, setTitle] = useState('')
+  const [intro, setIntro] = useState('')
+  const [tagText, setTagText] = useState('')
+  const [visibility, setVisibility] = useState<ShelfVisibility>('public')
+  const [savingMeta, setSavingMeta] = useState(false)
+
+  const [editing, setEditing] = useState<EditingChapter | null>(null)
+  const [chapterTitle, setChapterTitle] = useState('')
+  const [chapterContent, setChapterContent] = useState('')
+  const [loadingChapter, setLoadingChapter] = useState(false)
+  const [savingChapter, setSavingChapter] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    if (mode !== 'online') {
+      setLoading(false)
+      return
+    }
+    try {
+      const [res, settings] = await Promise.all([
+        api.shelfNovel(id),
+        api.settings().catch(() => null),
+      ])
+      if (!res.owner) {
+        setError('只能管理自己的作品')
+        setData(null)
+      } else {
+        setData(res)
+        setTitle(res.novel.title)
+        setIntro(res.novel.intro)
+        setTagText(res.novel.tags.join('，'))
+        setVisibility(res.novel.visibility)
+        setError('')
+      }
+      if (settings) {
+        setReviewMode(settings.novelReviewMode === 'chapter' ? 'chapter' : 'book')
+        setModeration(settings.novelModeration === 'off' ? 'off' : 'on')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载失败')
+      setData(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [id, mode])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const wordCount = useMemo(() => chapterContent.replace(/\s+/g, '').length, [chapterContent])
+
+  const saveMeta = async () => {
+    if (!title.trim()) {
+      toast('书名不能为空', 'error')
+      return
+    }
+    setSavingMeta(true)
+    try {
+      const tags = tagText
+        .split(/[,，\s]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 5)
+      await api.shelfUpdateNovel(id, {
+        title: title.trim(),
+        intro: intro.trim(),
+        tags,
+        visibility,
+      })
+      toast('已保存')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setSavingMeta(false)
+    }
+  }
+
+  const submitNovel = async () => {
+    if (!data) return
+    if (data.chapters.length === 0) {
+      toast('至少写一章再提交', 'error')
+      return
+    }
+    const ok = await confirm({
+      title: '提交整本？',
+      message:
+        moderation === 'off'
+          ? '当前未开启审核，提交后会直接发布。'
+          : '提交后进入审核队列，审核期间作品不会出现在书架。',
+      confirmText: moderation === 'off' ? '发布' : '提交审核',
+    })
+    if (!ok) return
+    try {
+      const res = await api.shelfSubmitNovel(id)
+      toast(res.status === 'published' ? '已发布' : '已提交审核')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '提交失败', 'error')
+    }
+  }
+
+  const removeNovel = async () => {
+    if (!data) return
+    const ok = await confirm({
+      title: `删除《${data.novel.title}》？`,
+      message: '章节、评论、点赞和收藏都会一起清掉，删了不能恢复。',
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      await api.shelfDeleteNovel(id)
+      toast('已删除')
+      navigate('/shelf/mine')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除失败', 'error')
+    }
+  }
+
+  const openNewChapter = () => {
+    setEditing({ mode: 'new' })
+    setChapterTitle('')
+    setChapterContent('')
+  }
+
+  const openEditChapter = async (chapter: ShelfChapter) => {
+    setEditing({ mode: 'edit', chapter })
+    setChapterTitle(chapter.title)
+    setChapterContent(chapter.content ?? '')
+    setLoadingChapter(true)
+    try {
+      const res = await api.shelfChapter(id, chapter.id)
+      setChapterContent(res.chapter.content ?? '')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '章节内容加载失败', 'error')
+    } finally {
+      setLoadingChapter(false)
+    }
+  }
+
+  const saveChapter = async () => {
+    if (!editing) return
+    if (!chapterTitle.trim()) {
+      toast('给这一章起个标题', 'error')
+      return
+    }
+    setSavingChapter(true)
+    try {
+      if (editing.mode === 'new') {
+        await api.shelfCreateChapter(id, {
+          title: chapterTitle.trim(),
+          content: chapterContent,
+        })
+        toast('章节已添加')
+      } else if (editing.chapter) {
+        const res = await api.shelfUpdateChapter(id, editing.chapter.id, {
+          title: chapterTitle.trim(),
+          content: chapterContent,
+        })
+        toast(
+          res.status === 'pending'
+            ? '已保存，发布中的章节会重新进入审核'
+            : '章节已保存',
+        )
+      }
+      setEditing(null)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setSavingChapter(false)
+    }
+  }
+
+  const submitChapter = async (chapter: ShelfChapter) => {
+    try {
+      const res = await api.shelfSubmitChapter(id, chapter.id)
+      toast(res.status === 'published' ? '章节已发布' : '章节已提交审核')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '提交失败', 'error')
+    }
+  }
+
+  const removeChapter = async (chapter: ShelfChapter) => {
+    const ok = await confirm({
+      title: `删除「${chapter.title}」？`,
+      message: '这一章的评论也会一起删掉。',
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      await api.shelfDeleteChapter(id, chapter.id)
+      toast('已删除')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除失败', 'error')
+    }
+  }
+
+  const moveChapter = async (index: number, delta: number) => {
+    if (!data) return
+    const target = index + delta
+    if (target < 0 || target >= data.chapters.length) return
+    const ids = data.chapters.map((c) => c.id)
+    ;[ids[index], ids[target]] = [ids[target], ids[index]]
+    setBusy(true)
+    try {
+      await api.shelfOrderChapters(id, ids)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '排序失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <RequireAuth>
+        <NavBar title="作品管理" back />
+        <Spinner label="正在加载作品" />
+      </RequireAuth>
+    )
+  }
+
+  if (!data) {
+    return (
+      <RequireAuth>
+        <NavBar title="作品管理" back />
+        <div className="page__body">
+          <EmptyState icon="book" title="打不开这本作品" desc={error || '它可能已经不在了。'} />
+        </div>
+      </RequireAuth>
+    )
+  }
+
+  const { novel, chapters } = data
+
+  return (
+    <RequireAuth>
+      <NavBar
+        title="作品管理"
+        back
+        action={
+          <Link to={`/shelf/${novel.id}`} className="nav__action" aria-label="预览作品">
+            <Icon name="book" size={20} />
+          </Link>
+        }
+      />
+
+      <div className="page__body">
+        <div className="shelf-write-head">
+          <div className="shelf-write-head__cover">
+            <ShelfCover title={novel.title} seed={novel.coverSeed} />
+          </div>
+          <div className="grow">
+            <p className="shelf-write-head__title">{novel.title}</p>
+            <p className="t-caption faint">
+              {chapters.length} 章 · {formatWords(novel.wordCount)} · {novel.likes} 赞
+            </p>
+            <p className="shelf-write-head__status">
+              <span className={`shelf-status shelf-status--${novel.status}`}>
+                {statusText(novel.status)}
+              </span>
+              <span className="t-tag faint">
+                {moderation === 'off'
+                  ? '审核已关闭'
+                  : reviewMode === 'chapter'
+                    ? '章节审核模式'
+                    : '整本审核模式'}
+              </span>
+            </p>
+          </div>
+        </div>
+
+        {novel.reviewNote ? (
+          <div className="shelf-note">
+            <strong>审核意见</strong>
+            <p>{novel.reviewNote}</p>
+          </div>
+        ) : null}
+
+        <section className="shelf-write-section">
+          <h2 className="shelf-section-title">作品信息</h2>
+          <div className="field">
+            <label className="field__label" htmlFor="write-title">
+              书名
+            </label>
+            <input
+              id="write-title"
+              className="input"
+              value={title}
+              maxLength={40}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="write-intro">
+              简介
+            </label>
+            <textarea
+              id="write-intro"
+              className="textarea"
+              rows={3}
+              maxLength={1000}
+              value={intro}
+              onChange={(e) => setIntro(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label className="field__label" htmlFor="write-tags">
+              标签
+            </label>
+            <input
+              id="write-tags"
+              className="input"
+              value={tagText}
+              placeholder="校园，日常"
+              onChange={(e) => setTagText(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <span className="field__label">谁可以读</span>
+            <Segmented<ShelfVisibility>
+              label="可见范围"
+              value={visibility}
+              onChange={setVisibility}
+              options={[
+                { value: 'public', label: '所有人' },
+                { value: 'verified', label: '仅认证成员' },
+              ]}
+            />
+          </div>
+          <div className="row gap-2" style={{ marginTop: 4 }}>
+            <button
+              type="button"
+              className="btn btn--primary grow"
+              disabled={savingMeta}
+              onClick={() => void saveMeta()}
+            >
+              {savingMeta ? '保存中…' : '保存信息'}
+            </button>
+            {moderation === 'on' && reviewMode === 'chapter' ? (
+              <span className="t-caption faint">逐章提交</span>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => void submitNovel()}
+              >
+                {moderation === 'off' ? '发布整本' : '提交整本'}
+              </button>
+            )}
+          </div>
+        </section>
+
+        <section className="shelf-write-section">
+          <div className="shelf-catalog__head">
+            <h2 className="shelf-section-title">章节 · {chapters.length}</h2>
+            <button type="button" className="linklike" onClick={openNewChapter}>
+              ＋ 添加章节
+            </button>
+          </div>
+
+          {chapters.length === 0 ? (
+            <p className="t-caption faint" style={{ padding: '16px 0' }}>
+              还没有章节，先把第一段故事写下来。
+            </p>
+          ) : (
+            <div className="shelf-chapter-list">
+              {chapters.map((chapter, index) => (
+                <div key={chapter.id} className="shelf-chapter shelf-chapter--manage">
+                  <button
+                    type="button"
+                    className="shelf-chapter__drag"
+                    aria-label="上移"
+                    disabled={index === 0 || busy}
+                    onClick={() => void moveChapter(index, -1)}
+                  >
+                    <Icon name="chevron-down" size={15} className="shelf-rotate-180" />
+                  </button>
+                  <button
+                    type="button"
+                    className="shelf-chapter__drag"
+                    aria-label="下移"
+                    disabled={index === chapters.length - 1 || busy}
+                    onClick={() => void moveChapter(index, 1)}
+                  >
+                    <Icon name="chevron-down" size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="grow shelf-chapter__open"
+                    onClick={() => void openEditChapter(chapter)}
+                  >
+                    <span className="shelf-chapter__title">{chapter.title}</span>
+                    <span className="shelf-chapter__meta">
+                      {formatWords(chapter.wordCount)} · {statusText(chapter.status)}
+                    </span>
+                  </button>
+                  <div className="shelf-chapter__ops">
+                    {chapter.status !== 'published' &&
+                    (moderation === 'off' || reviewMode === 'chapter') ? (
+                      <button
+                        type="button"
+                        className="linklike"
+                        onClick={() => void submitChapter(chapter)}
+                      >
+                        {moderation === 'off' ? '发布' : '提交'}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="linklike linklike--danger"
+                      onClick={() => void removeChapter(chapter)}
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="shelf-write-section">
+          <h2 className="shelf-section-title">危险操作</h2>
+          <button type="button" className="btn btn--danger btn--block" onClick={() => void removeNovel()}>
+            删除整本作品
+          </button>
+          <p className="t-caption faint" style={{ marginTop: 10, lineHeight: 1.6 }}>
+            导入 Word、封面自定义会在下一步接上；现在可以先把书名、简介和章节贴进来。
+          </p>
+        </section>
+      </div>
+
+      <Sheet
+        open={!!editing}
+        title={editing?.mode === 'new' ? '添加章节' : '编辑章节'}
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn--ghost" onClick={() => setEditing(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={savingChapter || loadingChapter || !chapterTitle.trim()}
+              onClick={() => void saveChapter()}
+            >
+              {savingChapter ? '保存中…' : '保存章节'}
+            </button>
+          </>
+        }
+      >
+        <div className="field">
+          <label className="field__label" htmlFor="chapter-title">
+            章节标题
+          </label>
+          <input
+            id="chapter-title"
+            className="input"
+            value={chapterTitle}
+            maxLength={60}
+            placeholder="第一章 夏日"
+            onChange={(e) => setChapterTitle(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="chapter-content">
+            正文 · {wordCount} 字
+          </label>
+          {loadingChapter ? (
+            <Spinner label="正在加载正文" />
+          ) : (
+            <textarea
+              id="chapter-content"
+              className="textarea shelf-editor"
+              rows={14}
+              value={chapterContent}
+              placeholder="正文直接贴在这里，空行分段。"
+              onChange={(e) => setChapterContent(e.target.value)}
+            />
+          )}
+        </div>
+      </Sheet>
+    </RequireAuth>
+  )
+}

@@ -97,6 +97,8 @@ export function Me() {
             <ListRow icon="coin" title="积分商城" to="/me/store" />
             <ListRow icon="bookmark" title="我的收藏" to="/me/favorites" />
             <ListRow icon="clock" title="观看历史" to="/me/history" />
+            <ListRow icon="book" title="书架收藏" to="/shelf/favorites" />
+            <ListRow icon="edit" title="我的创作" to="/shelf/mine" />
             <ListRow icon="gear" title="账号设置" to="/me/settings" />
             <ListRow icon="info" title="版本与更新日志" to="/me/version" />
           </div>

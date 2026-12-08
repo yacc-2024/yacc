@@ -20,6 +20,7 @@ const TABS: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/members', label: '成员', icon: 'users' },
   { to: '/forum', label: '论坛', icon: 'message' },
   { to: '/works', label: '作品', icon: 'film' },
+  { to: '/shelf', label: '书架', icon: 'book' },
   { to: '/me', label: '我的', icon: 'person' },
 ]
 

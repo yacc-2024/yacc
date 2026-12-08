@@ -4,6 +4,7 @@ export type IconName =
   | 'home'
   | 'users'
   | 'film'
+  | 'book'
   | 'person'
   | 'chevron-left'
   | 'chevron-right'
@@ -56,6 +57,12 @@ const paths: Record<IconName, JSX.Element> = {
       <rect x="3" y="4.6" width="18" height="14.8" rx="3" />
       <path d="M8 4.6v14.8M16 4.6v14.8" />
       <path d="M3 9.4h5M3 14.6h5M16 9.4h5M16 14.6h5" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M4 5.4c2.8-.9 5.4-.7 8 .9 2.6-1.6 5.2-1.8 8-.9v13.3c-2.8-.9-5.4-.7-8 .9-2.6-1.6-5.2-1.8-8-.9Z" />
+      <path d="M12 6.3v13.3" />
     </>
   ),
   person: (

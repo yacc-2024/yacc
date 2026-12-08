@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（132 个）+ `tests/integration`（84 个），共 216 个 |
+| 测试 | Vitest：`tests/api`（132 个）+ `tests/integration`（93 个），共 225 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
@@ -45,7 +45,9 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 - 权限：写与互动 = `verified`（密钥注册用户）；阅读 = 公开作品所有人、`visibility=verified` 仅认证用户
 - 审核：`novel_moderation` 开关 + `novel_review_mode`（book/chapter），驳回必填理由
 - 接口文档：`docs/bookshelf-api.md`
-- 测试：`tests/api/novels.test.ts`（15 个）
+- **页面（2026-12-08）**：书架首页（搜索/标签/排序/继续阅读）、作品详情+目录、阅读页（滚动/翻页、字号、行高、四种背景、自动翻页、进度记忆、章节评论）、我的创作、作品/章节编辑页、书架收藏、后台书架审核与发布设置
+- 底栏/侧栏新增「书架」，我的页新增「书架收藏」「我的创作」
+- 测试：`tests/api/novels.test.ts`（15 个）、`tests/integration/shelf.test.tsx`（5 个）
 
 | 表 | 用途 |
 | --- | --- |
@@ -56,10 +58,10 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | `novel_progress` | 阅读进度 |
 
 **待做**
-1. 页面：书架首页、作品详情+目录、阅读页（滚动/翻页、字号、行高、背景、自动翻页、进度记忆）、我的创作、后台审核队列（接口见 `docs/bookshelf-api.md`）
-2. 上传：浏览器端 `mammoth.js` 解析 `.docx`（不支持 `.doc`），整本按标题拆章，可手动调整
-3. 封面：无上传时用书名生成 SVG（零存储）
-4. 文件：单文件 ≤1MB、每份回执最多 3 个
+1. 上传：浏览器端 `mammoth.js` 解析 `.docx`（不支持 `.doc`），整本按标题拆章，可手动调整；需要新增 `mammoth` 依赖
+2. 封面：现在已有按书名生成的 SVG 封面；还差自定义封面/上传
+3. 文件：单文件 ≤1MB、每份回执最多 3 个
+4. 页面细节：阅读页翻页模式的真机手感、书架首页加载更多/空状态可以继续打磨
 
 ## 四、Android App（暂停）
 
@@ -82,4 +84,4 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 
 ## 六、下一步第一件事
 
-书架接口已经齐了（`docs/bookshelf-api.md`）。新会话说：**「继续做书架，开始做页面」**，按第三节「待做」推进即可。
+书架接口和页面都已上线。新会话说：**「继续做书架，接 Word 导入」**，按第三节「待做」推进即可。

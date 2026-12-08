@@ -1,0 +1,611 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type TouchEvent,
+  type UIEvent,
+} from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useApp } from '../../state/AppContext'
+import { Icon } from '../../components/Icon'
+import { EmptyState, Segmented, Sheet, Avatar } from '../../components/ui'
+import { Slider } from '../../components/Slider'
+import { Spinner } from '../../components/PullToRefresh'
+import {
+  api,
+  type ShelfChapterDetail,
+  type ShelfComment,
+} from '../../lib/api'
+import {
+  DEFAULT_READER,
+  loadReaderSettings,
+  percentOf,
+  saveReaderSettings,
+  type ReaderSettings,
+  type ReaderTheme,
+} from '../../lib/shelf'
+import { relativeDay } from '../../lib/format'
+
+const PAGE_GAP = 0
+const CLIP_PAD = 48
+const AUTO_MS = 30_000
+
+const THEMES: Array<{ value: ReaderTheme; label: string }> = [
+  { value: 'paper', label: '纸白' },
+  { value: 'sepia', label: '米黄' },
+  { value: 'green', label: '护眼' },
+  { value: 'night', label: '夜间' },
+]
+
+function Paragraphs({ text }: { text: string }) {
+  const parts = useMemo(
+    () =>
+      text
+        .replace(/\r\n/g, '\n')
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean),
+    [text],
+  )
+  if (parts.length === 0) return <p className="reader__empty">这一章还没有正文。</p>
+  return (
+    <>
+      {parts.map((p, i) => (
+        <p key={i} className="reader__p">
+          {p}
+        </p>
+      ))}
+    </>
+  )
+}
+
+export function Reader() {
+  const { id = '', chapterId = '' } = useParams()
+  const { account, mode: appMode, toast } = useApp()
+  const navigate = useNavigate()
+
+  const [chapter, setChapter] = useState<ShelfChapterDetail | null>(null)
+  const [comments, setComments] = useState<ShelfComment[]>([])
+  const [commentText, setCommentText] = useState('')
+  const [commentOpen, setCommentOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  const [settings, setSettings] = useState<ReaderSettings>(() => loadReaderSettings())
+  const [percent, setPercent] = useState(0)
+  const [page, setPage] = useState(0)
+  const [pages, setPages] = useState(1)
+  const [pageWidth, setPageWidth] = useState(0)
+
+  const clipRef = useRef<HTMLDivElement | null>(null)
+  const flowRef = useRef<HTMLElement | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const latestPercent = useRef(0)
+  const savedPercent = useRef(0)
+  const restoreRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    saveReaderSettings(settings)
+  }, [settings])
+
+  const loadComments = useCallback(async () => {
+    try {
+      const res = await api.shelfComments(id, chapterId)
+      setComments(res?.comments ?? [])
+    } catch {
+      setComments([])
+    }
+  }, [id, chapterId])
+
+  useEffect(() => {
+    let alive = true
+    async function load() {
+      if (appMode !== 'online') {
+        setError('要联网才能阅读')
+        setLoading(false)
+        return
+      }
+      setLoading(true)
+      try {
+        const [ch, det] = await Promise.all([
+          api.shelfChapter(id, chapterId),
+          api.shelfNovel(id).catch(() => null),
+        ])
+        if (!alive) return
+        setChapter(ch)
+        setError('')
+        setPage(0)
+        const stored =
+          det?.progress && det.progress.chapterId === chapterId ? det.progress.percent : 0
+        restoreRef.current = stored
+        latestPercent.current = stored
+        savedPercent.current = stored
+        setPercent(stored)
+      } catch (err) {
+        if (!alive) return
+        setChapter(null)
+        setError(err instanceof Error ? err.message : '这一章打不开')
+      } finally {
+        if (alive) setLoading(false)
+      }
+    }
+    void load()
+    return () => {
+      alive = false
+    }
+  }, [id, chapterId, appMode])
+
+  useEffect(() => {
+    void loadComments()
+  }, [loadComments])
+
+  /* ---------------- 进度上报 ---------------- */
+
+  const report = useCallback((value: number) => {
+    const next = percentOf(value)
+    latestPercent.current = next
+    setPercent(next)
+  }, [])
+
+  useEffect(() => {
+    if (!chapter) return
+    const timer = window.setInterval(() => {
+      if (Math.abs(latestPercent.current - savedPercent.current) < 1) return
+      const value = latestPercent.current
+      savedPercent.current = value
+      void api.shelfProgress(id, chapter.chapter.id, value).catch(() => {})
+    }, 5000)
+    return () => {
+      window.clearInterval(timer)
+      if (Math.abs(latestPercent.current - savedPercent.current) >= 1) {
+        void api.shelfProgress(id, chapter.chapter.id, latestPercent.current).catch(() => {})
+      }
+    }
+  }, [id, chapter])
+
+  /* ---------------- 分页测量 ---------------- */
+
+  useEffect(() => {
+    if (settings.mode !== 'page' || !chapter) return
+    const measure = () => {
+      const clip = clipRef.current
+      const flow = flowRef.current
+      if (!clip || !flow) return
+      const width = Math.max(200, clip.clientWidth - CLIP_PAD)
+      setPageWidth(width)
+      const total = flow.scrollWidth
+      const count = Math.max(1, Math.round((total + PAGE_GAP) / (width + PAGE_GAP)))
+      setPages(count)
+      setPage((prev) => Math.min(prev, count - 1))
+    }
+    const timer = window.setTimeout(measure, 80)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (ro && clipRef.current) ro.observe(clipRef.current)
+    if (ro && flowRef.current) ro.observe(flowRef.current)
+    window.addEventListener('resize', measure)
+    return () => {
+      window.clearTimeout(timer)
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [settings.mode, settings.fontSize, settings.lineHeight, settings.theme, chapter])
+
+  // 恢复上次位置：滚动模式按比例，翻页模式按页
+  useEffect(() => {
+    if (settings.mode === 'scroll') {
+      const el = scrollRef.current
+      if (!el || !chapter || restoreRef.current === null) return
+      const value = restoreRef.current
+      restoreRef.current = null
+      requestAnimationFrame(() => {
+        const max = el.scrollHeight - el.clientHeight
+        if (max > 0 && value > 0) el.scrollTop = (value / 100) * max
+      })
+    } else {
+      if (!chapter || pages <= 1 || restoreRef.current === null) return
+      const value = restoreRef.current
+      restoreRef.current = null
+      if (value > 0) setPage(Math.min(pages - 1, Math.floor((value / 100) * pages)))
+    }
+  }, [settings.mode, chapter, pages])
+
+  useEffect(() => {
+    if (settings.mode !== 'page' || pages <= 1) return
+    report((page / (pages - 1)) * 100)
+  }, [page, pages, settings.mode, report])
+
+  /* ---------------- 翻页 ---------------- */
+
+  const goChapter = useCallback(
+    (next: string | null) => {
+      if (!next) {
+        toast('已经是最后一章了')
+        return
+      }
+      navigate(`/shelf/${id}/read/${next}`)
+    },
+    [id, navigate, toast],
+  )
+
+  const turnPage = useCallback(
+    (delta: number): boolean => {
+      if (settings.mode !== 'page') return false
+      if (delta > 0 && page >= pages - 1) {
+        goChapter(chapter?.nextId ?? null)
+        return true
+      }
+      if (delta < 0 && page <= 0) {
+        goChapter(chapter?.prevId ?? null)
+        return true
+      }
+      setPage((prev) => Math.max(0, Math.min(pages - 1, prev + delta)))
+      return true
+    },
+    [settings.mode, page, pages, chapter, goChapter],
+  )
+
+  const onScroll = (event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget
+    const max = el.scrollHeight - el.clientHeight
+    report(max > 0 ? (el.scrollTop / max) * 100 : 0)
+  }
+
+  // 自动翻页
+  useEffect(() => {
+    if (!settings.auto || !chapter) return
+    const timer = window.setInterval(() => {
+      if (settings.mode === 'page') {
+        turnPage(1)
+      } else {
+        const el = scrollRef.current
+        if (!el) return
+        const max = el.scrollHeight - el.clientHeight
+        if (el.scrollTop >= max - 4) {
+          goChapter(chapter.nextId ?? null)
+        } else {
+          el.scrollBy({ top: el.clientHeight * 0.85, behavior: 'smooth' })
+        }
+      }
+    }, AUTO_MS)
+    return () => window.clearInterval(timer)
+  }, [settings.auto, settings.mode, chapter, turnPage, goChapter])
+
+  // 键盘 / 滑动
+  useEffect(() => {
+    if (settings.mode !== 'page' || !chapter) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault()
+        turnPage(1)
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        turnPage(-1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [settings.mode, chapter, turnPage])
+
+  const touch = useRef<{ x: number; y: number } | null>(null)
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0]
+    touch.current = { x: t.clientX, y: t.clientY }
+  }
+  const onTouchEnd = (e: TouchEvent) => {
+    if (settings.mode !== 'page' || !touch.current) return
+    const t = e.changedTouches[0]
+    const dx = t.clientX - touch.current.x
+    const dy = t.clientY - touch.current.y
+    touch.current = null
+    if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy)) turnPage(dx < 0 ? 1 : -1)
+  }
+
+  /* ---------------- 评论 ---------------- */
+
+  const sendComment = async () => {
+    if (!account) {
+      toast('登录后才能评论', 'error')
+      return
+    }
+    if (!account.verified && account.role !== 'admin' && account.role !== 'superadmin') {
+      toast('需要认证后才能评论', 'error')
+      return
+    }
+    const text = commentText.trim()
+    if (!text) return
+    try {
+      await api.shelfComment(id, chapterId, text)
+      setCommentText('')
+      await loadComments()
+      toast('评论已发出')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '评论失败', 'error')
+    }
+  }
+
+  const patchSettings = (patch: Partial<ReaderSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }))
+  }
+
+  const resetSettings = () => {
+    setSettings({ ...DEFAULT_READER })
+  }
+
+  const style = {
+    '--reader-font-size': `${settings.fontSize}px`,
+    '--reader-line-height': String(settings.lineHeight),
+  } as CSSProperties
+
+  if (loading) {
+    return (
+      <div className="reader">
+        <Spinner label="正在打开这一章" />
+      </div>
+    )
+  }
+
+  if (!chapter) {
+    return (
+      <div className="reader reader--plain" data-no-refresh>
+        <NavBarlessBack />
+        <EmptyState
+          icon="book"
+          title={error.includes('不在了') ? '这一章不在了' : '暂时打不开'}
+          desc={error || '换一章试试。'}
+          action={
+            <Link to={`/shelf/${id}`} className="btn btn--ghost" style={{ marginTop: 10 }}>
+              回作品页
+            </Link>
+          }
+        />
+      </div>
+    )
+  }
+
+  const body = (
+    <>
+      <h1 className="reader__chapter-title">{chapter.chapter.title}</h1>
+      <p className="reader__chapter-meta">
+        {chapter.novel.title}
+        {chapter.chapter.wordCount ? ` · ${chapter.chapter.wordCount} 字` : ''}
+        {chapter.chapter.status !== 'published' ? ' · 未发布预览' : ''}
+      </p>
+      <Paragraphs text={chapter.chapter.content ?? ''} />
+      <div className="reader__end">本章完</div>
+    </>
+  )
+
+  return (
+    <div
+      className={`reader reader--${settings.theme} reader--${settings.mode}`}
+      style={style}
+      data-no-refresh
+    >
+      <header className="reader__bar">
+        <button type="button" className="reader__icon" aria-label="返回作品" onClick={() => navigate(`/shelf/${id}`)}>
+          <Icon name="chevron-left" size={24} />
+        </button>
+        <span className="reader__bar-title clamp-1">{chapter.novel.title}</span>
+        <button
+          type="button"
+          className="reader__icon"
+          aria-label="阅读设置"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Icon name="gear" size={20} />
+        </button>
+      </header>
+
+      {settings.mode === 'scroll' ? (
+        <div className="reader__scroll" ref={scrollRef} onScroll={onScroll}>
+          <article className="reader__article">{body}</article>
+        </div>
+      ) : (
+        <div className="reader__stage" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+          <button
+            type="button"
+            className="reader__zone reader__zone--left"
+            aria-label="上一页"
+            onClick={() => turnPage(-1)}
+          />
+          <div className="reader__clip" ref={clipRef}>
+            <article
+              className="reader__article reader__flow"
+              ref={flowRef}
+              style={{
+                columnWidth: pageWidth ? `${pageWidth}px` : undefined,
+                columnGap: `${PAGE_GAP}px`,
+                width: pageWidth ? `${pageWidth}px` : '100%',
+                transform: `translateX(-${page * (pageWidth + PAGE_GAP)}px)`,
+              }}
+            >
+              {body}
+            </article>
+          </div>
+          <button
+            type="button"
+            className="reader__zone reader__zone--right"
+            aria-label="下一页"
+            onClick={() => turnPage(1)}
+          />
+        </div>
+      )}
+
+      <div className="reader__tools">
+        <button type="button" className="reader__tool" onClick={() => setCommentOpen(true)}>
+          <Icon name="message" size={17} /> 评论 {comments.length}
+        </button>
+        <button type="button" className="reader__tool" onClick={() => setSettingsOpen(true)}>
+          <Icon name="gear" size={17} /> 阅读设置
+        </button>
+      </div>
+
+      <footer className="reader__foot">
+        <button
+          type="button"
+          className="reader__foot-btn"
+          disabled={!chapter.prevId}
+          onClick={() => goChapter(chapter.prevId)}
+        >
+          上一章
+        </button>
+        <div className="reader__foot-mid">
+          {settings.mode === 'page' ? (
+            <span className="reader__pager">
+              {page + 1} / {pages}
+            </span>
+          ) : (
+            <span className="reader__pager">{percentOf(percent)}%</span>
+          )}
+          <span className="reader__progress">
+            <span style={{ width: `${percent}%` }} />
+          </span>
+        </div>
+        <button
+          type="button"
+          className="reader__foot-btn"
+          disabled={!chapter.nextId}
+          onClick={() => goChapter(chapter.nextId)}
+        >
+          下一章
+        </button>
+      </footer>
+
+      <Sheet open={settingsOpen} title="阅读设置" onClose={() => setSettingsOpen(false)}>
+        <div className="reader-settings">
+          <div className="field">
+            <span className="field__label">翻页方式</span>
+            <Segmented<'scroll' | 'page'>
+              label="翻页方式"
+              value={settings.mode}
+              onChange={(v) => patchSettings({ mode: v })}
+              options={[
+                { value: 'scroll', label: '滚动' },
+                { value: 'page', label: '翻页' },
+              ]}
+            />
+          </div>
+
+          <div className="field">
+            <span className="field__label">背景</span>
+            <div className="chips">
+              {THEMES.map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  className={`reader-theme reader-theme--${t.value}${
+                    settings.theme === t.value ? ' reader-theme--on' : ''
+                  }`}
+                  aria-pressed={settings.theme === t.value}
+                  onClick={() => patchSettings({ theme: t.value })}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
+            <span className="field__label">字号 · {settings.fontSize}px</span>
+            <Slider
+              label="字号"
+              min={15}
+              max={24}
+              step={1}
+              value={settings.fontSize}
+              onChange={(v) => patchSettings({ fontSize: v })}
+            />
+          </div>
+
+          <div className="field">
+            <span className="field__label">行高 · {settings.lineHeight.toFixed(1)}</span>
+            <Slider
+              label="行高"
+              min={1.5}
+              max={2.4}
+              step={0.1}
+              value={settings.lineHeight}
+              onChange={(v) => patchSettings({ lineHeight: Number(v.toFixed(1)) })}
+            />
+          </div>
+
+          <div className="field">
+            <span className="field__label">自动翻页</span>
+            <div className="row gap-2">
+              <button
+                type="button"
+                className={`btn ${settings.auto ? 'btn--primary' : 'btn--ghost'}`}
+                onClick={() => patchSettings({ auto: !settings.auto })}
+              >
+                {settings.auto ? '已开启 · 每 30 秒' : '开启'}
+              </button>
+              <button type="button" className="btn btn--ghost" onClick={resetSettings}>
+                恢复默认
+              </button>
+            </div>
+            {settings.auto ? (
+              <p className="field__hint">
+                自动翻页只在阅读页有效，退出后自动停止。
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </Sheet>
+
+      <Sheet open={commentOpen} title={`章节评论 · ${comments.length}`} onClose={() => setCommentOpen(false)}>
+        <div className="reader-comments">
+          {comments.length === 0 ? (
+            <p className="t-caption faint">还没有人评论，来说两句。</p>
+          ) : (
+            comments.map((c) => (
+              <div key={c.id} className="reader-comment">
+                <Avatar name={c.author} src={c.avatar} size={32} frame={c.avatarFrame} />
+                <div className="grow">
+                  <div className="reader-comment__head">
+                    <span>{c.author}</span>
+                    <span className="t-tag faint">{relativeDay(c.createdAt)}</span>
+                  </div>
+                  <p className="reader-comment__body">{c.body}</p>
+                </div>
+              </div>
+            ))
+          )}
+          <div className="reader-comment__form">
+            <textarea
+              className="textarea"
+              rows={3}
+              value={commentText}
+              placeholder={account ? '说说这一章…' : '登录后才能评论'}
+              disabled={!account}
+              onChange={(e) => setCommentText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn--primary btn--block"
+              disabled={!account || !commentText.trim()}
+              onClick={() => void sendComment()}
+            >
+              发送
+            </button>
+          </div>
+        </div>
+      </Sheet>
+    </div>
+  )
+}
+
+function NavBarlessBack() {
+  const navigate = useNavigate()
+  return (
+    <div className="reader__plain-head">
+      <button type="button" className="reader__icon" aria-label="返回" onClick={() => navigate(-1)}>
+        <Icon name="chevron-left" size={24} />
+      </button>
+    </div>
+  )
+}

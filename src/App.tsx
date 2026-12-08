@@ -57,6 +57,19 @@ const DataAdmin = lazy(() => import('./pages/admin/DataAdmin').then((m) => ({ de
 const AccountsAdmin = lazy(() => import('./pages/admin/Online').then((m) => ({ default: m.AccountsAdmin })))
 const CommentsAdmin = lazy(() => import('./pages/admin/Online').then((m) => ({ default: m.CommentsAdmin })))
 const ChangelogAdmin = lazy(() => import('./pages/admin/Changelog').then((m) => ({ default: m.ChangelogAdmin })))
+const Shelf = lazy(() => import('./pages/shelf/Shelf').then((m) => ({ default: m.Shelf })))
+const ShelfDetail = lazy(() =>
+  import('./pages/shelf/ShelfDetail').then((m) => ({ default: m.ShelfDetail })),
+)
+const Reader = lazy(() => import('./pages/shelf/Reader').then((m) => ({ default: m.Reader })))
+const MyWorks = lazy(() => import('./pages/shelf/MyWorks').then((m) => ({ default: m.MyWorks })))
+const ShelfFavorites = lazy(() =>
+  import('./pages/shelf/MyWorks').then((m) => ({ default: m.ShelfFavorites })),
+)
+const WriteNovel = lazy(() => import('./pages/shelf/Write').then((m) => ({ default: m.WriteNovel })))
+const ShelfReview = lazy(() =>
+  import('./pages/admin/ShelfReview').then((m) => ({ default: m.ShelfReview })),
+)
 
 /** 记住每个历史记录项的滚动位置，返回时还原 */
 function ScrollMemory() {
@@ -176,12 +189,15 @@ export function App() {
         <Route path="members" element={<Members />} />
         <Route path="members/:id" element={<MemberDetail />} />
         <Route path="works" element={<Works />} />
+        <Route path="shelf" element={<Shelf />} />
         <Route path="me" element={<Me />} />
       </Route>
 
       <Route element={<TabLayout />}>
         <Route path="forum" element={<Forum />} />
       </Route>
+
+      <Route path="shelf/:id/read/:chapterId" element={<Reader />} />
 
       <Route element={<PlainLayout />}>
         <Route path="about" element={<About />} />
@@ -200,6 +216,10 @@ export function App() {
         <Route path="u/:uid/following" element={<FollowList kind="following" />} />
         <Route path="u/:uid/followers" element={<FollowList kind="followers" />} />
         <Route path="me/settings/privacy" element={<PrivacySettings />} />
+        <Route path="shelf/mine" element={<MyWorks />} />
+        <Route path="shelf/favorites" element={<ShelfFavorites />} />
+        <Route path="shelf/write/:id" element={<WriteNovel />} />
+        <Route path="shelf/:id" element={<ShelfDetail />} />
         <Route path="sponsors" element={<Sponsors />} />
         <Route path="me/store" element={<Store />} />
         <Route path="me/settings" element={<Settings />} />
@@ -226,6 +246,10 @@ export function App() {
           element={<RequireAdmin><MembersAdmin /></RequireAdmin>}
         />
         <Route path="admin/works" element={<RequireAdmin><WorksAdmin /></RequireAdmin>} />
+        <Route
+          path="admin/shelf"
+          element={<RequireAdmin><ShelfReview /></RequireAdmin>}
+        />
         <Route path="admin/data" element={<RequireAdmin><DataAdmin /></RequireAdmin>} />
         <Route
           path="admin/changelog"

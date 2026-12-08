@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useApp } from '../../state/AppContext'
+import { NavBar, EmptyState, Chip, Segmented } from '../../components/ui'
+import { Icon } from '../../components/Icon'
+import { ShelfCover } from '../../components/ShelfCover'
+import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
+import { api, type ShelfNovel, type ShelfContinueItem } from '../../lib/api'
+import { formatWords, percentOf } from '../../lib/shelf'
+
+type Sort = 'latest' | 'hot' | 'updated'
+
+let shelfCache: ShelfNovel[] | null = null
+
+export function NovelCard({ novel }: { novel: ShelfNovel }) {
+  return (
+    <Link to={`/shelf/${novel.id}`} className="shelf-card">
+      <span className="shelf-card__cover">
+        <ShelfCover title={novel.title} seed={novel.coverSeed} />
+        {novel.visibility === 'verified' ? (
+          <span className="shelf-card__lock" title="仅认证成员可读">
+            <Icon name="lock" size={12} />
+          </span>
+        ) : null}
+      </span>
+      <span className="shelf-card__title clamp-2">{novel.title}</span>
+      <span className="shelf-card__meta">
+        {novel.author ?? '匿名'} · {formatWords(novel.wordCount)}
+      </span>
+      <span className="shelf-card__stats">
+        <span>
+          <Icon name="heart" size={13} /> {novel.likes}
+        </span>
+        <span>
+          <Icon name="bookmark" size={13} /> {novel.favorites}
+        </span>
+      </span>
+    </Link>
+  )
+}
+
+function ContinueCard({ item }: { item: ShelfContinueItem }) {
+  return (
+    <Link to={`/shelf/${item.novelId}/read/${item.chapterId}`} className="shelf-continue">
+      <span className="shelf-continue__cover">
+        <ShelfCover title={item.novelTitle} seed={item.coverSeed} />
+      </span>
+      <span className="grow">
+        <span className="shelf-continue__title clamp-1">{item.novelTitle}</span>
+        <span className="shelf-continue__chapter clamp-1">
+          {item.chapterTitle ?? '继续阅读'}
+        </span>
+        <span className="shelf-continue__bar">
+          <span style={{ width: `${percentOf(item.percent)}%` }} />
+        </span>
+        <span className="shelf-continue__hint">读到 {percentOf(item.percent)}%</span>
+      </span>
+    </Link>
+  )
+}
+
+export function Shelf() {
+  const { mode, account } = useApp()
+  const [novels, setNovels] = useState<ShelfNovel[]>(shelfCache ?? [])
+  const [continueItems, setContinueItems] = useState<ShelfContinueItem[]>([])
+  const [loading, setLoading] = useState(mode !== 'online' ? false : !shelfCache)
+  const [sort, setSort] = useState<Sort>('latest')
+  const [tag, setTag] = useState('')
+  const [q, setQ] = useState('')
+  const [draftQ, setDraftQ] = useState('')
+  const [hasMore, setHasMore] = useState(false)
+  const [tagOptions, setTagOptions] = useState<string[]>([])
+  const requestSeq = useRef(0)
+
+  const load = useCallback(
+    async (offset = 0, append = false) => {
+      if (mode !== 'online') {
+        setLoading(false)
+        return
+      }
+      const seq = ++requestSeq.current
+      if (!append) setLoading(true)
+      try {
+        const res = await api.shelfNovels({ sort, tag, q, limit: 24, offset })
+        if (seq !== requestSeq.current) return
+        const list = res?.novels ?? []
+        setHasMore(list.length >= 24)
+        if (!append && !tag && !q) {
+          const count = new Map<string, number>()
+          for (const novel of list) {
+            for (const t of novel.tags) count.set(t, (count.get(t) ?? 0) + 1)
+          }
+          setTagOptions(
+            [...count.entries()]
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 10)
+              .map(([t]) => t),
+          )
+        }
+        setNovels((prev) => {
+          const next = append ? [...prev, ...list] : list
+          if (!append) shelfCache = next
+          return next
+        })
+      } catch {
+        if (!append) setNovels([])
+      } finally {
+        if (seq === requestSeq.current) setLoading(false)
+      }
+    },
+    [mode, sort, tag, q],
+  )
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  useEffect(() => {
+    if (mode !== 'online' || !account) {
+      setContinueItems([])
+      return
+    }
+    void api
+      .shelfContinue()
+      .then((res) => setContinueItems(res?.items ?? []))
+      .catch(() => setContinueItems([]))
+  }, [mode, account])
+
+  usePageRefresh(() => load())
+
+  // 搜索防抖
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQ(draftQ.trim()), 350)
+    return () => window.clearTimeout(timer)
+  }, [draftQ])
+
+  const tags = tagOptions
+
+  return (
+    <>
+      <NavBar
+        title="书架"
+        large
+        sub="小说与文章"
+        action={
+          <div className="row gap-1">
+            <Link to="/shelf/favorites" className="nav__action" aria-label="我的收藏">
+              <Icon name="bookmark" size={20} />
+            </Link>
+            <Link
+              to={account ? '/shelf/mine' : '/login'}
+              className="nav__action"
+              aria-label="我的创作"
+            >
+              <Icon name="edit" size={20} />
+            </Link>
+          </div>
+        }
+      />
+
+      <div className="page__body">
+        {continueItems.length > 0 ? (
+          <section style={{ marginTop: 4 }}>
+            <h2 className="shelf-section-title">继续阅读</h2>
+            <div className="shelf-continue-row">
+              {continueItems.slice(0, 6).map((item) => (
+                <ContinueCard key={item.novelId} item={item} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <div className="shelf-search">
+          <Icon name="search" size={17} />
+          <input
+            className="shelf-search__input"
+            type="search"
+            value={draftQ}
+            placeholder="搜书名"
+            aria-label="搜索书名"
+            onChange={(e) => setDraftQ(e.target.value)}
+          />
+          {draftQ ? (
+            <button
+              type="button"
+              className="shelf-search__clear"
+              aria-label="清空搜索"
+              onClick={() => setDraftQ('')}
+            >
+              <Icon name="close" size={15} />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="shelf-toolbar">
+          <Segmented<Sort>
+            label="排序"
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: 'latest', label: '最新' },
+              { value: 'hot', label: '最热' },
+              { value: 'updated', label: '最近更新' },
+            ]}
+          />
+        </div>
+
+        {tags.length > 0 ? (
+          <div className="chips" style={{ marginTop: 10 }} role="group" aria-label="按标签筛选">
+            <Chip active={!tag} onClick={() => setTag('')}>
+              全部
+            </Chip>
+            {tags.map((t) => (
+              <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? '' : t)}>
+                {t}
+              </Chip>
+            ))}
+          </div>
+        ) : null}
+
+        {mode !== 'online' ? (
+          <EmptyState
+            icon="book"
+            title="书架要联网才能看"
+            desc="连上线上版本后，小说和文章会出现在这里。"
+          />
+        ) : loading ? (
+          <Spinner label="正在加载书架" />
+        ) : novels.length === 0 ? (
+          <EmptyState
+            icon="book"
+            title={q || tag ? '没有找到' : '书架还是空的'}
+            desc={
+              q || tag
+                ? '换个关键词或标签再试试。'
+                : '认证成员可以把自己的小说和文章放上来。'
+            }
+            action={
+              account?.verified ? (
+                <Link to="/shelf/mine" className="btn btn--ghost" style={{ marginTop: 8 }}>
+                  去写第一本
+                </Link>
+              ) : null
+            }
+          />
+        ) : (
+          <>
+            <div className="shelf-grid">
+              {novels.map((novel) => (
+                <NovelCard key={novel.id} novel={novel} />
+              ))}
+            </div>
+            {hasMore ? (
+              <button
+                type="button"
+                className="btn btn--ghost btn--block"
+                style={{ marginTop: 18 }}
+                onClick={() => void load(novels.length, true)}
+              >
+                加载更多
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </>
+  )
+}

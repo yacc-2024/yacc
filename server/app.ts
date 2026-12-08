@@ -5471,10 +5471,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === '/admin/settings' && method === 'POST') {
-      const denied = need('content:publish')
-      if (denied) return denied
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
+      // 书架设置属于内容管理；评论审核开关保持原来的开放范围
+      if (body.novelModeration !== undefined || body.novelReviewMode !== undefined) {
+        const denied = need('content:publish')
+        if (denied) return denied
+      }
       const put = (key: string, value: string) =>
         db
           .prepare(

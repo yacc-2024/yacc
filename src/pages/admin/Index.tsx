@@ -108,6 +108,14 @@ export function AdminIndex() {
           ) : null}
           <p className="form-section">账号与审核</p>
 
+          {can('content:publish') ? (
+            <ListRow
+              icon="book"
+              title="书架审核"
+              sub="整本 / 章节审核，书架发布设置"
+              to="/admin/shelf"
+            />
+          ) : null}
           {mode === 'online' && (can('users:view') || can('keys:issue')) ? (
             <ListRow
               icon="users"

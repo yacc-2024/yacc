@@ -231,6 +231,109 @@ async function call<T>(
   return res.data
 }
 
+/* ---------------- 书架 ---------------- */
+
+export type ShelfStatus = 'draft' | 'pending' | 'published' | 'rejected'
+export type ShelfVisibility = 'public' | 'verified'
+
+export interface ShelfNovel {
+  id: string
+  title: string
+  intro: string
+  coverSeed: string | null
+  tags: string[]
+  visibility: ShelfVisibility
+  status: ShelfStatus
+  reviewNote: string | null
+  wordCount: number
+  uploadMode: 'book' | 'chapter'
+  createdAt: string
+  updatedAt: string
+  publishedAt: string | null
+  author: string | null
+  authorId: string
+  avatar: string | null
+  uid: string
+  likes: number
+  favorites: number
+  chapterCount: number
+  publishedChapters: number
+  favoritedAt?: string
+}
+
+export interface ShelfChapter {
+  id: string
+  novelId: string
+  title: string
+  sort: number
+  wordCount: number
+  status: ShelfStatus
+  reviewNote: string | null
+  createdAt: string
+  updatedAt: string
+  content?: string
+  /** 管理端审核队列会带上作品信息 */
+  novelTitle?: string
+  author?: string
+  visibility?: ShelfVisibility
+}
+
+export interface ShelfProgress {
+  chapterId: string
+  percent: number
+  updatedAt: string
+}
+
+export interface ShelfDetail {
+  novel: ShelfNovel
+  chapters: ShelfChapter[]
+  liked: boolean
+  favorited: boolean
+  owner: boolean
+  progress: ShelfProgress | null
+}
+
+export interface ShelfChapterDetail {
+  chapter: ShelfChapter
+  novel: {
+    id: string
+    title: string
+    visibility: ShelfVisibility
+    status: ShelfStatus
+    author: string | null
+    avatar: string | null
+    authorId: string
+  }
+  prevId: string | null
+  nextId: string | null
+}
+
+export interface ShelfComment {
+  id: string
+  body: string
+  createdAt: string
+  author: string
+  avatar: string | null
+  avatarFrame: string | null
+  uid: string
+  mine: boolean
+}
+
+export interface ShelfContinueItem {
+  novelId: string
+  novelTitle: string
+  coverSeed: string | null
+  tags: string[]
+  author: string
+  avatar: string | null
+  uid: string
+  chapterId: string
+  chapterTitle: string | null
+  chapterSort: number
+  percent: number
+  updatedAt: string
+}
+
 /* ---------------- 接口 ---------------- */
 
 export const api = {
@@ -694,7 +797,157 @@ export const api = {
       body: { targetType, targetId },
     }),
 
-  settings: () => call<{ moderation: string }>('/settings'),
+  settings: () =>
+    call<{
+      moderation: string
+      novelModeration: 'on' | 'off'
+      novelReviewMode: 'book' | 'chapter'
+    }>('/settings'),
+
+  /* ---------- 书架 ---------- */
+
+  shelfNovels: (
+    params: { sort?: string; tag?: string; q?: string; limit?: number; offset?: number } = {},
+  ) => {
+    const qs = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === '') continue
+      qs.set(key, String(value))
+    }
+    const suffix = qs.toString()
+    return call<{ novels: ShelfNovel[] }>(`/novels${suffix ? `?${suffix}` : ''}`)
+  },
+
+  shelfNovel: (id: string) => call<ShelfDetail>(`/novels/${id}`),
+
+  shelfCreateNovel: (body: {
+    title: string
+    intro?: string
+    tags?: string[]
+    visibility?: ShelfVisibility
+    uploadMode?: 'book' | 'chapter'
+  }) => call<{ id: string }>('/novels', { method: 'POST', body }),
+
+  shelfUpdateNovel: (
+    id: string,
+    body: {
+      title?: string
+      intro?: string
+      tags?: string[]
+      visibility?: ShelfVisibility
+      coverSeed?: string
+      uploadMode?: 'book' | 'chapter'
+    },
+  ) => call<{ id: string }>(`/novels/${id}`, { method: 'PUT', body }),
+
+  shelfDeleteNovel: (id: string) =>
+    call<Record<string, never>>(`/novels/${id}`, { method: 'DELETE' }),
+
+  shelfSubmitNovel: (id: string) =>
+    call<{ status: ShelfStatus }>(`/novels/${id}/submit`, { method: 'POST' }),
+
+  shelfChapters: (id: string) =>
+    call<{ chapters: ShelfChapter[] }>(`/novels/${id}/chapters`),
+
+  shelfCreateChapter: (novelId: string, body: { title: string; content?: string }) =>
+    call<{ id: string; sort: number }>(`/novels/${novelId}/chapters`, {
+      method: 'POST',
+      body,
+    }),
+
+  shelfChapter: (novelId: string, chapterId: string) =>
+    call<ShelfChapterDetail>(`/novels/${novelId}/chapters/${chapterId}`),
+
+  shelfUpdateChapter: (
+    novelId: string,
+    chapterId: string,
+    body: { title?: string; content?: string; sort?: number },
+  ) =>
+    call<{ id: string; status: ShelfStatus }>(`/novels/${novelId}/chapters/${chapterId}`, {
+      method: 'PUT',
+      body,
+    }),
+
+  shelfDeleteChapter: (novelId: string, chapterId: string) =>
+    call<Record<string, never>>(`/novels/${novelId}/chapters/${chapterId}`, {
+      method: 'DELETE',
+    }),
+
+  shelfOrderChapters: (novelId: string, ids: string[]) =>
+    call<{ count: number }>(`/novels/${novelId}/chapters/order`, {
+      method: 'POST',
+      body: { ids },
+    }),
+
+  shelfSubmitChapter: (novelId: string, chapterId: string) =>
+    call<{ status: ShelfStatus }>(`/novels/${novelId}/chapters/${chapterId}/submit`, {
+      method: 'POST',
+    }),
+
+  shelfLike: (id: string) =>
+    call<{ liked: boolean; likes: number }>(`/novels/${id}/like`, { method: 'POST' }),
+
+  shelfFavorite: (id: string) =>
+    call<{ favorited: boolean; favorites: number }>(`/novels/${id}/favorite`, {
+      method: 'POST',
+    }),
+
+  shelfProgress: (id: string, chapterId: string, percent: number) =>
+    call<{ percent: number }>(`/novels/${id}/progress`, {
+      method: 'POST',
+      body: { chapterId, percent },
+    }),
+
+  shelfMyNovels: () => call<{ novels: ShelfNovel[] }>('/me/novels'),
+
+  shelfFavorites: () => call<{ novels: ShelfNovel[] }>('/me/novels/favorites'),
+
+  shelfContinue: () => call<{ items: ShelfContinueItem[] }>('/me/novels/progress'),
+
+  shelfComments: (novelId: string, chapterId: string) =>
+    call<{ comments: ShelfComment[] }>(`/novels/${novelId}/chapters/${chapterId}/comments`),
+
+  shelfComment: (novelId: string, chapterId: string, body: string) =>
+    call<{ id: string }>(`/novels/${novelId}/chapters/${chapterId}/comments`, {
+      method: 'POST',
+      body: { body },
+    }),
+
+  adminShelfQueue: (kind: 'book' | 'chapter' = 'book', status = 'pending') =>
+    call<{ novels?: ShelfNovel[]; chapters?: ShelfChapter[] }>(
+      `/admin/novels?kind=${kind}&status=${status}`,
+    ),
+
+  adminReviewNovel: (id: string, action: 'approve' | 'reject', note = '') =>
+    call<{ status: ShelfStatus }>(`/admin/novels/${id}/review`, {
+      method: 'POST',
+      body: { action, note },
+    }),
+
+  adminReviewChapter: (
+    novelId: string,
+    chapterId: string,
+    action: 'approve' | 'reject',
+    note = '',
+  ) =>
+    call<{ status: ShelfStatus }>(`/admin/novels/${novelId}/chapters/${chapterId}/review`, {
+      method: 'POST',
+      body: { action, note },
+    }),
+
+  adminShelfSettings: () =>
+    call<{ novelModeration: 'on' | 'off'; novelReviewMode: 'book' | 'chapter' }>(
+      '/admin/settings',
+    ),
+
+  setShelfSettings: (body: {
+    novelModeration?: 'on' | 'off'
+    novelReviewMode?: 'book' | 'chapter'
+  }) =>
+    call<{ novelModeration: 'on' | 'off'; novelReviewMode: 'book' | 'chapter' }>(
+      '/admin/settings',
+      { method: 'POST', body },
+    ),
 
   admin: {
     tasks: () =>
