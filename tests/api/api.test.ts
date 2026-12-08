@@ -1455,6 +1455,8 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.9')
+    expect(versions).toContain('1.1.8')
   })
 
   it('已有同版本时不重复添加', async () => {
