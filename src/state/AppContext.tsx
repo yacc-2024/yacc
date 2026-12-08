@@ -394,6 +394,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  /* ---------------- 预热常用数据 ---------------- */
+
+  useEffect(() => {
+    if (mode !== 'online') return
+    const timer = window.setTimeout(() => {
+      // 书架和消息是最常去、也最需要等接口的两个地方，空闲时先拉一次
+      void api.shelfNovels({ limit: 12 }).catch(() => {})
+      if (account) {
+        void api.notifications().catch(() => {})
+        void api.meMessages().catch(() => {})
+      }
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [mode, account?.id])
+
   /* ---------------- 草稿 ---------------- */
 
   const persistDraft = useCallback(async (next: Content) => {

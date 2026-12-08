@@ -182,6 +182,29 @@ export function setToken(token: string | null): void {
   } catch {
     /* 隐私模式忽略 */
   }
+  clearApiCache()
+}
+
+/* ---------------- GET 缓存与并发合并 ---------------- */
+
+interface CallOptions {
+  method?: string
+  body?: unknown
+  token?: string | null
+  /** 跳过缓存，强制从后端拿最新数据 */
+  fresh?: boolean
+  /** 这次请求的缓存有效期（毫秒） */
+  ttl?: number
+}
+
+const responseCache = new Map<string, { at: number; data: unknown }>()
+const inflightCalls = new Map<string, Promise<unknown>>()
+const CACHE_DEFAULT_TTL = 60_000
+const CACHE_MAX_ENTRIES = 120
+
+/** 手动清掉内存缓存：下拉刷新、登录/登出后调用 */
+export function clearApiCache(): void {
+  responseCache.clear()
 }
 
 async function request<T>(
@@ -211,6 +234,7 @@ async function request<T>(
       (payload as { error?: string } | null)?.error ?? `请求失败（${res.status}）`
     const isAuthRoute = path.startsWith('/auth/login') || path.startsWith('/auth/register')
     if (res.status === 401 && token && !isAuthRoute) {
+      clearApiCache()
       onUnauthorized?.()
     }
     throw new ApiError(message, res.status, payload)
@@ -223,12 +247,50 @@ interface Envelope<T> {
   data: T
 }
 
-async function call<T>(
-  path: string,
-  options: Parameters<typeof request>[1] = {},
-): Promise<T> {
-  const res = await request<Envelope<T>>(path, options)
-  return res.data
+async function call<T>(path: string, options: CallOptions = {}): Promise<T> {
+  const method = (options.method ?? 'GET').toUpperCase()
+  const token = options.token ?? getToken()
+  const key = `${token ?? ''}|${path}`
+
+  if (method !== 'GET') {
+    const res = await request<Envelope<T>>(path, {
+      method,
+      body: options.body,
+      token: options.token,
+    })
+    // 任何写操作都可能改变列表，清掉缓存让下一次读取是新的
+    clearApiCache()
+    return res.data
+  }
+
+  // 登录态必须每次问服务端，不能吃缓存，否则别处下线后这边察觉不到
+  if (path.startsWith('/auth/')) {
+    const res = await request<Envelope<T>>(path, { method: 'GET', token: options.token })
+    return res.data
+  }
+
+  if (!options.fresh) {
+    const hit = responseCache.get(key)
+    if (hit && Date.now() - hit.at < (options.ttl ?? CACHE_DEFAULT_TTL)) {
+      return hit.data as T
+    }
+    const pending = inflightCalls.get(key)
+    if (pending) return pending as Promise<T>
+  }
+
+  const promise = (async () => {
+    const res = await request<Envelope<T>>(path, { method: 'GET', token: options.token })
+    if (responseCache.size > CACHE_MAX_ENTRIES) responseCache.clear()
+    responseCache.set(key, { at: Date.now(), data: res.data })
+    return res.data
+  })()
+
+  inflightCalls.set(key, promise)
+  try {
+    return await promise
+  } finally {
+    inflightCalls.delete(key)
+  }
 }
 
 /* ---------------- 书架 ---------------- */
@@ -454,7 +516,8 @@ export const api = {
     call<{ sent: number }>(`/admin/messages/${id}/send`, { method: 'POST' }),
   adminWithdrawMessage: (id: string) =>
     call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
-  meMessages: () => call<{ messages: MeMessage[]; unread: number }>('/me/messages'),
+  meMessages: () =>
+    call<{ messages: MeMessage[]; unread: number }>('/me/messages', { ttl: 10_000 }),
   meReadMessage: (id: string) =>
     call<unknown>(`/me/messages/${id}/read`, { method: 'POST' }),
   meSubmitMessage: (id: string, data: unknown) =>
@@ -803,7 +866,7 @@ export const api = {
         shownTitles: string[]
         commentCount: number
       }
-    }>(`/users/${uid}`),
+    }>(`/users/${uid}`, { fresh: true }),
 
   comments: (targetType: string, targetId: string) =>
     call<{
@@ -842,14 +905,14 @@ export const api = {
       unread: number
       systemUnread?: number
     }
-    const cached = readCache<Inbox>('notifications', 60_000)
+    const cached = readCache<Inbox>('notifications', 10_000)
     if (cached) {
       void call<Inbox>('/notifications')
         .then((fresh) => writeCache('notifications', fresh))
         .catch(() => {})
       return cached
     }
-    const fresh = await call<Inbox>('/notifications')
+    const fresh = await call<Inbox>('/notifications', { ttl: 10_000 })
     writeCache('notifications', fresh)
     return fresh
   },
@@ -870,7 +933,7 @@ export const api = {
       }>
       unread: number
       systemUnread?: number
-    }>('/notifications'),
+    }>('/notifications', { fresh: true }),
 
   readNotification: (id: string) =>
     call<Record<string, never>>(`/notifications/${id}/read`, { method: 'POST' }),
@@ -903,7 +966,7 @@ export const api = {
       moderation: string
       novelModeration: 'on' | 'off'
       novelReviewMode: 'book' | 'chapter'
-    }>('/settings'),
+    }>('/settings', { ttl: 60_000 }),
 
   /* ---------- 书架 ---------- */
 
@@ -916,7 +979,9 @@ export const api = {
       qs.set(key, String(value))
     }
     const suffix = qs.toString()
-    return call<{ novels: ShelfNovel[] }>(`/novels${suffix ? `?${suffix}` : ''}`)
+    return call<{ novels: ShelfNovel[] }>(`/novels${suffix ? `?${suffix}` : ''}`, {
+      ttl: 60_000,
+    })
   },
 
   shelfNovel: (id: string) => call<ShelfDetail>(`/novels/${id}`),

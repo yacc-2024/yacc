@@ -9,6 +9,7 @@ import {
   useNavigationType,
 } from 'react-router-dom'
 import { useApp } from './state/AppContext'
+import { clearApiCache } from './lib/api'
 import { TabBar, PageSkeleton, Sheet } from './components/ui'
 import { RefreshGate, runPageRefreshes } from './components/PullToRefresh'
 import { SideNav } from './components/SideNav'
@@ -176,6 +177,7 @@ export function App() {
     <>
       <RefreshGate
         onRefresh={async () => {
+          clearApiCache()
           await runPageRefreshes()
           await reload()
         }}

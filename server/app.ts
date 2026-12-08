@@ -666,6 +666,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.10',
+    date: '2026-12-08',
+    items: [
+      '底栏恢复五个标签，论坛回到正中间，快速发帖按钮也回到正中',
+      '书架收进「作品」页，顶部可以一键切换影视作品和书架',
+      '消息、书架、商城、个人主页等常用页面加载更快，会先显示上次的内容',
+    ],
+  },
+  {
     version: '1.1.9',
     date: '2026-12-08',
     items: [
@@ -1652,33 +1661,34 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!row) return fail('找不到这个账号', 404)
       const summary = describeUid(row.uid)
 
-      // 一次查询拿到全部计数，减少往返
-      const counts = await db
-        .prepare(
-          `SELECT
-             (SELECT COUNT(*) FROM comments WHERE user_id = ?1 AND (status IS NULL OR status = 'published')) AS comments,
-             (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
-             (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
-             (SELECT COUNT(*) FROM posts WHERE user_id = ?1 AND (status IS NULL OR status = 'published')) AS posts,
-             (SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ?1)
-               + (SELECT COUNT(*) FROM reactions r JOIN comments c ON c.id = r.target_id
-                    WHERE r.target_type = 'comment' AND c.user_id = ?1) AS likes`,
-        )
-        .bind(row.id)
-        .first<{
-          comments: number
-          followers: number
-          following: number
-          posts: number
-          likes: number
-        }>()
+      // 计数和当前登录态互不依赖，一起查
+      const [counts, viewer] = await Promise.all([
+        db
+          .prepare(
+            `SELECT
+               (SELECT COUNT(*) FROM comments WHERE user_id = ?1 AND (status IS NULL OR status = 'published')) AS comments,
+               (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
+               (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
+               (SELECT COUNT(*) FROM posts WHERE user_id = ?1 AND (status IS NULL OR status = 'published')) AS posts,
+               (SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ?1)
+                 + (SELECT COUNT(*) FROM reactions r JOIN comments c ON c.id = r.target_id
+                      WHERE r.target_type = 'comment' AND c.user_id = ?1) AS likes`,
+          )
+          .bind(row.id)
+          .first<{
+            comments: number
+            followers: number
+            following: number
+            posts: number
+            likes: number
+          }>(),
+        currentUser(db, request),
+      ])
       const commentCount = { n: Number(counts?.comments ?? 0) }
       const followerCount = { n: Number(counts?.followers ?? 0) }
       const followingCount = { n: Number(counts?.following ?? 0) }
       const postCount = { n: Number(counts?.posts ?? 0) }
       const likeCount = { n: Number(counts?.likes ?? 0) }
-
-      const viewer = await currentUser(db, request)
       // 总管理员不算访客：不记录足迹，也不影响别人的人气
       const viewerIsSuper = viewer?.role === 'superadmin' || viewer?.name === 'yacc-admin'
       if (viewer && viewer.id !== row.id && !viewerIsSuper) {
@@ -1703,30 +1713,37 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             .run()
         }
       }
-      const stats = await getStats(db, row.id)
       const isOwner = viewer?.id === row.id
-      const visitors = isOwner
-        ? await db
-            .prepare(
-              `SELECT v.created_at, u.uid, u.name, u.avatar
-               FROM profile_visits v JOIN users u ON u.id = v.visitor_id
-               WHERE v.host_id = ?
-               GROUP BY v.visitor_id
-               ORDER BY MAX(v.created_at) DESC
-               LIMIT 12`,
-            )
-            .bind(row.id)
-            .all<{ created_at: string; uid: number | null; name: string; avatar: string | null }>()
-        : []
-      const isFollowing =
+      const [stats, visitors, isFollowingRow, followsMeRow] = await Promise.all([
+        getStats(db, row.id),
+        isOwner
+          ? db
+              .prepare(
+                `SELECT v.created_at, u.uid, u.name, u.avatar
+                 FROM profile_visits v JOIN users u ON u.id = v.visitor_id
+                 WHERE v.host_id = ?
+                 GROUP BY v.visitor_id
+                 ORDER BY MAX(v.created_at) DESC
+                 LIMIT 12`,
+              )
+              .bind(row.id)
+              .all<{ created_at: string; uid: number | null; name: string; avatar: string | null }>()
+          : Promise.resolve([]),
         viewer && viewer.id !== row.id
-          ? Boolean(
-              await db
-                .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
-                .bind(viewer.id, row.id)
-                .first<{ x: number }>(),
-            )
-          : false
+          ? db
+              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+              .bind(viewer.id, row.id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+        viewer
+          ? db
+              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+              .bind(row.id, viewer.id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+      ])
+      const isFollowing = Boolean(isFollowingRow)
+      const followsMe = Boolean(followsMeRow)
       return ok({
         user: {
           uid: formatUid(row.uid),
@@ -1788,14 +1805,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           followingCount: Number(followingCount?.n ?? 0),
           likes: Number(likeCount?.n ?? 0),
           isFollowing,
-          followsMe: viewer
-            ? Boolean(
-                await db
-                  .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
-                  .bind(row.id, viewer.id)
-                  .first<{ x: number }>(),
-              )
-            : false,
+          followsMe,
           isMe: viewer?.id === row.id,
           userId: row.id,
           signature: row.signature ?? null,
@@ -2521,35 +2531,35 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .all<Record<string, unknown>>()
 
       const ids = rows.map((r) => String(r.id))
-      const images = ids.length
-        ? await db
-            .prepare(
-              `SELECT id, post_id FROM post_images WHERE post_id IN (${ids.map(() => '?').join(',')})`,
-            )
-            .bind(...ids)
-            .all<{ id: string; post_id: string }>()
-        : []
+      const [images, liked, followed] = await Promise.all([
+        ids.length
+          ? db
+              .prepare(
+                `SELECT id, post_id FROM post_images WHERE post_id IN (${ids.map(() => '?').join(',')})`,
+              )
+              .bind(...ids)
+              .all<{ id: string; post_id: string }>()
+          : Promise.resolve([]),
+        me
+          ? db
+              .prepare('SELECT post_id FROM post_likes WHERE user_id = ?')
+              .bind(me.id)
+              .all<{ post_id: string }>()
+          : Promise.resolve([]),
+        me
+          ? db
+              .prepare('SELECT followee_id FROM follows WHERE follower_id = ?')
+              .bind(me.id)
+              .all<{ followee_id: string }>()
+          : Promise.resolve([]),
+      ])
       const imageMap = new Map<string, string[]>()
       for (const img of images) {
         const list = imageMap.get(img.post_id) ?? []
         list.push(img.id)
         imageMap.set(img.post_id, list)
       }
-
-      const liked = me
-        ? await db
-            .prepare('SELECT post_id FROM post_likes WHERE user_id = ?')
-            .bind(me.id)
-            .all<{ post_id: string }>()
-        : []
       const likedSet = new Set(liked.map((l) => l.post_id))
-
-      const followed = me
-        ? await db
-            .prepare('SELECT followee_id FROM follows WHERE follower_id = ?')
-            .bind(me.id)
-            .all<{ followee_id: string }>()
-        : []
       const followedSet = new Set(followed.map((f) => f.followee_id))
 
       return ok({
@@ -2638,30 +2648,31 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<Record<string, unknown>>()
       if (!row) return fail('帖子不在了', 404)
 
-      if (!me || me.id !== row.user_id) {
-        await db.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').bind(row.id).run()
-      }
-
-      const images = await db
-        .prepare('SELECT id FROM post_images WHERE post_id = ?')
-        .bind(row.id)
-        .all<{ id: string }>()
-      const likes = await db
-        .prepare('SELECT COUNT(*) AS n FROM post_likes WHERE post_id = ?')
-        .bind(row.id)
-        .first<{ n: number }>()
-      const liked = me
-        ? await db
-            .prepare('SELECT 1 AS x FROM post_likes WHERE post_id = ? AND user_id = ?')
-            .bind(row.id, me.id)
-            .first<{ x: number }>()
-        : null
-      const following = me
-        ? await db
-            .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
-            .bind(me.id, row.user_id)
-            .first<{ x: number }>()
-        : null
+      const [, images, likes, liked, following] = await Promise.all([
+        !me || me.id !== row.user_id
+          ? db.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').bind(row.id).run()
+          : Promise.resolve(),
+        db
+          .prepare('SELECT id FROM post_images WHERE post_id = ?')
+          .bind(row.id)
+          .all<{ id: string }>(),
+        db
+          .prepare('SELECT COUNT(*) AS n FROM post_likes WHERE post_id = ?')
+          .bind(row.id)
+          .first<{ n: number }>(),
+        me
+          ? db
+              .prepare('SELECT 1 AS x FROM post_likes WHERE post_id = ? AND user_id = ?')
+              .bind(row.id, me.id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+        me
+          ? db
+              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+              .bind(me.id, row.user_id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+      ])
 
       return ok({
         post: {
@@ -3370,24 +3381,25 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     if (path === '/me/messages' && method === 'GET') {
       if (!me) return fail('未登录', 401)
-      const rows = await db
-        .prepare(
-          `SELECT m.id, m.title, m.body, m.fields, m.style, m.signature, m.status, m.sent_at, m.withdrawn_at,
-                  t.read_at, t.submitted_at
-           FROM system_message_targets t JOIN system_messages m ON m.id = t.message_id
-           WHERE t.user_id = ? AND m.status = 'sent'
-           ORDER BY m.sent_at DESC LIMIT 100`,
-        )
-        .bind(me.id)
-        .all<Record<string, unknown>>()
-
-      const responses = await db
-        .prepare(
-          `SELECT message_id, data, snapshot, created_at, updated_at
-           FROM system_message_responses WHERE user_id = ?`,
-        )
-        .bind(me.id)
-        .all<Record<string, unknown>>()
+      const [rows, responses] = await Promise.all([
+        db
+          .prepare(
+            `SELECT m.id, m.title, m.body, m.fields, m.style, m.signature, m.status, m.sent_at, m.withdrawn_at,
+                    t.read_at, t.submitted_at
+             FROM system_message_targets t JOIN system_messages m ON m.id = t.message_id
+             WHERE t.user_id = ? AND m.status = 'sent'
+             ORDER BY m.sent_at DESC LIMIT 100`,
+          )
+          .bind(me.id)
+          .all<Record<string, unknown>>(),
+        db
+          .prepare(
+            `SELECT message_id, data, snapshot, created_at, updated_at
+             FROM system_message_responses WHERE user_id = ?`,
+          )
+          .bind(me.id)
+          .all<Record<string, unknown>>(),
+      ])
       const responseMap = new Map(responses.map((r) => [String(r.message_id), r]))
 
       const messages = rows.map((row) => {
@@ -3529,33 +3541,35 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     if (path === '/notifications' && method === 'GET') {
       if (!me) return fail('未登录', 401)
-      const rows = await db
-        .prepare(
-          `SELECT id, type, comment_id, target_type, target_id, actor_name, body,
-                  category, created_at, read_at
-           FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
-        )
-        .bind(me.id)
-        .all<{
-          id: string
-          type: string
-          comment_id: string | null
-          target_type: string | null
-          target_id: string | null
-          actor_name: string | null
-          body: string | null
-          category: string | null
-          created_at: string
-          read_at: string | null
-        }>()
-      const systemUnread = await db
-        .prepare(
-          `SELECT COUNT(*) AS n FROM system_message_targets t
-           JOIN system_messages m ON m.id = t.message_id
-           WHERE t.user_id = ? AND t.read_at IS NULL AND m.status = 'sent'`,
-        )
-        .bind(me.id)
-        .first<{ n: number }>()
+      const [rows, systemUnread] = await Promise.all([
+        db
+          .prepare(
+            `SELECT id, type, comment_id, target_type, target_id, actor_name, body,
+                    category, created_at, read_at
+             FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50`,
+          )
+          .bind(me.id)
+          .all<{
+            id: string
+            type: string
+            comment_id: string | null
+            target_type: string | null
+            target_id: string | null
+            actor_name: string | null
+            body: string | null
+            category: string | null
+            created_at: string
+            read_at: string | null
+          }>(),
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM system_message_targets t
+             JOIN system_messages m ON m.id = t.message_id
+             WHERE t.user_id = ? AND t.read_at IS NULL AND m.status = 'sent'`,
+          )
+          .bind(me.id)
+          .first<{ n: number }>(),
+      ])
       return ok({
         notifications: rows.map((r) => ({
           category: r.category ?? 'social',
@@ -3701,42 +3715,44 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     if (path === '/store' && method === 'GET') {
       if (!me) return fail('未登录', 401)
-      const products = await db
-        .prepare(
-          `SELECT id, title, description, price, currency, kind, value, duration_days, image
-           FROM products WHERE active = 1 ORDER BY sort ASC, price ASC`,
-        )
-        .all<{
-          id: string
-          title: string
-          description: string | null
-          price: number
-          currency: string
-          kind: string
-          value: string | null
-          duration_days: number
-          image: string | null
-        }>()
-      const mine = await db
-        .prepare(
-          `SELECT id, product_id, title, kind, value, created_at, expires_at
-           FROM purchases WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)
-           ORDER BY created_at DESC LIMIT 50`,
-        )
-        .bind(me.id, nowIso())
-        .all<{
-          id: string
-          product_id: string
-          title: string
-          kind: string
-          value: string | null
-          created_at: string
-          expires_at: string | null
-        }>()
-      const stat = await db
-        .prepare('SELECT points, member_points FROM user_stats WHERE user_id = ?')
-        .bind(me.id)
-        .first<{ points: number; member_points: number }>()
+      const [products, mine, stat] = await Promise.all([
+        db
+          .prepare(
+            `SELECT id, title, description, price, currency, kind, value, duration_days, image
+             FROM products WHERE active = 1 ORDER BY sort ASC, price ASC`,
+          )
+          .all<{
+            id: string
+            title: string
+            description: string | null
+            price: number
+            currency: string
+            kind: string
+            value: string | null
+            duration_days: number
+            image: string | null
+          }>(),
+        db
+          .prepare(
+            `SELECT id, product_id, title, kind, value, created_at, expires_at
+             FROM purchases WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)
+             ORDER BY created_at DESC LIMIT 50`,
+          )
+          .bind(me.id, nowIso())
+          .all<{
+            id: string
+            product_id: string
+            title: string
+            kind: string
+            value: string | null
+            created_at: string
+            expires_at: string | null
+          }>(),
+        db
+          .prepare('SELECT points, member_points FROM user_stats WHERE user_id = ?')
+          .bind(me.id)
+          .first<{ points: number; member_points: number }>(),
+      ])
 
       return ok({
         points: numberOf(stat?.points, 0),
@@ -4051,35 +4067,36 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         return me ? fail('这本作品仅认证成员可读', 403) : fail('登录并完成认证后才能阅读', 401)
       }
 
-      const chapters = await db
-        .prepare(
-          `SELECT ${NOVEL_CHAPTER_SELECT} FROM novel_chapters WHERE novel_id = ?
-           ${owner ? '' : "AND status = 'published'"}
-           ORDER BY sort ASC, created_at ASC`,
-        )
-        .bind(row.id)
-        .all<Parameters<typeof shapeChapter>[0]>()
-
-      const liked = me
-        ? await db
-            .prepare('SELECT 1 AS x FROM novel_likes WHERE novel_id = ? AND user_id = ?')
-            .bind(row.id, me.id)
-            .first<{ x: number }>()
-        : null
-      const favorited = me
-        ? await db
-            .prepare('SELECT 1 AS x FROM novel_favorites WHERE novel_id = ? AND user_id = ?')
-            .bind(row.id, me.id)
-            .first<{ x: number }>()
-        : null
-      const progress = me
-        ? await db
-            .prepare(
-              'SELECT chapter_id, percent, updated_at FROM novel_progress WHERE user_id = ? AND novel_id = ?',
-            )
-            .bind(me.id, row.id)
-            .first<{ chapter_id: string; percent: number; updated_at: string }>()
-        : null
+      const [chapters, liked, favorited, progress] = await Promise.all([
+        db
+          .prepare(
+            `SELECT ${NOVEL_CHAPTER_SELECT} FROM novel_chapters WHERE novel_id = ?
+             ${owner ? '' : "AND status = 'published'"}
+             ORDER BY sort ASC, created_at ASC`,
+          )
+          .bind(row.id)
+          .all<Parameters<typeof shapeChapter>[0]>(),
+        me
+          ? db
+              .prepare('SELECT 1 AS x FROM novel_likes WHERE novel_id = ? AND user_id = ?')
+              .bind(row.id, me.id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+        me
+          ? db
+              .prepare('SELECT 1 AS x FROM novel_favorites WHERE novel_id = ? AND user_id = ?')
+              .bind(row.id, me.id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+        me
+          ? db
+              .prepare(
+                'SELECT chapter_id, percent, updated_at FROM novel_progress WHERE user_id = ? AND novel_id = ?',
+              )
+              .bind(me.id, row.id)
+              .first<{ chapter_id: string; percent: number; updated_at: string }>()
+          : Promise.resolve(null),
+      ])
 
       return ok({
         novel: shapeNovel(row),

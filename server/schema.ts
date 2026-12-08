@@ -259,6 +259,7 @@ CREATE TABLE IF NOT EXISTS system_message_responses (
 );
 
 CREATE INDEX IF NOT EXISTS idx_smr_message ON system_message_responses (message_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_smr_user ON system_message_responses (user_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS system_message_files (
   id TEXT PRIMARY KEY,

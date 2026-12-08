@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（132 个）+ `tests/integration`（98 个），共 230 个 |
+| 测试 | Vitest：`tests/api`（132 个）+ `tests/integration`（99 个），共 231 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
@@ -35,6 +35,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 存储抽象层（D1 驱动，可换 R2/OSS） | ✅ | `server/storage.ts` |
 | 账号列表 LIMIT 500、密钥逐条/批量复制 | ✅ | `Online.tsx` |
 | 首屏优化（内容缓存、路由懒加载） | ✅ | `src/lib/api.ts`、`src/App.tsx` |
+| 接口缓存与加载优化（GET 内存缓存 60 秒、并发合并、写操作自动失效、下拉刷新清缓存、书架/消息预热；服务端关键查询并行化） | ✅ | `src/lib/api.ts`、`src/state/AppContext.tsx`、`server/app.ts` |
 | 液态玻璃底栏（网站） | ❌ 已回滚，勿再动 | 回滚点 tag `glass-stable-2` 是 Android 版本用 |
 
 ## 三、进行中：书架（小说 / 文章区）
@@ -46,7 +47,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 - 审核：`novel_moderation` 开关 + `novel_review_mode`（book/chapter），驳回必填理由
 - 接口文档：`docs/bookshelf-api.md`
 - **页面（2026-12-08）**：书架首页（搜索/标签/排序/继续阅读）、作品详情+目录、阅读页（滚动/翻页、字号、行高、四种背景、自动翻页、进度记忆、章节评论）、我的创作、作品/章节编辑页、书架收藏、后台书架审核与发布设置
-- 底栏/侧栏新增「书架」，我的页新增「书架收藏」「我的创作」
+- 底栏保持 5 个标签、论坛居中；书架从「作品」页顶部的「影视作品 / 书架」切换进入，侧栏「作品」同样覆盖书架
 - 测试：`tests/api/novels.test.ts`（15 个）、`tests/integration/shelf.test.tsx`（5 个）
 
 | 表 | 用途 |
@@ -73,6 +74,10 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 回退标签 | `glass-stable-2` |
 
 ## 五、约定与坑
+
+- 底栏固定 5 个标签：主页 / 成员 / 论坛 / 作品 / 我的；论坛在正中间，进入论坛后中间变成快速发帖。书架从「作品」页顶部的「影视作品 / 书架」切换进入，不要再把书架塞回底栏
+- 后端 GET 有 60 秒内存缓存（消息类 10 秒），写操作会自动清空；下拉刷新会先清缓存再拉
+- 新页面读接口尽量复用 `api` 里的调用，才能吃到缓存和并发合并
 
 - **测试不可删、不可降标准**；每改必跑
 - 视觉改动先本地验证，不能验证就不要推线上

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, Segmented, Chip, EmptyState } from '../components/ui'
 import { EpisodeRow, PosterCard } from '../components/media'
+import { ContentSwitch } from '../components/ContentSwitch'
 import { DirtyBanner } from '../components/DirtyBanner'
 import { formatDate, formatDuration } from '../lib/format'
 import { episodesOfSeason, extraBadge, seasonsSorted } from '../lib/selectors'
@@ -34,6 +35,7 @@ export function Works() {
       <DirtyBanner />
 
       <div className="page__body">
+        <ContentSwitch value="works" />
         <Segmented<Tab>
           label="作品分类"
           value={tab}

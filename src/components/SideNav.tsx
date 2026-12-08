@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
 import { Avatar } from './ui'
 import { useApp } from '../state/AppContext'
@@ -8,13 +8,13 @@ const ITEMS: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/members', label: '成员', icon: 'users' },
   { to: '/forum', label: '论坛', icon: 'message' },
   { to: '/works', label: '作品', icon: 'film' },
-  { to: '/shelf', label: '书架', icon: 'book' },
   { to: '/me', label: '我的', icon: 'person' },
 ]
 
 /** 桌面端左侧导航 */
 export function SideNav() {
   const { account } = useApp()
+  const location = useLocation()
   const isAdmin = account?.role === 'admin' || account?.role === 'superadmin'
 
   return (
@@ -22,17 +22,26 @@ export function SideNav() {
       <p className="sidenav__brand">yacc</p>
 
       <nav className="sidenav__list" aria-label="主导航">
-        {ITEMS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/'}
-            className="sidenav__item"
-          >
-            <Icon name={item.icon} size={20} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
+        {ITEMS.map((item) => {
+          const active =
+            item.to === '/'
+              ? location.pathname === '/'
+              : item.to === '/works'
+                ? location.pathname.startsWith('/works') ||
+                  location.pathname.startsWith('/shelf')
+                : location.pathname.startsWith(item.to)
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="sidenav__item"
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon name={item.icon} size={20} />
+              <span>{item.label}</span>
+            </Link>
+          )
+        })}
       </nav>
 
       <div className="grow" />

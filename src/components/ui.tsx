@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
 
 /* ---------------- TabBar ---------------- */
@@ -20,7 +20,6 @@ const TABS: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/members', label: '成员', icon: 'users' },
   { to: '/forum', label: '论坛', icon: 'message' },
   { to: '/works', label: '作品', icon: 'film' },
-  { to: '/shelf', label: '书架', icon: 'book' },
   { to: '/me', label: '我的', icon: 'person' },
 ]
 
@@ -30,15 +29,20 @@ export function TabBar() {
   return (
     <nav className="tabbar" aria-label="主导航">
       {TABS.map((t) => {
-        const active = t.to === '/' ? location.pathname === '/' : location.pathname.startsWith(t.to)
+        const active =
+          t.to === '/'
+            ? location.pathname === '/'
+            : t.to === '/works'
+              ? location.pathname.startsWith('/works') || location.pathname.startsWith('/shelf')
+              : location.pathname.startsWith(t.to)
         const compose = t.to === '/forum' && active
         return (
-          <NavLink
+          <Link
             key={t.to}
             to={t.to}
-            end={t.to === '/'}
             className="tabbar__item"
             aria-label={compose ? '发帖' : t.label}
+            aria-current={active ? 'page' : undefined}
             onClick={(e) => {
               if (compose) {
                 e.preventDefault()
@@ -54,7 +58,7 @@ export function TabBar() {
               <Icon name={t.icon} size={24} />
             )}
             <span className="tabbar__label">{compose ? '发帖' : t.label}</span>
-          </NavLink>
+          </Link>
         )
       })}
     </nav>

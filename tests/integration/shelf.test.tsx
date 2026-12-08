@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderApp, resetAll } from '../helpers'
 import seed from '../../public/content.json'
 
@@ -165,6 +165,16 @@ describe('书架页面', () => {
     renderApp(['/shelf'])
     expect(await screen.findByText('继续阅读')).toBeInTheDocument()
     expect((await screen.findAllByText('夏日来信')).length).toBeGreaterThan(0)
+  })
+
+  it('底栏保持五个标签，论坛在正中间，书架挂在作品入口下', async () => {
+    renderApp(['/shelf'])
+    const nav = await screen.findByRole('navigation', { name: '主导航' })
+    const items = within(nav).getAllByRole('link')
+    expect(items).toHaveLength(5)
+    expect(items[2]).toHaveTextContent('论坛')
+    expect(items[3]).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('tab', { name: /影视作品/ })).toBeInTheDocument()
   })
 
   it('详情页能显示目录和开始阅读', async () => {

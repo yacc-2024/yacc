@@ -5,10 +5,12 @@ import { App } from '../src/App'
 import { AppProvider } from '../src/state/AppContext'
 import { ConfirmProvider } from '../src/components/ui'
 import { __resetStorage } from '../src/data/storage'
+import { clearApiCache } from '../src/lib/api'
 import seed from '../public/content.json'
 
 export function resetAll(): void {
   __resetStorage()
+  clearApiCache()
 }
 
 /** 让 /content.json 返回种子内容 */

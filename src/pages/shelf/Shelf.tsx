@@ -4,6 +4,7 @@ import { useApp } from '../../state/AppContext'
 import { NavBar, EmptyState, Chip, Segmented } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import { ShelfCover } from '../../components/ShelfCover'
+import { ContentSwitch } from '../../components/ContentSwitch'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type ShelfNovel, type ShelfContinueItem } from '../../lib/api'
 import { formatWords, percentOf } from '../../lib/shelf'
@@ -159,6 +160,7 @@ export function Shelf() {
       />
 
       <div className="page__body">
+        <ContentSwitch value="shelf" />
         {continueItems.length > 0 ? (
           <section style={{ marginTop: 4 }}>
             <h2 className="shelf-section-title">继续阅读</h2>
