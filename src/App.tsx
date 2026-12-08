@@ -25,7 +25,6 @@ import { Works } from './pages/Works'
 const Watch = lazy(() => import('./pages/Watch').then((m) => ({ default: m.Watch })))
 const UserProfile = lazy(() => import('./pages/UserProfile').then((m) => ({ default: m.UserProfile })))
 const Notifications = lazy(() => import('./pages/Notifications').then((m) => ({ default: m.Notifications })))
-const SystemMessages = lazy(() => import('./pages/SystemMessages').then((m) => ({ default: m.SystemMessages })))
 const Devices = lazy(() => import('./pages/Devices').then((m) => ({ default: m.Devices })))
 import { Forum } from './pages/Forum'
 const NewPost = lazy(() => import('./pages/NewPost').then((m) => ({ default: m.NewPost })))
@@ -207,7 +206,7 @@ export function App() {
         <Route path="login" element={<Login />} />
         <Route path="u/:uid" element={<UserProfile />} />
         <Route path="me/notifications" element={<Notifications />} />
-        <Route path="me/system-messages" element={<SystemMessages />} />
+        <Route path="me/system-messages" element={<Navigate to="/me/notifications?tab=system" replace />} />
         <Route path="me/settings/devices" element={<Devices />} />
         <Route path="forum/new" element={<NewPost />} />
         <Route path="forum/:id" element={<PostDetail />} />

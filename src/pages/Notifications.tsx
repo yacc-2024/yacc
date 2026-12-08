@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
-import { NavBar, EmptyState } from '../components/ui'
-import { api } from '../lib/api'
+import { NavBar, EmptyState, Sheet } from '../components/ui'
+import { Icon, type IconName } from '../components/Icon'
+import { api, type MeMessage, type MessageAnswer } from '../lib/api'
 import { formatDateTime } from '../lib/format'
 import { usePolling } from '../hooks/usePolling'
 import { Spinner, usePageRefresh } from '../components/PullToRefresh'
 
-interface Item {
+interface Notice {
   id: string
   type: string
   commentId: string | null
@@ -20,12 +21,35 @@ interface Item {
   read: boolean
 }
 
+type Tab = 'all' | 'social' | 'system'
+
+const TAB_LABEL: Record<Tab, string> = {
+  all: '全部',
+  social: '社交',
+  system: '系统',
+}
+
+function noticeIcon(type: string): IconName {
+  if (type === 'follow') return 'users'
+  if (type === 'like') return 'heart'
+  if (type === 'title' || type === 'reward') return 'coin'
+  return 'message'
+}
+
 export function Notifications() {
   const navigate = useNavigate()
-  const { mode, account } = useApp()
-  const [items, setItems] = useState<Item[]>([])
+  const { mode, account, toast } = useApp()
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const tab: Tab = tabParam === 'social' || tabParam === 'system' ? tabParam : 'all'
+
+  const [notices, setNotices] = useState<Notice[]>([])
+  const [messages, setMessages] = useState<MeMessage[]>([])
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'all' | 'social' | 'system'>('all')
+  const [selected, setSelected] = useState<MeMessage | null>(null)
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   const refresh = useCallback(async () => {
     if (mode !== 'online' || !account) {
@@ -33,11 +57,11 @@ export function Notifications() {
       return
     }
     try {
-      const res = await api.notifications()
-      setItems(res.notifications)
-      if (res.unread > 0) void api.readNotifications().catch(() => {})
+      const [n, m] = await Promise.all([api.notifications(), api.meMessages()])
+      setNotices(n.notifications ?? [])
+      setMessages(m.messages ?? [])
     } catch {
-      /* 忽略 */
+      /* 网络不好时保留旧内容 */
     } finally {
       setLoading(false)
     }
@@ -48,36 +72,116 @@ export function Notifications() {
   }, [refresh])
 
   usePolling(() => refresh(), 20_000, mode === 'online' && !!account)
-
   usePageRefresh(refresh)
 
-  const filtered = items.filter((n) =>
-    tab === 'all' ? true : tab === 'system' ? n.category === 'system' : n.category !== 'system',
-  )
+  const setTab = (next: Tab) => {
+    const search = new URLSearchParams(params)
+    if (next === 'all') search.delete('tab')
+    else search.set('tab', next)
+    setParams(search, { replace: true })
+  }
+
+  const openMessage = (msg: MeMessage) => {
+    setSelected(msg)
+    setValues({})
+    setEditing(false)
+    if (!msg.read) {
+      const next = { ...msg, read: true }
+      setSelected(next)
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? next : m)))
+      void api.meReadMessage(msg.id).catch(() => {})
+    }
+  }
+
+  const openNotice = async (notice: Notice) => {
+    if (!notice.read) {
+      setNotices((prev) => prev.map((n) => (n.id === notice.id ? { ...n, read: true } : n)))
+      void api.readNotification(notice.id).catch(() => {})
+    }
+    if (notice.targetType && notice.targetId) {
+      if (notice.targetType === 'post') navigate(`/forum/${notice.targetId}`)
+      else if (notice.targetType === 'comment') navigate('/forum')
+      else navigate(`/watch/${notice.targetId}`)
+    }
+  }
+
+  const startEdit = () => {
+    if (!selected?.response) return
+    const next: Record<string, string> = {}
+    for (const answer of selected.response.answers) next[answer.key] = answer.value
+    setValues(next)
+    setEditing(true)
+  }
+
+  const submit = async () => {
+    if (!selected) return
+    for (const field of selected.fields) {
+      if (field.required && !values[field.key]?.trim()) {
+        toast(`请填写「${field.label}」`, 'error')
+        return
+      }
+    }
+    setSaving(true)
+    try {
+      const res = await api.meSubmitMessage(selected.id, values)
+      const response = {
+        ...res.response,
+        canEdit: true,
+      }
+      const next = { ...selected, response }
+      setSelected(next)
+      setMessages((prev) => prev.map((m) => (m.id === next.id ? next : m)))
+      setEditing(false)
+      toast('已回复，管理员可以查看')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '提交失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const systemUnread = messages.filter((m) => !m.read).length
+  const socialUnread = notices.filter((n) => !n.read && n.category !== 'system').length
+  const systemNoticeUnread = notices.filter((n) => !n.read && n.category === 'system').length
+
+  const entries: Array<
+    | { kind: 'notice'; at: string; notice: Notice }
+    | { kind: 'message'; at: string; message: MeMessage }
+  > = [
+    ...notices.map((notice) => ({
+      kind: 'notice' as const,
+      at: notice.createdAt,
+      notice,
+    })),
+    ...messages.map((message) => ({
+      kind: 'message' as const,
+      at: message.sentAt ?? '',
+      message,
+    })),
+  ]
+    .filter((entry) => {
+      if (tab === 'all') return true
+      if (entry.kind === 'message') return tab === 'system'
+      return tab === 'system'
+        ? entry.notice.category === 'system'
+        : entry.notice.category !== 'system'
+    })
+    .sort((a, b) => (a.at < b.at ? 1 : -1))
+
+  const counts: Record<Tab, number> = {
+    all: socialUnread + systemUnread + systemNoticeUnread,
+    social: socialUnread,
+    system: systemUnread + systemNoticeUnread,
+  }
+
+  const selectedAnswers: MessageAnswer[] = selected?.response?.answers ?? []
 
   return (
     <>
       <NavBar title="消息" back />
       <div className="page__body" style={{ paddingBottom: 0 }}>
-        <button
-          type="button"
-          className="card"
-          style={{ width: '100%', padding: 16, textAlign: 'left' }}
-          onClick={() => navigate('/me/system-messages')}
-        >
-          <span className="t-body" style={{ fontWeight: 700 }}>系统消息</span>
-          <p className="t-caption faint" style={{ marginTop: 4 }}>管理员发布的通知与需要填写的表单</p>
-        </button>
-      </div>
-      <div className="page__body">
         <div className="seg" style={{ marginTop: 8 }}>
-          {(
-            [
-              ['all', '全部'],
-              ['social', '社交'],
-              ['system', '系统'],
-            ] as const
-          ).map(([value, label]) => (
+          {(['all', 'social', 'system'] as Tab[]).map((value) => (
             <button
               key={value}
               type="button"
@@ -85,60 +189,202 @@ export function Notifications() {
               aria-selected={tab === value}
               onClick={() => setTab(value)}
             >
-              {label}
+              {TAB_LABEL[value]}
+              {counts[value] > 0 ? <span className="msg-tab-dot" aria-label={`${counts[value]} 条未读`} /> : null}
             </button>
           ))}
         </div>
+      </div>
 
+      <div className="page__body">
         {loading ? (
           <Spinner label="正在加载消息" />
-        ) : filtered.length === 0 ? (
+        ) : entries.length === 0 ? (
           <EmptyState
             icon="bell"
             title="还没有消息"
             desc={
               tab === 'system'
-                ? '获得称号等通知会出现在这里。'
+                ? '奖励与系统通知会出现在这里。'
                 : '有人关注、点赞或回复你时，会出现在这里。'
             }
           />
         ) : (
-          <div className="list" style={{ marginTop: 8 }}>
-            {filtered.map((n) => (
-              <Link
-                key={n.id}
-                to={
-                  n.targetType && n.targetId
-                    ? `/watch/${n.targetId}`
-                    : '/'
-                }
-                className="list__row"
-                style={{ alignItems: 'flex-start' }}
-              >
-                <span className="grow">
-                  <span className="list__title" style={{ display: 'block' }}>
-                    {n.actorName}
-                    {n.type === 'follow'
-                      ? ' 关注了你'
-                      : n.type === 'like'
-                        ? ' 赞了你'
-                        : n.type === 'title'
-                          ? ' 给了你新称号'
-                          : ' 回复了你'}
-                    {!n.read ? <span className="dot" style={{ marginLeft: 6 }} /> : null}
+          <div className="msg-list">
+            {entries.map((entry) =>
+              entry.kind === 'message' ? (
+                <button
+                  key={`m-${entry.message.id}`}
+                  type="button"
+                  className={`msg-row${entry.message.read ? '' : ' msg-row--unread'}`}
+                  onClick={() => openMessage(entry.message)}
+                >
+                  <span className="msg-row__icon">
+                    <Icon name="bell" size={17} />
                   </span>
-                  <span className="list__sub clamp-2" style={{ display: 'block' }}>
-                    {n.body}
+                  <span className="grow">
+                    <span className="msg-row__head">
+                      <span className="msg-row__title clamp-1">{entry.message.title}</span>
+                      {!entry.message.read ? <span className="msg-unread">未读</span> : null}
+                    </span>
+                    <span className="msg-row__body clamp-2">{entry.message.body}</span>
+                    <span className="msg-row__meta">
+                      {formatDateTime(entry.message.sentAt ?? '')}
+                      {entry.message.response
+                        ? ' · 已回复'
+                        : entry.message.fields.length > 0
+                          ? ' · 待填写'
+                          : ''}
+                    </span>
                   </span>
-                  <span className="t-tag faint t-num" style={{ display: 'block', marginTop: 2 }}>
-                    {formatDateTime(n.createdAt)}
+                  <Icon name="chevron-right" size={16} />
+                </button>
+              ) : (
+                <button
+                  key={`n-${entry.notice.id}`}
+                  type="button"
+                  className={`msg-row${entry.notice.read ? '' : ' msg-row--unread'}`}
+                  onClick={() => void openNotice(entry.notice)}
+                >
+                  <span className="msg-row__icon">
+                    <Icon name={noticeIcon(entry.notice.type)} size={17} />
                   </span>
-                </span>
-              </Link>
-            ))}
+                  <span className="grow">
+                    <span className="msg-row__head">
+                      <span className="msg-row__title clamp-1">
+                        {entry.notice.actorName}
+                        {entry.notice.type === 'follow'
+                          ? ' 关注了你'
+                          : entry.notice.type === 'like'
+                            ? ' 赞了你'
+                            : entry.notice.type === 'title'
+                              ? ' 给了你新称号'
+                              : entry.notice.category === 'system'
+                                ? ' 发来一条系统通知'
+                                : ' 回复了你'}
+                      </span>
+                      {!entry.notice.read ? <span className="msg-unread">未读</span> : null}
+                    </span>
+                    {entry.notice.body ? (
+                      <span className="msg-row__body clamp-2">{entry.notice.body}</span>
+                    ) : null}
+                    <span className="msg-row__meta">{formatDateTime(entry.notice.createdAt)}</span>
+                  </span>
+                  <Icon name="chevron-right" size={16} />
+                </button>
+              ),
+            )}
           </div>
         )}
       </div>
+
+      <Sheet
+        open={!!selected}
+        title={selected?.title}
+        onClose={() => {
+          setSelected(null)
+          setEditing(false)
+        }}
+        footer={
+          selected ? (
+            <>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => {
+                  setSelected(null)
+                  setEditing(false)
+                }}
+              >
+                关闭
+              </button>
+              {selected.fields.length > 0 && !selected.response ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={saving}
+                  onClick={() => void submit()}
+                >
+                  {saving ? '提交中…' : '提交回复'}
+                </button>
+              ) : null}
+              {selected.response && editing ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={saving}
+                  onClick={() => void submit()}
+                >
+                  {saving ? '保存中…' : '保存修改'}
+                </button>
+              ) : null}
+              {selected.response && !editing && selected.response.canEdit ? (
+                <button type="button" className="btn btn--ghost" onClick={startEdit}>
+                  修改回复
+                </button>
+              ) : null}
+            </>
+          ) : null
+        }
+      >
+        {selected ? (
+          <div className="msg-detail">
+            <p className="msg-detail__meta">
+              {formatDateTime(selected.sentAt ?? '')}
+              {selected.signature ? ` · ${selected.signature}` : ''}
+            </p>
+            <p className="msg-detail__body">{selected.body}</p>
+
+            {selected.response && !editing ? (
+              <div className="msg-archive">
+                <p className="msg-archive__head">
+                  <Icon name="check" size={14} /> 已回复
+                  <span className="t-tag faint">
+                    {formatDateTime(selected.response.updatedAt)}
+                  </span>
+                </p>
+                {selectedAnswers.map((answer) => (
+                  <div key={answer.key} className="msg-answer">
+                    <span className="msg-answer__label">{answer.label}</span>
+                    <p className="msg-answer__value">{answer.value || '—'}</p>
+                  </div>
+                ))}
+                {!selected.response.canEdit ? (
+                  <p className="t-tag faint" style={{ marginTop: 8 }}>
+                    已超过 7 天，回复内容已封存。
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {selected.fields.length > 0 && (!selected.response || editing) ? (
+              <div className="msg-reply">
+                {selected.fields.map((field) => (
+                  <div key={field.key} className="field">
+                    <label className="field__label" htmlFor={`msg-${field.key}`}>
+                      {field.label}
+                      {field.required ? ' *' : ''}
+                    </label>
+                    <input
+                      id={`msg-${field.key}`}
+                      className="input"
+                      value={values[field.key] ?? ''}
+                      placeholder={field.placeholder ?? ''}
+                      onChange={(e) =>
+                        setValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {selected.fields.length === 0 && !selected.response ? (
+              <p className="t-caption faint">这是一条通知，看完就可以了。</p>
+            ) : null}
+          </div>
+        ) : null}
+      </Sheet>
     </>
   )
 }

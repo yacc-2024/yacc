@@ -6172,3 +6172,268 @@ html[data-motion="performance"] .ptr__spinner--busy {
   padding-top: 12px;
   background: var(--bg);
 }
+
+/* ============================================================
+   消息中心 · 社交 / 系统
+   ============================================================ */
+
+.msg-tab-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: middle;
+}
+
+.msg-list {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.msg-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  color: var(--text);
+  background: none;
+}
+
+.msg-row__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--control-bg);
+  color: var(--text-2);
+}
+
+.msg-row--unread .msg-row__icon {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.msg-row__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.msg-row__title {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  min-width: 0;
+}
+
+.msg-row--unread .msg-row__title {
+  font-weight: 650;
+}
+
+.msg-row__body {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-tag);
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.msg-row__meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+/* 消息详情 */
+
+.msg-detail {
+  padding-bottom: 8px;
+}
+
+.msg-detail__meta {
+  margin: 0;
+  font-size: var(--fs-tag);
+  color: var(--text-3);
+}
+
+.msg-detail__body {
+  margin: 12px 0 0;
+  font-size: var(--fs-body);
+  line-height: 1.8;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.msg-original {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-sm);
+  background: var(--bg-group);
+  border: 1px solid var(--line);
+}
+
+.msg-original__title {
+  margin: 0 0 6px;
+  font-size: var(--fs-title3);
+  font-weight: 650;
+}
+
+.msg-archive {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.msg-archive__head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 10px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.msg-archive__head .t-tag {
+  margin-left: auto;
+}
+
+.msg-reply {
+  margin-top: 18px;
+}
+
+.msg-reply .field {
+  margin-top: 12px;
+}
+
+.msg-answer {
+  margin-top: 12px;
+}
+
+.msg-answer__label {
+  display: block;
+  font-size: var(--fs-tag);
+  color: var(--text-3);
+}
+
+.msg-answer__value {
+  margin: 3px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--r-xs);
+  background: var(--control-bg);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* 管理端：消息档案 */
+
+.msg-admin-list {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.msg-admin-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 14px 2px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  color: var(--text);
+  background: none;
+}
+
+.msg-admin-row:active {
+  opacity: 0.7;
+}
+
+.msg-status {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--control-bg);
+  color: var(--text-2);
+}
+
+.msg-status--sent {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.msg-status--withdrawn {
+  background: rgba(192, 57, 43, 0.1);
+  color: var(--danger);
+}
+
+.msg-field-edit {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--r-xs);
+  background: var(--bg-group);
+  border: 1px solid var(--line);
+}
+
+.msg-archive-card {
+  margin-top: 10px;
+  padding: 13px 14px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.msg-archive-card__who {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.msg-recipients {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.msg-recipients summary {
+  cursor: pointer;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.msg-recipients summary::-webkit-details-marker {
+  display: none;
+}
+
+.msg-recipient {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-caption);
+}
+
+.msg-unread {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+}

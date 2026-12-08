@@ -92,7 +92,7 @@ export function AdminIndex() {
             <ListRow
               icon="bell"
               title="系统消息"
-              sub="发布通知、收集成员填写的信息"
+              sub="发通知，成员回复会封存成档案"
               to="/admin/messages"
             />
           ) : null}

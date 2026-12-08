@@ -334,6 +334,98 @@ export interface ShelfContinueItem {
   updatedAt: string
 }
 
+/* ---------------- 系统消息 ---------------- */
+
+export interface MessageField {
+  key: string
+  label: string
+  type?: string
+  placeholder?: string
+  required?: boolean
+}
+
+export interface MessageAnswer {
+  key: string
+  label: string
+  value: string
+}
+
+export interface MeMessageResponse {
+  answers: MessageAnswer[]
+  submittedAt: string
+  updatedAt: string
+  canEdit: boolean
+}
+
+export interface MeMessage {
+  id: string
+  title: string
+  body: string
+  fields: MessageField[]
+  style: string
+  signature: string | null
+  sentAt: string | null
+  read: boolean
+  readAt: string | null
+  response: MeMessageResponse | null
+}
+
+export interface AdminMessageRow {
+  id: string
+  title: string
+  status: string
+  targetType: string
+  createdAt: string
+  sentAt: string | null
+  withdrawnAt: string | null
+  total: number
+  readCount: number
+  submitted: number
+}
+
+export interface AdminMessageRecipient {
+  userId: string
+  name: string
+  uid: string
+  avatar: string | null
+  readAt: string | null
+  submittedAt: string | null
+}
+
+export interface AdminMessageArchive {
+  userId: string
+  name: string
+  uid: string
+  avatar: string | null
+  answers: MessageAnswer[]
+  messageTitle: string
+  messageBody: string
+  submittedAt: string
+  updatedAt: string
+  sealedAt: string
+}
+
+export interface AdminMessageDetail {
+  message: {
+    id: string
+    title: string
+    body: string
+    fields: MessageField[]
+    style: string
+    signature: string | null
+    targetType: string
+    status: string
+    createdAt: string
+    sentAt: string | null
+    withdrawnAt: string | null
+    total: number
+    readCount: number
+    submitted: number
+  }
+  recipients: AdminMessageRecipient[]
+  archives: AdminMessageArchive[]
+}
+
 /* ---------------- 接口 ---------------- */
 
 export const api = {
@@ -353,19 +445,23 @@ export const api = {
 
   /** 内容不是信封结构，单独处理 */
   /** 先返回本地缓存让界面立刻出现，同时在后台拉最新内容 */
-  adminMessages: () => call<{ messages: any[] }>('/admin/messages'),
+  adminMessages: () => call<{ messages: AdminMessageRow[] }>('/admin/messages'),
+  adminMessage: (id: string) =>
+    call<AdminMessageDetail>(`/admin/messages/${id}`),
   adminCreateMessage: (body: unknown) =>
     call<{ id: string }>('/admin/messages', { method: 'POST', body }),
   adminSendMessage: (id: string) =>
     call<{ sent: number }>(`/admin/messages/${id}/send`, { method: 'POST' }),
   adminWithdrawMessage: (id: string) =>
     call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
-  adminMessageResponses: () => call<{ responses: any[] }>('/admin/messages/responses'),
-  meMessages: () => call<{ messages: any[] }>('/me/messages'),
+  meMessages: () => call<{ messages: MeMessage[]; unread: number }>('/me/messages'),
   meReadMessage: (id: string) =>
     call<unknown>(`/me/messages/${id}/read`, { method: 'POST' }),
   meSubmitMessage: (id: string, data: unknown) =>
-    call<unknown>(`/me/messages/${id}/submit`, { method: 'POST', body: { data } }),
+    call<{ response: MeMessageResponse }>(`/me/messages/${id}/submit`, {
+      method: 'POST',
+      body: { data },
+    }),
   uploadMessageFile: (id: string, file: unknown) =>
     call<{ id: string }>(`/messages/${id}/files`, { method: 'POST', body: file }),
   messageFile: (id: string) =>
@@ -744,6 +840,7 @@ export const api = {
         read: boolean
       }>
       unread: number
+      systemUnread?: number
     }
     const cached = readCache<Inbox>('notifications', 60_000)
     if (cached) {
@@ -772,7 +869,11 @@ export const api = {
         read: boolean
       }>
       unread: number
+      systemUnread?: number
     }>('/notifications'),
+
+  readNotification: (id: string) =>
+    call<Record<string, never>>(`/notifications/${id}/read`, { method: 'POST' }),
 
   readNotifications: () =>
     call<Record<string, never>>('/notifications/read', { method: 'POST' }),

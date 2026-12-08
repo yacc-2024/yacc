@@ -1972,12 +1972,34 @@ describe('系统消息', () => {
 
     const list = await call('GET', '/me/messages', undefined, reg.body.data.token)
     expect(list.body.data.messages.length).toBe(1)
+    expect(list.body.data.messages[0].read).toBe(false)
+    expect(list.body.data.messages[0].fields[0].label).toBe('班级')
+
+    // 未读系统消息计入消息中心的总未读数
+    const inbox = await call('GET', '/notifications', undefined, reg.body.data.token)
+    expect(inbox.body.data.systemUnread).toBe(1)
 
     const submit = await call('POST', `/me/messages/${mid}/submit`, { data: { cls: '高二3班' } }, reg.body.data.token)
     expect(submit.status).toBe(200)
 
     const again = await call('POST', `/me/messages/${mid}/submit`, { data: { cls: '高二4班' } }, reg.body.data.token)
     expect(again.status).toBe(200)
+
+    const mine = await call('GET', '/me/messages', undefined, reg.body.data.token)
+    const message = mine.body.data.messages[0]
+    expect(message.response.answers[0]).toEqual({ key: 'cls', label: '班级', value: '高二4班' })
+    expect(message.response.canEdit).toBe(true)
+
+    // 管理端档案：完整消息 + 成员填写内容，按字段名展示
+    const archive = await call('GET', `/admin/messages/${mid}`, undefined, token)
+    expect(archive.status).toBe(200)
+    expect(archive.body.data.message.body).toBe('填写你的班级')
+    expect(archive.body.data.message.fields[0].label).toBe('班级')
+    expect(archive.body.data.archives).toHaveLength(1)
+    expect(archive.body.data.archives[0].name).toBe('收消息的人')
+    expect(archive.body.data.archives[0].answers[0].label).toBe('班级')
+    expect(archive.body.data.archives[0].answers[0].value).toBe('高二4班')
+    expect(archive.body.data.recipients[0].submittedAt).toBeTruthy()
 
     await call('POST', `/admin/messages/${mid}/withdraw`, undefined, token)
     const after = await call('GET', '/me/messages', undefined, reg.body.data.token)

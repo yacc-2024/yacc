@@ -187,7 +187,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-09'
+const SCHEMA_VERSION = '2026-12-09b'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -253,6 +253,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE comments ADD COLUMN reply_to_name TEXT',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
+        'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
       ]) {
         try {
           await db.prepare(sql).run()
@@ -680,10 +681,9 @@ const CHANGELOG_CANON = [
     version: '1.1.8',
     date: '2026-12-07',
     items: [
-      '消息中心新增「系统消息」，重要通知不会再错过',
-      '通知可以标记已读，并按通知里的要求填写表单提交',
-      '提交过的内容 7 天内还能修改',
-      '通知支持不同样式与落款，语气和重点更清楚',
+      '消息中心把消息分为「社交」和「系统」两栏，未读消息一眼能看到',
+      '点开系统消息就能看全文，需要填写的内容可以直接回复',
+      '回复会连同当时的消息一起存档，7 天内还能修改',
     ],
   },
   {
@@ -3065,6 +3065,67 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     /* ---------- 系统消息 ---------- */
 
+    interface MessageField {
+      key: string
+      label: string
+      type?: string
+      placeholder?: string
+      required?: boolean
+    }
+
+    const parseMessageFields = (raw: unknown): MessageField[] => {
+      let value: unknown = raw
+      if (typeof raw === 'string') {
+        try {
+          value = JSON.parse(raw)
+        } catch {
+          value = []
+        }
+      }
+      if (!Array.isArray(value)) return []
+      const fields: MessageField[] = []
+      for (const item of value) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Record<string, unknown>
+        const key = String(rec.key ?? '').trim()
+        const label = String(rec.label ?? '').trim()
+        if (!key || !label) continue
+        fields.push({
+          key: key.slice(0, 40),
+          label: label.slice(0, 60),
+          type: String(rec.type ?? 'text').slice(0, 20),
+          placeholder: rec.placeholder ? String(rec.placeholder).slice(0, 120) : undefined,
+          required: rec.required === true,
+        })
+        if (fields.length >= 20) break
+      }
+      return fields
+    }
+
+    const parseJsonRecord = (raw: unknown): Record<string, unknown> => {
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        return raw as Record<string, unknown>
+      }
+      if (typeof raw !== 'string') return {}
+      try {
+        const value = JSON.parse(raw)
+        return value && typeof value === 'object' && !Array.isArray(value)
+          ? (value as Record<string, unknown>)
+          : {}
+      } catch {
+        return {}
+      }
+    }
+
+    const answerPairs = (fields: MessageField[], raw: unknown) => {
+      const answers = parseJsonRecord(raw)
+      return fields.map((f) => ({
+        key: f.key,
+        label: f.label,
+        value: String(answers[f.key] ?? '').slice(0, 4000),
+      }))
+    }
+
     const isAdminUser = () => Boolean(me && (me.role === 'superadmin' || me.role === 'admin'))
 
     if (path === '/admin/messages' && method === 'GET') {
@@ -3078,7 +3139,104 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
            FROM system_messages m ORDER BY m.created_at DESC LIMIT 100`,
         )
         .all<Record<string, unknown>>()
-      return ok({ messages: rows ?? [] })
+      return ok({
+        messages: (rows ?? []).map((r) => ({
+          id: r.id,
+          title: r.title,
+          status: r.status,
+          targetType: r.target_type,
+          createdAt: r.created_at,
+          sentAt: r.sent_at ?? null,
+          withdrawnAt: r.withdrawn_at ?? null,
+          total: Number(r.total ?? 0),
+          readCount: Number(r.read_count ?? 0),
+          submitted: Number(r.submitted ?? 0),
+        })),
+      })
+    }
+
+    const adminMsgDetail = /^\/admin\/messages\/([A-Za-z0-9_]+)$/.exec(path)
+    if (adminMsgDetail && method === 'GET') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const row = await db
+        .prepare(
+          `SELECT m.*,
+                  (SELECT COUNT(*) FROM system_message_targets t WHERE t.message_id = m.id) AS total,
+                  (SELECT COUNT(*) FROM system_message_targets t WHERE t.message_id = m.id AND t.read_at IS NOT NULL) AS read_count,
+                  (SELECT COUNT(*) FROM system_message_targets t WHERE t.message_id = m.id AND t.submitted_at IS NOT NULL) AS submitted
+           FROM system_messages m WHERE m.id = ?`,
+        )
+        .bind(adminMsgDetail[1])
+        .first<Record<string, unknown>>()
+      if (!row) return fail('找不到这条消息', 404)
+
+      const fields = parseMessageFields(row.fields)
+
+      const recipients = await db
+        .prepare(
+          `SELECT t.user_id, t.read_at, t.submitted_at, u.name, u.uid, u.avatar
+           FROM system_message_targets t LEFT JOIN users u ON u.id = t.user_id
+           WHERE t.message_id = ?
+           ORDER BY (t.submitted_at IS NULL), t.submitted_at DESC LIMIT 500`,
+        )
+        .bind(row.id)
+        .all<Record<string, unknown>>()
+
+      const responses = await db
+        .prepare(
+          `SELECT r.user_id, r.data, r.snapshot, r.created_at, r.updated_at,
+                  u.name, u.uid, u.avatar
+           FROM system_message_responses r LEFT JOIN users u ON u.id = r.user_id
+           WHERE r.message_id = ? ORDER BY r.updated_at DESC LIMIT 500`,
+        )
+        .bind(row.id)
+        .all<Record<string, unknown>>()
+
+      const archives = responses.map((r) => {
+        const snapshot = parseJsonRecord(r.snapshot)
+        const archivedFields = snapshot.fields ? parseMessageFields(snapshot.fields) : fields
+        const answersRaw = snapshot.answers ?? r.data
+        return {
+          userId: r.user_id,
+          name: (r.name as string | null) ?? '已注销账号',
+          uid: formatUid((r.uid as number | null) ?? null),
+          avatar: (r.avatar as string | null) ?? null,
+          answers: answerPairs(archivedFields, answersRaw),
+          messageTitle: (snapshot.title as string | undefined) ?? (row.title as string),
+          messageBody: (snapshot.body as string | undefined) ?? (row.body as string),
+          submittedAt: r.created_at,
+          updatedAt: r.updated_at,
+          sealedAt: r.updated_at,
+        }
+      })
+
+      return ok({
+        message: {
+          id: row.id,
+          title: row.title,
+          body: row.body,
+          fields,
+          style: row.style,
+          signature: row.signature ?? null,
+          targetType: row.target_type,
+          status: row.status,
+          createdAt: row.created_at,
+          sentAt: row.sent_at ?? null,
+          withdrawnAt: row.withdrawn_at ?? null,
+          total: Number(row.total ?? 0),
+          readCount: Number(row.read_count ?? 0),
+          submitted: Number(row.submitted ?? 0),
+        },
+        recipients: recipients.map((r) => ({
+          userId: r.user_id,
+          name: (r.name as string | null) ?? '已注销账号',
+          uid: formatUid((r.uid as number | null) ?? null),
+          avatar: (r.avatar as string | null) ?? null,
+          readAt: r.read_at ?? null,
+          submittedAt: r.submitted_at ?? null,
+        })),
+        archives,
+      })
     }
 
     if (path === '/admin/messages' && method === 'POST') {
@@ -3210,18 +3368,6 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({ name: row.name, mime: row.mime, content: row.content })
     }
 
-    if (path === '/admin/messages/responses' && method === 'GET') {
-      if (!isAdminUser()) return fail('没有权限', 403)
-      const rows = await db
-        .prepare(
-          `SELECT r.message_id, r.user_id, r.data, r.updated_at, u.name
-           FROM system_message_responses r LEFT JOIN users u ON u.id = r.user_id
-           ORDER BY r.updated_at DESC LIMIT 200`,
-        )
-        .all<Record<string, unknown>>()
-      return ok({ responses: rows ?? [] })
-    }
-
     if (path === '/me/messages' && method === 'GET') {
       if (!me) return fail('未登录', 401)
       const rows = await db
@@ -3234,7 +3380,50 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(me.id)
         .all<Record<string, unknown>>()
-      return ok({ messages: rows ?? [] })
+
+      const responses = await db
+        .prepare(
+          `SELECT message_id, data, snapshot, created_at, updated_at
+           FROM system_message_responses WHERE user_id = ?`,
+        )
+        .bind(me.id)
+        .all<Record<string, unknown>>()
+      const responseMap = new Map(responses.map((r) => [String(r.message_id), r]))
+
+      const messages = rows.map((row) => {
+        const fields = parseMessageFields(row.fields)
+        const stored = responseMap.get(String(row.id))
+        const snapshot = parseJsonRecord(stored?.snapshot)
+        const answersRaw = snapshot.answers ?? stored?.data
+        const submittedAt = String(row.submitted_at ?? stored?.updated_at ?? '')
+        const canEdit =
+          Boolean(submittedAt) &&
+          Date.now() - new Date(submittedAt).getTime() <= 7 * 86400_000
+        return {
+          id: row.id,
+          title: row.title,
+          body: row.body,
+          fields,
+          style: row.style,
+          signature: row.signature ?? null,
+          sentAt: row.sent_at,
+          read: Boolean(row.read_at),
+          readAt: row.read_at ?? null,
+          response: stored
+            ? {
+                answers: answerPairs(fields, answersRaw),
+                submittedAt,
+                updatedAt: stored.updated_at,
+                canEdit,
+              }
+            : null,
+        }
+      })
+
+      return ok({
+        messages,
+        unread: messages.filter((m) => !m.read).length,
+      })
     }
 
     if (path.startsWith('/me/messages/') && method === 'POST' && path.endsWith('/read')) {
@@ -3256,21 +3445,71 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(id, me.id)
         .first<{ submitted_at: string | null; read_at: string | null }>()
       if (!target) return fail('没有收到这条消息', 404)
+
+      const msg = await db
+        .prepare(
+          `SELECT id, title, body, fields, style, signature, sent_at
+           FROM system_messages WHERE id = ?`,
+        )
+        .bind(id)
+        .first<{
+          id: string
+          title: string
+          body: string
+          fields: string
+          style: string
+          signature: string | null
+          sent_at: string | null
+        }>()
+      if (!msg) return fail('找不到这条消息', 404)
+
+      const fields = parseMessageFields(msg.fields)
+      const rawAnswers = parseJsonRecord(body?.data)
+      const answers: Record<string, string> = {}
+      for (const field of fields) {
+        const value = typeof rawAnswers[field.key] === 'string'
+          ? String(rawAnswers[field.key]).trim().slice(0, 2000)
+          : ''
+        if (field.required && !value) return fail(`请填写「${field.label}」`)
+        if (value) answers[field.key] = value
+      }
+
       const now = nowIso()
       if (target.submitted_at) {
         const elapsed = Date.now() - new Date(target.submitted_at).getTime()
         if (elapsed > 7 * 86400_000) return fail('已超过 7 天，不能再修改', 403)
       }
+
+      // 档案袋：连同当时的消息全文一起封存，之后随时可以调出来看
+      const snapshot = JSON.stringify({
+        title: msg.title,
+        body: msg.body,
+        fields,
+        style: msg.style,
+        signature: msg.signature,
+        sentAt: msg.sent_at,
+        answers,
+        submittedAt: now,
+      })
+
       await db
         .prepare('DELETE FROM system_message_responses WHERE message_id = ? AND user_id = ?')
         .bind(id, me.id)
         .run()
       await db
         .prepare(
-          `INSERT INTO system_message_responses (id, message_id, user_id, data, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO system_message_responses (id, message_id, user_id, data, snapshot, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .bind(`res_${Date.now().toString(36)}`, id, me.id, JSON.stringify(body?.data ?? {}), now, now)
+        .bind(
+          `res_${Date.now().toString(36)}`,
+          id,
+          me.id,
+          JSON.stringify(answers),
+          snapshot,
+          now,
+          now,
+        )
         .run()
       await db
         .prepare(
@@ -3279,7 +3518,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(now, now, id, me.id)
         .run()
-      return ok()
+      return ok({
+        response: {
+          answers: answerPairs(fields, answers),
+          submittedAt: now,
+          updatedAt: now,
+        },
+      })
     }
 
     if (path === '/notifications' && method === 'GET') {
@@ -3303,6 +3548,14 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           created_at: string
           read_at: string | null
         }>()
+      const systemUnread = await db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM system_message_targets t
+           JOIN system_messages m ON m.id = t.message_id
+           WHERE t.user_id = ? AND t.read_at IS NULL AND m.status = 'sent'`,
+        )
+        .bind(me.id)
+        .first<{ n: number }>()
       return ok({
         notifications: rows.map((r) => ({
           category: r.category ?? 'social',
@@ -3317,7 +3570,18 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           read: Boolean(r.read_at),
         })),
         unread: rows.filter((r) => !r.read_at).length,
+        systemUnread: Number(systemUnread?.n ?? 0),
       })
+    }
+
+    const notificationRead = /^\/notifications\/([a-z0-9]+)\/read$/.exec(path)
+    if (notificationRead && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      await db
+        .prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL')
+        .bind(nowIso(), notificationRead[1], me.id)
+        .run()
+      return ok()
     }
 
     if (path === '/notifications/read' && method === 'POST') {

@@ -252,6 +252,7 @@ CREATE TABLE IF NOT EXISTS system_message_responses (
   message_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   data TEXT NOT NULL DEFAULT '{}',
+  snapshot TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   locked_at TEXT

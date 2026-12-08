@@ -16,7 +16,7 @@ export function Me() {
     if (mode !== 'online' || !me) return
     try {
       const res = await api.notifications()
-      setUnread(res.unread)
+      setUnread(res.unread + (res.systemUnread ?? 0))
     } catch {
       /* 忽略 */
     }

@@ -32,6 +32,7 @@ describe('公开路由全部能渲染', () => {
 
 const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/me/favorites', /我的收藏/],
+  ['/me/notifications', /消息/],
   ['/me/history', /观看历史/],
   ['/me/settings', /账号设置/],
   ['/admin', /管理中心/],
@@ -39,6 +40,7 @@ const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/admin/about', /为什么拍/],
   ['/admin/members', /成员管理/],
   ['/admin/works', /作品管理/],
+  ['/admin/messages', /系统消息/],
   ['/admin/shelf', /书架审核/],
   ['/admin/data', /数据管理/],
   ['/shelf/mine', /我的创作/],
