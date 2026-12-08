@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（117 个）+ `tests/integration`（84 个），共 201 个 |
+| 测试 | Vitest：`tests/api`（132 个）+ `tests/integration`（84 个），共 216 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
@@ -39,24 +39,27 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 
 ## 三、进行中：书架（小说 / 文章区）
 
-**已完成**：数据库表（`server/schema.ts`）
+**已完成**
+- 数据库表（`server/schema.ts`），`novel_chapters` 已补 `review_note`
+- **接口全套（2026-12-08）**：作品 CRUD、章节 CRUD/排序/逐章提交、列表/详情/目录、点赞、收藏、章节评论、阅读进度、我的创作/收藏/继续阅读、管理端审核队列与整本/逐章审核
+- 权限：写与互动 = `verified`（密钥注册用户）；阅读 = 公开作品所有人、`visibility=verified` 仅认证用户
+- 审核：`novel_moderation` 开关 + `novel_review_mode`（book/chapter），驳回必填理由
+- 接口文档：`docs/bookshelf-api.md`
+- 测试：`tests/api/novels.test.ts`（15 个）
 
 | 表 | 用途 |
 | --- | --- |
 | `novels` | 作品：author_id, title, intro, cover_seed, tags, visibility(public/verified), status(draft/pending/published/rejected), review_note, word_count, upload_mode |
-| `novel_chapters` | 章节：novel_id, title, content, sort, word_count, status |
+| `novel_chapters` | 章节：novel_id, title, content, sort, word_count, status, review_note |
 | `novel_likes` / `novel_favorites` | 点赞 / 收藏 |
 | `chapter_comments` | 章节评论 |
 | `novel_progress` | 阅读进度 |
 
-**待做（按顺序）**
-1. 接口：作品 CRUD、章节 CRUD、列表/详情/目录、点赞、收藏、评论、进度
-2. 权限：写与互动=**密钥注册用户**（学校认证、剧组认证都算）；阅读=公开作品所有人可看，`visibility=verified` 仅密钥用户
-3. 审核：全局开关 + 整本审核 / 章节审核两种模式；驳回必填理由
-4. 页面：书架首页、作品详情+目录、阅读页（滚动/翻页、字号、行高、背景、自动翻页、进度记忆）、我的创作、后台审核队列
-5. 上传：浏览器端 `mammoth.js` 解析 `.docx`（不支持 `.doc`），整本按标题拆章，可手动调整
-6. 封面：无上传时用书名生成 SVG（零存储）
-7. 文件：单文件 ≤1MB、每份回执最多 3 个
+**待做**
+1. 页面：书架首页、作品详情+目录、阅读页（滚动/翻页、字号、行高、背景、自动翻页、进度记忆）、我的创作、后台审核队列（接口见 `docs/bookshelf-api.md`）
+2. 上传：浏览器端 `mammoth.js` 解析 `.docx`（不支持 `.doc`），整本按标题拆章，可手动调整
+3. 封面：无上传时用书名生成 SVG（零存储）
+4. 文件：单文件 ≤1MB、每份回执最多 3 个
 
 ## 四、Android App（暂停）
 
@@ -79,4 +82,4 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 
 ## 六、下一步第一件事
 
-新会话说：**「继续做书架，从接口开始」**，按第三节顺序推进即可。
+书架接口已经齐了（`docs/bookshelf-api.md`）。新会话说：**「继续做书架，开始做页面」**，按第三节「待做」推进即可。

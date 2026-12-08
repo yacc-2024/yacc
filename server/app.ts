@@ -187,7 +187,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-08'
+const SCHEMA_VERSION = '2026-12-09'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -252,6 +252,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN parent_id TEXT',
         'ALTER TABLE comments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE comments ADD COLUMN reply_to_name TEXT',
+        'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
       ]) {
         try {
           await db.prepare(sql).run()
@@ -1257,6 +1258,148 @@ async function getSetting(db: DB, key: string, fallback: string): Promise<string
   return row?.value ?? fallback
 }
 
+/* ---------------- 书架 ---------------- */
+
+const NOVEL_TITLE_MAX = 40
+const NOVEL_INTRO_MAX = 1000
+const NOVEL_TAG_MAX = 12
+const NOVEL_TAGS_MAX = 5
+const CHAPTER_TITLE_MAX = 60
+const CHAPTER_BODY_MAX = 200_000
+const CHAPTER_COMMENT_MAX = 200
+
+/** 中文字数按非空白字符算，英文单词不单独拆分，够用且稳定 */
+function countWords(text: string): number {
+  return text.replace(/\s+/g, '').length
+}
+
+/** 标签只保留非空、去重、限长的字符串，最多 5 个 */
+function cleanTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const tags: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const tag = item.trim()
+    if (!tag || tag.length > NOVEL_TAG_MAX) continue
+    if (!tags.includes(tag)) tags.push(tag)
+    if (tags.length >= NOVEL_TAGS_MAX) break
+  }
+  return tags
+}
+
+function parseTags(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const list = JSON.parse(raw)
+    return Array.isArray(list)
+      ? list.filter((x): x is string => typeof x === 'string').slice(0, NOVEL_TAGS_MAX)
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** 书架作者与互动权限：密钥注册用户（学校认证、剧组认证都算）与管理员 */
+function canWriteBooks(me: User | null): boolean {
+  if (!me) return false
+  return me.verified || me.role === 'admin' || me.role === 'superadmin'
+}
+
+/** 阅读权限：作者/管理员随便看；公开作品所有人可看；verified 作品仅认证用户 */
+function canReadNovel(
+  me: User | null,
+  novel: { author_id: string; status: string; visibility: string },
+): boolean {
+  if (me && (me.id === novel.author_id || me.role === 'admin' || me.role === 'superadmin')) {
+    return true
+  }
+  if (novel.status !== 'published') return false
+  if (novel.visibility === 'verified') return Boolean(me?.verified)
+  return true
+}
+
+interface NovelRow {
+  id: string
+  author_id: string
+  title: string
+  intro: string
+  cover_seed: string | null
+  tags: string
+  visibility: string
+  status: string
+  review_note: string | null
+  word_count: number
+  upload_mode: string
+  created_at: string
+  updated_at: string
+  published_at: string | null
+  author?: string
+  avatar?: string | null
+  uid?: number | null
+  likes?: number
+  favorites?: number
+  chapter_count?: number
+  published_count?: number
+}
+
+function shapeNovel(row: NovelRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    intro: row.intro,
+    coverSeed: row.cover_seed ?? null,
+    tags: parseTags(row.tags),
+    visibility: row.visibility,
+    status: row.status,
+    reviewNote: row.review_note ?? null,
+    wordCount: Number(row.word_count ?? 0),
+    uploadMode: row.upload_mode,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    publishedAt: row.published_at ?? null,
+    author: row.author ?? null,
+    authorId: row.author_id,
+    avatar: row.avatar ?? null,
+    uid: formatUid(row.uid ?? null),
+    likes: Number(row.likes ?? 0),
+    favorites: Number(row.favorites ?? 0),
+    chapterCount: Number(row.chapter_count ?? 0),
+    publishedChapters: Number(row.published_count ?? 0),
+  }
+}
+
+function shapeChapter(
+  row: {
+    id: string
+    novel_id: string
+    title: string
+    sort: number
+    word_count: number
+    status: string
+    review_note?: string | null
+    created_at: string
+    updated_at: string
+  },
+  withBody = false,
+  body?: string | null,
+) {
+  return {
+    id: row.id,
+    novelId: row.novel_id,
+    title: row.title,
+    sort: Number(row.sort ?? 0),
+    wordCount: Number(row.word_count ?? 0),
+    status: row.status,
+    reviewNote: row.review_note ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(withBody ? { content: body ?? '' } : {}),
+  }
+}
+
+const NOVEL_CHAPTER_SELECT = `id, novel_id, title, sort, word_count, status, review_note,
+  created_at, updated_at`
+
 /* ---------------- 主路由 ---------------- */
 
 const TARGET_TYPES = new Set(['episode', 'extra', 'post'])
@@ -1312,6 +1455,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     if (path === '/settings' && method === 'GET') {
       return ok({
         moderation: await getSetting(db, 'comment_moderation', 'on'),
+        novelModeration: await getSetting(db, 'novel_moderation', 'on'),
+        novelReviewMode: await getSetting(db, 'novel_review_mode', 'book'),
       })
     }
 
@@ -3425,6 +3570,859 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return fail('这个物品不能装备')
     }
 
+    /* ---------- 书架 ---------- */
+
+    // 作品列表：只出已发布，且按 visibility 过滤
+    if (path === '/novels' && method === 'GET') {
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)
+      const sort = url.searchParams.get('sort') ?? 'latest'
+      const tag = (url.searchParams.get('tag') ?? '').trim().slice(0, NOVEL_TAG_MAX)
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, NOVEL_TITLE_MAX)
+      const viewerCanSeeVerified =
+        me && (me.verified || me.role === 'admin' || me.role === 'superadmin') ? 1 : 0
+
+      const where = ["n.status = 'published'", "(n.visibility = 'public' OR ? = 1)"]
+      const params: unknown[] = [viewerCanSeeVerified]
+      if (tag) {
+        where.push('n.tags LIKE ?')
+        params.push(`%"${tag.replace(/[%_]/g, '')}"%`)
+      }
+      if (q) {
+        where.push('n.title LIKE ?')
+        params.push(`%${q.replace(/[%_]/g, '')}%`)
+      }
+      params.push(limit, offset)
+
+      const order =
+        sort === 'hot'
+          ? 'likes DESC, n.published_at DESC'
+          : sort === 'updated'
+            ? 'n.updated_at DESC'
+            : 'n.published_at DESC'
+
+      const rows = await db
+        .prepare(
+          `SELECT n.*, u.name AS author, u.avatar, u.uid,
+                  (SELECT COUNT(*) FROM novel_likes l WHERE l.novel_id = n.id) AS likes,
+                  (SELECT COUNT(*) FROM novel_favorites f WHERE f.novel_id = n.id) AS favorites,
+                  (SELECT COUNT(*) FROM novel_chapters c
+                     WHERE c.novel_id = n.id AND c.status = 'published') AS chapter_count
+           FROM novels n JOIN users u ON u.id = n.author_id
+           WHERE ${where.join(' AND ')}
+           ORDER BY ${order}
+           LIMIT ? OFFSET ?`,
+        )
+        .bind(...params)
+        .all<NovelRow>()
+
+      return ok({ novels: rows.map(shapeNovel) })
+    }
+
+    // 新建作品（草稿）
+    if (path === '/novels' && method === 'POST') {
+      if (!me) return fail('登录后才能创作', 401)
+      if (!canWriteBooks(me)) return fail('需要认证密钥注册后才能创作', 403)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const title = typeof body.title === 'string' ? body.title.trim() : ''
+      if (!title) return fail('给作品起个名字吧')
+      if (title.length > NOVEL_TITLE_MAX) return fail(`书名最多 ${NOVEL_TITLE_MAX} 个字`)
+      const intro = typeof body.intro === 'string' ? body.intro.trim() : ''
+      if (intro.length > NOVEL_INTRO_MAX) return fail(`简介最多 ${NOVEL_INTRO_MAX} 个字`)
+      const visibility = body.visibility === 'verified' ? 'verified' : 'public'
+      const tags = cleanTags(body.tags)
+      const coverSeed =
+        typeof body.coverSeed === 'string' && body.coverSeed.trim()
+          ? body.coverSeed.trim().slice(0, 120)
+          : title
+      const uploadMode = body.uploadMode === 'book' ? 'book' : 'chapter'
+      const id = randomHex(8)
+      const at = nowIso()
+      await db
+        .prepare(
+          `INSERT INTO novels
+             (id, author_id, title, intro, cover_seed, tags, visibility, status,
+              review_note, word_count, upload_mode, created_at, updated_at, published_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', NULL, 0, ?, ?, ?, NULL)`,
+        )
+        .bind(id, me.id, title, intro, coverSeed, JSON.stringify(tags), visibility, uploadMode, at, at)
+        .run()
+      return ok({ id })
+    }
+
+    // 我的创作
+    if (path === '/me/novels' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const rows = await db
+        .prepare(
+          `SELECT n.*,
+                  (SELECT COUNT(*) FROM novel_likes l WHERE l.novel_id = n.id) AS likes,
+                  (SELECT COUNT(*) FROM novel_favorites f WHERE f.novel_id = n.id) AS favorites,
+                  (SELECT COUNT(*) FROM novel_chapters c WHERE c.novel_id = n.id) AS chapter_count,
+                  (SELECT COUNT(*) FROM novel_chapters c
+                     WHERE c.novel_id = n.id AND c.status = 'published') AS published_count
+           FROM novels n WHERE n.author_id = ?
+           ORDER BY n.updated_at DESC LIMIT 100`,
+        )
+        .bind(me.id)
+        .all<NovelRow>()
+      return ok({ novels: rows.map(shapeNovel) })
+    }
+
+    // 我的收藏
+    if (path === '/me/novels/favorites' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const rows = await db
+        .prepare(
+          `SELECT n.*, u.name AS author, u.avatar, u.uid, f.created_at AS favorited_at,
+                  (SELECT COUNT(*) FROM novel_likes l WHERE l.novel_id = n.id) AS likes,
+                  (SELECT COUNT(*) FROM novel_favorites ff WHERE ff.novel_id = n.id) AS favorites,
+                  (SELECT COUNT(*) FROM novel_chapters c
+                     WHERE c.novel_id = n.id AND c.status = 'published') AS chapter_count
+           FROM novel_favorites f
+           JOIN novels n ON n.id = f.novel_id
+           JOIN users u ON u.id = n.author_id
+           WHERE f.user_id = ?
+           ORDER BY f.created_at DESC LIMIT 100`,
+        )
+        .bind(me.id)
+        .all<NovelRow & { favorited_at: string }>()
+      const list = rows
+        .filter((r) => canReadNovel(me, r))
+        .map((r) => ({ ...shapeNovel(r), favoritedAt: r.favorited_at }))
+      return ok({ novels: list })
+    }
+
+    // 阅读进度：继续阅读
+    if (path === '/me/novels/progress' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const rows = await db
+        .prepare(
+          `SELECT p.novel_id, p.chapter_id, p.percent, p.updated_at,
+                  n.title AS novel_title, n.visibility, n.status, n.author_id,
+                  n.cover_seed, n.tags, n.word_count, n.upload_mode, n.created_at,
+                  n.updated_at AS novel_updated_at, n.published_at,
+                  c.title AS chapter_title, c.sort AS chapter_sort,
+                  u.name AS author, u.avatar, u.uid
+           FROM novel_progress p
+           JOIN novels n ON n.id = p.novel_id
+           LEFT JOIN novel_chapters c ON c.id = p.chapter_id
+           JOIN users u ON u.id = n.author_id
+           WHERE p.user_id = ?
+           ORDER BY p.updated_at DESC LIMIT 50`,
+        )
+        .bind(me.id)
+        .all<Record<string, unknown>>()
+      const items = rows
+        .filter((r) =>
+          canReadNovel(me, {
+            author_id: String(r.author_id),
+            status: String(r.status),
+            visibility: String(r.visibility),
+          }),
+        )
+        .map((r) => ({
+          novelId: r.novel_id,
+          novelTitle: r.novel_title,
+          coverSeed: (r.cover_seed as string | null) ?? null,
+          tags: parseTags((r.tags as string | null) ?? null),
+          author: r.author,
+          avatar: (r.avatar as string | null) ?? null,
+          uid: formatUid((r.uid as number | null) ?? null),
+          chapterId: r.chapter_id,
+          chapterTitle: (r.chapter_title as string | null) ?? null,
+          chapterSort: Number(r.chapter_sort ?? 0),
+          percent: Number(r.percent ?? 0),
+          updatedAt: r.updated_at,
+        }))
+      return ok({ items })
+    }
+
+    // 作品详情 + 目录
+    const novelOne = /^\/novels\/([a-z0-9]+)$/.exec(path)
+    if (novelOne && method === 'GET') {
+      const row = await db
+        .prepare(
+          `SELECT n.*, u.name AS author, u.avatar, u.uid,
+                  (SELECT COUNT(*) FROM novel_likes l WHERE l.novel_id = n.id) AS likes,
+                  (SELECT COUNT(*) FROM novel_favorites f WHERE f.novel_id = n.id) AS favorites,
+                  (SELECT COUNT(*) FROM novel_chapters c WHERE c.novel_id = n.id) AS chapter_count,
+                  (SELECT COUNT(*) FROM novel_chapters c
+                     WHERE c.novel_id = n.id AND c.status = 'published') AS published_count
+           FROM novels n JOIN users u ON u.id = n.author_id
+           WHERE n.id = ?`,
+        )
+        .bind(novelOne[1])
+        .first<NovelRow>()
+      if (!row) return fail('作品不在了', 404)
+
+      const owner =
+        Boolean(me) &&
+        (me!.id === row.author_id || me!.role === 'admin' || me!.role === 'superadmin')
+      if (!owner && row.status !== 'published') return fail('作品不在了', 404)
+      if (!owner && row.visibility === 'verified' && !me?.verified) {
+        return me ? fail('这本作品仅认证成员可读', 403) : fail('登录并完成认证后才能阅读', 401)
+      }
+
+      const chapters = await db
+        .prepare(
+          `SELECT ${NOVEL_CHAPTER_SELECT} FROM novel_chapters WHERE novel_id = ?
+           ${owner ? '' : "AND status = 'published'"}
+           ORDER BY sort ASC, created_at ASC`,
+        )
+        .bind(row.id)
+        .all<Parameters<typeof shapeChapter>[0]>()
+
+      const liked = me
+        ? await db
+            .prepare('SELECT 1 AS x FROM novel_likes WHERE novel_id = ? AND user_id = ?')
+            .bind(row.id, me.id)
+            .first<{ x: number }>()
+        : null
+      const favorited = me
+        ? await db
+            .prepare('SELECT 1 AS x FROM novel_favorites WHERE novel_id = ? AND user_id = ?')
+            .bind(row.id, me.id)
+            .first<{ x: number }>()
+        : null
+      const progress = me
+        ? await db
+            .prepare(
+              'SELECT chapter_id, percent, updated_at FROM novel_progress WHERE user_id = ? AND novel_id = ?',
+            )
+            .bind(me.id, row.id)
+            .first<{ chapter_id: string; percent: number; updated_at: string }>()
+        : null
+
+      return ok({
+        novel: shapeNovel(row),
+        chapters: chapters.map((c) => shapeChapter(c)),
+        liked: Boolean(liked),
+        favorited: Boolean(favorited),
+        owner,
+        progress: progress
+          ? {
+              chapterId: progress.chapter_id,
+              percent: Number(progress.percent ?? 0),
+              updatedAt: progress.updated_at,
+            }
+          : null,
+      })
+    }
+
+    // 修改作品信息
+    if (novelOne && method === 'PUT') {
+      if (!me) return fail('未登录', 401)
+      const row = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(novelOne[1])
+        .first<NovelRow>()
+      if (!row) return fail('作品不在了', 404)
+      if (row.author_id !== me.id) return fail('只能改自己的作品', 403)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+
+      let title = row.title
+      if (body.title !== undefined) {
+        title = typeof body.title === 'string' ? body.title.trim() : ''
+        if (!title) return fail('给作品起个名字吧')
+        if (title.length > NOVEL_TITLE_MAX) return fail(`书名最多 ${NOVEL_TITLE_MAX} 个字`)
+      }
+      let intro = row.intro
+      if (body.intro !== undefined) {
+        intro = typeof body.intro === 'string' ? body.intro.trim() : ''
+        if (intro.length > NOVEL_INTRO_MAX) return fail(`简介最多 ${NOVEL_INTRO_MAX} 个字`)
+      }
+      const visibility =
+        body.visibility !== undefined
+          ? body.visibility === 'verified'
+            ? 'verified'
+            : 'public'
+          : row.visibility
+      const tags = body.tags !== undefined ? JSON.stringify(cleanTags(body.tags)) : row.tags
+      let coverSeed = row.cover_seed
+      if (body.coverSeed !== undefined) {
+        coverSeed =
+          typeof body.coverSeed === 'string' && body.coverSeed.trim()
+            ? body.coverSeed.trim().slice(0, 120)
+            : title
+      }
+      const uploadMode =
+        body.uploadMode !== undefined
+          ? body.uploadMode === 'book'
+            ? 'book'
+            : 'chapter'
+          : row.upload_mode
+
+      await db
+        .prepare(
+          `UPDATE novels SET title = ?, intro = ?, visibility = ?, tags = ?, cover_seed = ?,
+             upload_mode = ?, updated_at = ? WHERE id = ?`,
+        )
+        .bind(title, intro, visibility, tags, coverSeed, uploadMode, nowIso(), row.id)
+        .run()
+      return ok({ id: row.id })
+    }
+
+    // 删除作品（作者或管理员）
+    if (novelOne && method === 'DELETE') {
+      if (!me) return fail('未登录', 401)
+      const row = await db
+        .prepare('SELECT author_id FROM novels WHERE id = ?')
+        .bind(novelOne[1])
+        .first<{ author_id: string }>()
+      if (!row) return fail('作品不在了', 404)
+      if (row.author_id !== me.id && me.role !== 'admin' && me.role !== 'superadmin') {
+        return fail('只能删自己的作品', 403)
+      }
+      await db
+        .prepare(
+          'DELETE FROM chapter_comments WHERE chapter_id IN (SELECT id FROM novel_chapters WHERE novel_id = ?)',
+        )
+        .bind(novelOne[1])
+        .run()
+      await db.prepare('DELETE FROM novel_chapters WHERE novel_id = ?').bind(novelOne[1]).run()
+      await db.prepare('DELETE FROM novel_likes WHERE novel_id = ?').bind(novelOne[1]).run()
+      await db.prepare('DELETE FROM novel_favorites WHERE novel_id = ?').bind(novelOne[1]).run()
+      await db.prepare('DELETE FROM novel_progress WHERE novel_id = ?').bind(novelOne[1]).run()
+      await db.prepare('DELETE FROM novels WHERE id = ?').bind(novelOne[1]).run()
+      return ok()
+    }
+
+    // 目录
+    const novelChapters = /^\/novels\/([a-z0-9]+)\/chapters$/.exec(path)
+    if (novelChapters && (method === 'GET' || method === 'POST')) {
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(novelChapters[1])
+        .first<NovelRow>()
+      if (!novel) return fail('作品不在了', 404)
+      const owner =
+        Boolean(me) &&
+        (me!.id === novel.author_id || me!.role === 'admin' || me!.role === 'superadmin')
+
+      if (method === 'GET') {
+        if (!canReadNovel(me, novel)) return fail('作品不在了', 404)
+        const chapters = await db
+          .prepare(
+            `SELECT ${NOVEL_CHAPTER_SELECT} FROM novel_chapters WHERE novel_id = ?
+             ${owner ? '' : "AND status = 'published'"}
+             ORDER BY sort ASC, created_at ASC`,
+          )
+          .bind(novel.id)
+          .all<Parameters<typeof shapeChapter>[0]>()
+        return ok({ chapters: chapters.map((c) => shapeChapter(c)) })
+      }
+
+      if (!me) return fail('未登录', 401)
+      if (novel.author_id !== me.id) return fail('只能给自己的作品加章节', 403)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const title = typeof body.title === 'string' ? body.title.trim() : ''
+      if (!title) return fail('给这一章起个标题吧')
+      if (title.length > CHAPTER_TITLE_MAX) return fail(`章节标题最多 ${CHAPTER_TITLE_MAX} 个字`)
+      const content = typeof body.content === 'string' ? body.content : ''
+      if (content.length > CHAPTER_BODY_MAX) return fail('这一章太长了')
+      const last = await db
+        .prepare('SELECT COALESCE(MAX(sort), -1) AS n FROM novel_chapters WHERE novel_id = ?')
+        .bind(novel.id)
+        .first<{ n: number }>()
+      const sort = Number(last?.n ?? -1) + 1
+      const id = randomHex(8)
+      const at = nowIso()
+      await db
+        .prepare(
+          `INSERT INTO novel_chapters
+             (id, novel_id, title, content, sort, word_count, status, review_note, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'draft', NULL, ?, ?)`,
+        )
+        .bind(id, novel.id, title, content, sort, countWords(content), at, at)
+        .run()
+      await db
+        .prepare(
+          `UPDATE novels SET word_count =
+             (SELECT COALESCE(SUM(word_count), 0) FROM novel_chapters WHERE novel_id = ?),
+             updated_at = ? WHERE id = ?`,
+        )
+        .bind(novel.id, at, novel.id)
+        .run()
+      return ok({ id, sort })
+    }
+
+    // 调整章节顺序
+    const chapterOrder = /^\/novels\/([a-z0-9]+)\/chapters\/order$/.exec(path)
+    if (chapterOrder && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const novel = await db
+        .prepare('SELECT author_id FROM novels WHERE id = ?')
+        .bind(chapterOrder[1])
+        .first<{ author_id: string }>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.author_id !== me.id) return fail('只能整理自己的作品', 403)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const ids = Array.isArray(body.ids)
+        ? body.ids.filter((x): x is string => typeof x === 'string')
+        : []
+      const rows = await db
+        .prepare('SELECT id FROM novel_chapters WHERE novel_id = ?')
+        .bind(chapterOrder[1])
+        .all<{ id: string }>()
+      const owned = new Set(rows.map((r) => r.id))
+      const unique = [...new Set(ids)]
+      if (unique.length !== owned.size || unique.some((id) => !owned.has(id))) {
+        return fail('章节列表不完整，刷新后再试')
+      }
+      for (let i = 0; i < unique.length; i += 1) {
+        await db
+          .prepare('UPDATE novel_chapters SET sort = ?, updated_at = ? WHERE id = ? AND novel_id = ?')
+          .bind(i, nowIso(), unique[i], chapterOrder[1])
+          .run()
+      }
+      await db
+        .prepare('UPDATE novels SET updated_at = ? WHERE id = ?')
+        .bind(nowIso(), chapterOrder[1])
+        .run()
+      return ok({ count: unique.length })
+    }
+
+    // 整本提交审核 / 发布
+    const novelSubmit = /^\/novels\/([a-z0-9]+)\/submit$/.exec(path)
+    if (novelSubmit && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(novelSubmit[1])
+        .first<NovelRow>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.author_id !== me.id) return fail('只能提交自己的作品', 403)
+
+      const chapters = await db
+        .prepare('SELECT id, content FROM novel_chapters WHERE novel_id = ? ORDER BY sort ASC')
+        .bind(novel.id)
+        .all<{ id: string; content: string }>()
+      if (chapters.length === 0) return fail('先写至少一章再发布')
+      if (chapters.some((c) => !c.content.trim())) return fail('还有章节没写内容')
+
+      const moderation = await getSetting(db, 'novel_moderation', 'on')
+      const mode = await getSetting(db, 'novel_review_mode', 'book')
+      if (moderation === 'on' && mode === 'chapter') {
+        return fail('现在是章节审核模式，请逐章提交', 400)
+      }
+
+      const at = nowIso()
+      if (moderation === 'off') {
+        await db
+          .prepare(
+            "UPDATE novel_chapters SET status = 'published', review_note = NULL, updated_at = ? WHERE novel_id = ? AND status <> 'published'",
+          )
+          .bind(at, novel.id)
+          .run()
+        await db
+          .prepare(
+            `UPDATE novels SET status = 'published', published_at = COALESCE(published_at, ?),
+               review_note = NULL, updated_at = ? WHERE id = ?`,
+          )
+          .bind(at, at, novel.id)
+          .run()
+        return ok({ status: 'published' })
+      }
+
+      await db
+        .prepare(
+          "UPDATE novel_chapters SET status = 'pending', review_note = NULL, updated_at = ? WHERE novel_id = ? AND status IN ('draft', 'rejected')",
+        )
+        .bind(at, novel.id)
+        .run()
+      await db
+        .prepare(
+          "UPDATE novels SET status = 'pending', review_note = NULL, updated_at = ? WHERE id = ?",
+        )
+        .bind(at, novel.id)
+        .run()
+      return ok({ status: 'pending' })
+    }
+
+    // 章节详情（阅读页）
+    const chapterOne = /^\/novels\/([a-z0-9]+)\/chapters\/([a-z0-9]+)$/.exec(path)
+    if (chapterOne && method === 'GET') {
+      const novel = await db
+        .prepare(
+          `SELECT n.*, u.name AS author, u.avatar, u.uid FROM novels n
+           JOIN users u ON u.id = n.author_id WHERE n.id = ?`,
+        )
+        .bind(chapterOne[1])
+        .first<NovelRow>()
+      if (!novel) return fail('作品不在了', 404)
+      const owner =
+        Boolean(me) &&
+        (me!.id === novel.author_id || me!.role === 'admin' || me!.role === 'superadmin')
+      if (!owner && novel.status !== 'published') return fail('作品不在了', 404)
+      if (!owner && novel.visibility === 'verified' && !me?.verified) {
+        return me ? fail('这本作品仅认证成员可读', 403) : fail('登录并完成认证后才能阅读', 401)
+      }
+      const chapter = await db
+        .prepare(`SELECT ${NOVEL_CHAPTER_SELECT}, content FROM novel_chapters WHERE id = ? AND novel_id = ?`)
+        .bind(chapterOne[2], novel.id)
+        .first<Parameters<typeof shapeChapter>[0] & { content: string }>()
+      if (!chapter) return fail('章节不在了', 404)
+      if (!owner && chapter.status !== 'published') return fail('这一章还没发布', 404)
+
+      const visible = await db
+        .prepare(
+          `SELECT id FROM novel_chapters WHERE novel_id = ?
+           ${owner ? '' : "AND status = 'published'"}
+           ORDER BY sort ASC, created_at ASC`,
+        )
+        .bind(novel.id)
+        .all<{ id: string }>()
+      const index = visible.findIndex((c) => c.id === chapter.id)
+      return ok({
+        chapter: shapeChapter(chapter, true, chapter.content),
+        novel: {
+          id: novel.id,
+          title: novel.title,
+          visibility: novel.visibility,
+          status: novel.status,
+          author: novel.author ?? null,
+          avatar: novel.avatar ?? null,
+          authorId: novel.author_id,
+        },
+        prevId: index > 0 ? visible[index - 1].id : null,
+        nextId: index >= 0 && index < visible.length - 1 ? visible[index + 1].id : null,
+      })
+    }
+
+    // 修改章节
+    if (chapterOne && method === 'PUT') {
+      if (!me) return fail('未登录', 401)
+      const novel = await db
+        .prepare('SELECT author_id FROM novels WHERE id = ?')
+        .bind(chapterOne[1])
+        .first<{ author_id: string }>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.author_id !== me.id) return fail('只能改自己的作品', 403)
+      const chapter = await db
+        .prepare('SELECT * FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterOne[2], chapterOne[1])
+        .first<{
+          id: string
+          title: string
+          content: string
+          sort: number
+          status: string
+        }>()
+      if (!chapter) return fail('章节不在了', 404)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+
+      let title = chapter.title
+      if (body.title !== undefined) {
+        title = typeof body.title === 'string' ? body.title.trim() : ''
+        if (!title) return fail('给这一章起个标题吧')
+        if (title.length > CHAPTER_TITLE_MAX) return fail(`章节标题最多 ${CHAPTER_TITLE_MAX} 个字`)
+      }
+      let content = chapter.content
+      if (body.content !== undefined) {
+        content = typeof body.content === 'string' ? body.content : ''
+        if (content.length > CHAPTER_BODY_MAX) return fail('这一章太长了')
+      }
+      const sort =
+        body.sort !== undefined && Number.isFinite(Number(body.sort))
+          ? Math.max(0, Math.floor(Number(body.sort)))
+          : Number(chapter.sort)
+
+      const changed = content !== chapter.content || title !== chapter.title
+      let status = chapter.status
+      let reviewNote: string | null = null
+      if (changed) {
+        const moderation = await getSetting(db, 'novel_moderation', 'on')
+        if (chapter.status === 'published' && moderation === 'on') {
+          status = 'pending'
+        } else if (chapter.status === 'rejected') {
+          status = 'draft'
+        }
+      }
+      const at = nowIso()
+      await db
+        .prepare(
+          `UPDATE novel_chapters SET title = ?, content = ?, sort = ?, word_count = ?,
+             status = ?, review_note = ?, updated_at = ? WHERE id = ?`,
+        )
+        .bind(title, content, sort, countWords(content), status, reviewNote, at, chapter.id)
+        .run()
+      await db
+        .prepare(
+          `UPDATE novels SET word_count =
+             (SELECT COALESCE(SUM(word_count), 0) FROM novel_chapters WHERE novel_id = ?),
+             updated_at = ? WHERE id = ?`,
+        )
+        .bind(chapterOne[1], at, chapterOne[1])
+        .run()
+      return ok({ id: chapter.id, status })
+    }
+
+    // 删除章节
+    if (chapterOne && method === 'DELETE') {
+      if (!me) return fail('未登录', 401)
+      const novel = await db
+        .prepare('SELECT author_id FROM novels WHERE id = ?')
+        .bind(chapterOne[1])
+        .first<{ author_id: string }>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.author_id !== me.id) return fail('只能删自己作品的章节', 403)
+      await db
+        .prepare('DELETE FROM chapter_comments WHERE chapter_id = ?')
+        .bind(chapterOne[2])
+        .run()
+      await db
+        .prepare('DELETE FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterOne[2], chapterOne[1])
+        .run()
+      await db
+        .prepare(
+          `UPDATE novels SET word_count =
+             (SELECT COALESCE(SUM(word_count), 0) FROM novel_chapters WHERE novel_id = ?),
+             updated_at = ? WHERE id = ?`,
+        )
+        .bind(chapterOne[1], nowIso(), chapterOne[1])
+        .run()
+      return ok()
+    }
+
+    // 单章提交（章节审核模式）
+    const chapterSubmit = /^\/novels\/([a-z0-9]+)\/chapters\/([a-z0-9]+)\/submit$/.exec(path)
+    if (chapterSubmit && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(chapterSubmit[1])
+        .first<NovelRow>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.author_id !== me.id) return fail('只能提交自己的作品', 403)
+      const chapter = await db
+        .prepare('SELECT * FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterSubmit[2], novel.id)
+        .first<{ id: string; content: string; status: string }>()
+      if (!chapter) return fail('章节不在了', 404)
+      if (chapter.status === 'published') return ok({ status: 'published' })
+      if (!chapter.content.trim()) return fail('这一章还没有内容')
+
+      const moderation = await getSetting(db, 'novel_moderation', 'on')
+      const mode = await getSetting(db, 'novel_review_mode', 'book')
+      if (moderation === 'on' && mode === 'book') {
+        return fail('现在是整本审核模式，请整本提交', 400)
+      }
+
+      const at = nowIso()
+      if (moderation === 'off') {
+        await db
+          .prepare(
+            "UPDATE novel_chapters SET status = 'published', review_note = NULL, updated_at = ? WHERE id = ?",
+          )
+          .bind(at, chapter.id)
+          .run()
+        await db
+          .prepare(
+            `UPDATE novels SET status = 'published', published_at = COALESCE(published_at, ?),
+               review_note = NULL, updated_at = ? WHERE id = ?`,
+          )
+          .bind(at, at, novel.id)
+          .run()
+        return ok({ status: 'published' })
+      }
+
+      await db
+        .prepare(
+          "UPDATE novel_chapters SET status = 'pending', review_note = NULL, updated_at = ? WHERE id = ?",
+        )
+        .bind(at, chapter.id)
+        .run()
+      if (novel.status !== 'published') {
+        await db
+          .prepare("UPDATE novels SET status = 'pending', updated_at = ? WHERE id = ?")
+          .bind(at, novel.id)
+          .run()
+      }
+      return ok({ status: 'pending' })
+    }
+
+    // 点赞
+    const novelLike = /^\/novels\/([a-z0-9]+)\/like$/.exec(path)
+    if (novelLike && method === 'POST') {
+      if (!me) return fail('登录后才能点赞', 401)
+      if (!canWriteBooks(me)) return fail('需要认证后才能点赞', 403)
+      if (tooFast(`nlike:${me.id}`, 20, 20_000)) return fail('请勿频繁点击', 429)
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(novelLike[1])
+        .first<NovelRow>()
+      if (!novel || novel.status !== 'published' || !canReadNovel(me, novel)) {
+        return fail('作品不在了', 404)
+      }
+      const liked = await db
+        .prepare('SELECT 1 AS x FROM novel_likes WHERE novel_id = ? AND user_id = ?')
+        .bind(novel.id, me.id)
+        .first<{ x: number }>()
+      if (liked) {
+        await db
+          .prepare('DELETE FROM novel_likes WHERE novel_id = ? AND user_id = ?')
+          .bind(novel.id, me.id)
+          .run()
+      } else {
+        await db
+          .prepare('INSERT INTO novel_likes (novel_id, user_id, created_at) VALUES (?, ?, ?)')
+          .bind(novel.id, me.id, nowIso())
+          .run()
+      }
+      const count = await db
+        .prepare('SELECT COUNT(*) AS n FROM novel_likes WHERE novel_id = ?')
+        .bind(novel.id)
+        .first<{ n: number }>()
+      return ok({ liked: !liked, likes: Number(count?.n ?? 0) })
+    }
+
+    // 收藏
+    const novelFavorite = /^\/novels\/([a-z0-9]+)\/favorite$/.exec(path)
+    if (novelFavorite && method === 'POST') {
+      if (!me) return fail('登录后才能收藏', 401)
+      if (!canWriteBooks(me)) return fail('需要认证后才能收藏', 403)
+      if (tooFast(`nfav:${me.id}`, 30, 20_000)) return fail('请勿频繁点击', 429)
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(novelFavorite[1])
+        .first<NovelRow>()
+      if (!novel || novel.status !== 'published' || !canReadNovel(me, novel)) {
+        return fail('作品不在了', 404)
+      }
+      const favorited = await db
+        .prepare('SELECT 1 AS x FROM novel_favorites WHERE novel_id = ? AND user_id = ?')
+        .bind(novel.id, me.id)
+        .first<{ x: number }>()
+      if (favorited) {
+        await db
+          .prepare('DELETE FROM novel_favorites WHERE novel_id = ? AND user_id = ?')
+          .bind(novel.id, me.id)
+          .run()
+      } else {
+        await db
+          .prepare('INSERT INTO novel_favorites (novel_id, user_id, created_at) VALUES (?, ?, ?)')
+          .bind(novel.id, me.id, nowIso())
+          .run()
+      }
+      const count = await db
+        .prepare('SELECT COUNT(*) AS n FROM novel_favorites WHERE novel_id = ?')
+        .bind(novel.id)
+        .first<{ n: number }>()
+      return ok({ favorited: !favorited, favorites: Number(count?.n ?? 0) })
+    }
+
+    // 记录阅读进度
+    const novelProgress = /^\/novels\/([a-z0-9]+)\/progress$/.exec(path)
+    if (novelProgress && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      if (!canWriteBooks(me)) return fail('需要认证后才能同步进度', 403)
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(novelProgress[1])
+        .first<NovelRow>()
+      if (!novel || novel.status !== 'published' || !canReadNovel(me, novel)) {
+        return fail('作品不在了', 404)
+      }
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const chapterId = typeof body.chapterId === 'string' ? body.chapterId : ''
+      const chapter = await db
+        .prepare('SELECT id FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterId, novel.id)
+        .first<{ id: string }>()
+      if (!chapter) return fail('章节不在了', 404)
+      const percent = Math.max(0, Math.min(100, Number(body.percent) || 0))
+      await db
+        .prepare(
+          `INSERT INTO novel_progress (user_id, novel_id, chapter_id, percent, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, novel_id) DO UPDATE SET
+             chapter_id = excluded.chapter_id,
+             percent = excluded.percent,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(me.id, novel.id, chapter.id, percent, nowIso())
+        .run()
+      return ok({ percent })
+    }
+
+    // 章节评论
+    const chapterComments = /^\/novels\/([a-z0-9]+)\/chapters\/([a-z0-9]+)\/comments$/.exec(path)
+    if (chapterComments && (method === 'GET' || method === 'POST')) {
+      const novel = await db
+        .prepare('SELECT * FROM novels WHERE id = ?')
+        .bind(chapterComments[1])
+        .first<NovelRow>()
+      if (!novel) return fail('作品不在了', 404)
+      const owner =
+        Boolean(me) &&
+        (me!.id === novel.author_id || me!.role === 'admin' || me!.role === 'superadmin')
+      if (!owner && !canReadNovel(me, novel)) return fail('作品不在了', 404)
+      const chapter = await db
+        .prepare('SELECT id, status FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterComments[2], novel.id)
+        .first<{ id: string; status: string }>()
+      if (!chapter) return fail('章节不在了', 404)
+      if (!owner && chapter.status !== 'published') return fail('这一章还没发布', 404)
+
+      if (method === 'GET') {
+        const rows = await db
+          .prepare(
+            `SELECT c.id, c.body, c.created_at, c.user_id, u.name AS author, u.avatar,
+                    u.avatar_frame, u.uid
+             FROM chapter_comments c JOIN users u ON u.id = c.user_id
+             WHERE c.chapter_id = ? ORDER BY c.created_at ASC LIMIT 500`,
+          )
+          .bind(chapter.id)
+          .all<{
+            id: string
+            body: string
+            created_at: string
+            user_id: string
+            author: string
+            avatar: string | null
+            avatar_frame: string | null
+            uid: number | null
+          }>()
+        return ok({
+          comments: rows.map((c) => ({
+            id: c.id,
+            body: c.body,
+            createdAt: c.created_at,
+            author: c.author,
+            avatar: c.avatar ?? null,
+            avatarFrame: c.avatar_frame ?? null,
+            uid: formatUid(c.uid),
+            mine: me?.id === c.user_id,
+          })),
+        })
+      }
+
+      if (!me) return fail('登录后才能评论', 401)
+      if (!canWriteBooks(me)) return fail('需要认证后才能评论', 403)
+      if (tooFast(`ncomment:${me.id}`, 5, 60_000)) return fail('请勿频繁点击', 429)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const text = typeof body.body === 'string' ? body.body.trim() : ''
+      if (!text) return fail('说点什么吧')
+      if (text.length > CHAPTER_COMMENT_MAX) return fail(`最多 ${CHAPTER_COMMENT_MAX} 个字`)
+      const id = randomHex(8)
+      await db
+        .prepare(
+          'INSERT INTO chapter_comments (id, chapter_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .bind(id, chapter.id, me.id, text, nowIso())
+        .run()
+      return ok({ id })
+    }
+
     /* ---------- 管理端 ---------- */
 
     const isAdmin = me?.role === 'admin' || me?.role === 'superadmin'
@@ -3436,6 +4434,159 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const need = (perm: AdminPerm) => {
       if (can(me, perm)) return null
       return fail('没有这个权限', 403)
+    }
+
+    // 书架审核队列
+    if (path === '/admin/novels' && method === 'GET') {
+      const denied = need('content:publish')
+      if (denied) return denied
+      const kind = url.searchParams.get('kind') === 'chapter' ? 'chapter' : 'book'
+      const status = url.searchParams.get('status') ?? 'pending'
+
+      if (kind === 'chapter') {
+        const rows = await db
+          .prepare(
+            `SELECT c.id, c.novel_id, c.title, c.sort, c.word_count, c.status, c.review_note,
+                    c.created_at, c.updated_at,
+                    n.title AS novel_title, n.visibility,
+                    u.name AS author
+             FROM novel_chapters c
+             JOIN novels n ON n.id = c.novel_id
+             JOIN users u ON u.id = n.author_id
+             WHERE c.status = ?
+             ORDER BY c.updated_at ASC LIMIT 200`,
+          )
+          .bind(status)
+          .all<Record<string, unknown>>()
+        return ok({
+          chapters: rows.map((r) => ({
+            id: r.id,
+            novelId: r.novel_id,
+            novelTitle: r.novel_title,
+            title: r.title,
+            sort: Number(r.sort ?? 0),
+            wordCount: Number(r.word_count ?? 0),
+            status: r.status,
+            reviewNote: (r.review_note as string | null) ?? null,
+            visibility: r.visibility,
+            author: r.author,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+          })),
+        })
+      }
+
+      const rows = await db
+        .prepare(
+          `SELECT n.*, u.name AS author, u.avatar, u.uid,
+                  (SELECT COUNT(*) FROM novel_likes l WHERE l.novel_id = n.id) AS likes,
+                  (SELECT COUNT(*) FROM novel_favorites f WHERE f.novel_id = n.id) AS favorites,
+                  (SELECT COUNT(*) FROM novel_chapters c WHERE c.novel_id = n.id) AS chapter_count,
+                  (SELECT COUNT(*) FROM novel_chapters c
+                     WHERE c.novel_id = n.id AND c.status = 'published') AS published_count
+           FROM novels n JOIN users u ON u.id = n.author_id
+           WHERE n.status = ?
+           ORDER BY n.updated_at ASC LIMIT 200`,
+        )
+        .bind(status)
+        .all<NovelRow>()
+      return ok({ novels: rows.map(shapeNovel) })
+    }
+
+    // 整本审核
+    const reviewNovel = /^\/admin\/novels\/([a-z0-9]+)\/review$/.exec(path)
+    if (reviewNovel && method === 'POST') {
+      const denied = need('content:publish')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const action = String(body.action ?? '')
+      if (action !== 'approve' && action !== 'reject') return fail('参数不对')
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : ''
+      if (action === 'reject' && !note) return fail('驳回要写理由')
+
+      const novel = await db
+        .prepare('SELECT id, status FROM novels WHERE id = ?')
+        .bind(reviewNovel[1])
+        .first<{ id: string; status: string }>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.status !== 'pending') return fail('这本作品不在待审队列里', 400)
+
+      const at = nowIso()
+      if (action === 'approve') {
+        await db
+          .prepare(
+            `UPDATE novels SET status = 'published', published_at = COALESCE(published_at, ?),
+               review_note = NULL, updated_at = ? WHERE id = ?`,
+          )
+          .bind(at, at, novel.id)
+          .run()
+        await db
+          .prepare(
+            "UPDATE novel_chapters SET status = 'published', review_note = NULL, updated_at = ? WHERE novel_id = ? AND status = 'pending'",
+          )
+          .bind(at, novel.id)
+          .run()
+        return ok({ status: 'published' })
+      }
+
+      await db
+        .prepare("UPDATE novels SET status = 'rejected', review_note = ?, updated_at = ? WHERE id = ?")
+        .bind(note, at, novel.id)
+        .run()
+      await db
+        .prepare(
+          "UPDATE novel_chapters SET status = 'draft', review_note = ?, updated_at = ? WHERE novel_id = ? AND status = 'pending'",
+        )
+        .bind(note, at, novel.id)
+        .run()
+      return ok({ status: 'rejected' })
+    }
+
+    // 单章审核
+    const reviewChapter = /^\/admin\/novels\/([a-z0-9]+)\/chapters\/([a-z0-9]+)\/review$/.exec(path)
+    if (reviewChapter && method === 'POST') {
+      const denied = need('content:publish')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const action = String(body.action ?? '')
+      if (action !== 'approve' && action !== 'reject') return fail('参数不对')
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 200) : ''
+      if (action === 'reject' && !note) return fail('驳回要写理由')
+
+      const chapter = await db
+        .prepare('SELECT id, status FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(reviewChapter[2], reviewChapter[1])
+        .first<{ id: string; status: string }>()
+      if (!chapter) return fail('章节不在了', 404)
+      if (chapter.status !== 'pending') return fail('这一章不在待审队列里', 400)
+
+      const at = nowIso()
+      if (action === 'approve') {
+        await db
+          .prepare(
+            "UPDATE novel_chapters SET status = 'published', review_note = NULL, updated_at = ? WHERE id = ?",
+          )
+          .bind(at, chapter.id)
+          .run()
+        await db
+          .prepare(
+            `UPDATE novels SET status = 'published', published_at = COALESCE(published_at, ?),
+               review_note = NULL, updated_at = ? WHERE id = ?`,
+          )
+          .bind(at, at, reviewChapter[1])
+          .run()
+        return ok({ status: 'published' })
+      }
+
+      await db
+        .prepare(
+          "UPDATE novel_chapters SET status = 'rejected', review_note = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(note, at, chapter.id)
+        .run()
+      return ok({ status: 'rejected' })
     }
 
     if (path === '/admin/publish' && method === 'POST') {
@@ -4253,6 +5404,38 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id).run()
       await db.prepare('DELETE FROM comments WHERE user_id = ?').bind(target.id).run()
       await db.prepare('DELETE FROM reactions WHERE user_id = ?').bind(target.id).run()
+
+      // 书架的连带清理：自己的作品整本删，自己留下的互动也清掉
+      const ownNovels = 'SELECT id FROM novels WHERE author_id = ?'
+      await db
+        .prepare(
+          `DELETE FROM chapter_comments WHERE chapter_id IN
+             (SELECT id FROM novel_chapters WHERE novel_id IN (${ownNovels}))`,
+        )
+        .bind(target.id)
+        .run()
+      await db
+        .prepare(`DELETE FROM novel_chapters WHERE novel_id IN (${ownNovels})`)
+        .bind(target.id)
+        .run()
+      await db
+        .prepare(`DELETE FROM novel_likes WHERE novel_id IN (${ownNovels})`)
+        .bind(target.id)
+        .run()
+      await db
+        .prepare(`DELETE FROM novel_favorites WHERE novel_id IN (${ownNovels})`)
+        .bind(target.id)
+        .run()
+      await db
+        .prepare(`DELETE FROM novel_progress WHERE novel_id IN (${ownNovels})`)
+        .bind(target.id)
+        .run()
+      await db.prepare('DELETE FROM novels WHERE author_id = ?').bind(target.id).run()
+      await db.prepare('DELETE FROM chapter_comments WHERE user_id = ?').bind(target.id).run()
+      await db.prepare('DELETE FROM novel_likes WHERE user_id = ?').bind(target.id).run()
+      await db.prepare('DELETE FROM novel_favorites WHERE user_id = ?').bind(target.id).run()
+      await db.prepare('DELETE FROM novel_progress WHERE user_id = ?').bind(target.id).run()
+
       await db
         .prepare('UPDATE activation_keys SET used_by = NULL, used_at = NULL WHERE used_by = ?')
         .bind(target.id)
@@ -4288,17 +5471,31 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === '/admin/settings' && method === 'POST') {
+      const denied = need('content:publish')
+      if (denied) return denied
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
-      if (body.moderation === 'on' || body.moderation === 'off') {
-        await db
+      const put = (key: string, value: string) =>
+        db
           .prepare(
             'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
           )
-          .bind('comment_moderation', body.moderation)
+          .bind(key, value)
           .run()
+      if (body.moderation === 'on' || body.moderation === 'off') {
+        await put('comment_moderation', body.moderation)
       }
-      return ok({ moderation: await getSetting(db, 'comment_moderation', 'on') })
+      if (body.novelModeration === 'on' || body.novelModeration === 'off') {
+        await put('novel_moderation', body.novelModeration)
+      }
+      if (body.novelReviewMode === 'book' || body.novelReviewMode === 'chapter') {
+        await put('novel_review_mode', body.novelReviewMode)
+      }
+      return ok({
+        moderation: await getSetting(db, 'comment_moderation', 'on'),
+        novelModeration: await getSetting(db, 'novel_moderation', 'on'),
+        novelReviewMode: await getSetting(db, 'novel_review_mode', 'book'),
+      })
     }
 
     return fail('没有这个接口', 404)

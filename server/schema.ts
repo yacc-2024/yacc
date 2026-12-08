@@ -310,12 +310,14 @@ CREATE TABLE IF NOT EXISTS novel_chapters (
   content TEXT NOT NULL,
   sort INTEGER NOT NULL DEFAULT 0,
   word_count INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'pending',
+  status TEXT NOT NULL DEFAULT 'draft',
+  review_note TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_chapters_novel ON novel_chapters (novel_id, sort);
+CREATE INDEX IF NOT EXISTS idx_chapters_status ON novel_chapters (status, created_at);
 
 CREATE TABLE IF NOT EXISTS novel_likes (
   novel_id TEXT NOT NULL,
