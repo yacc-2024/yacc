@@ -14,7 +14,7 @@ const PUBLIC_ROUTES: Array<[string, RegExp]> = [
   ['/news', /公告/],
   ['/events', /活动/],
   ['/works', /第一季/],
-  ['/shelf', /小说与文章/],
+  ['/shelf', /继续阅读|书架还是空的|书架要联网/],
   ['/watch/ep-1-1', /反对校园霸凌/],
   ['/me', /yacc/],
   ['/me/version', /版本与更新日志/],

@@ -142,7 +142,6 @@ export function Shelf() {
       <NavBar
         title="书架"
         large
-        sub="小说与文章"
         action={
           <div className="row gap-1">
             <Link to="/shelf/favorites" className="nav__action" aria-label="我的收藏">
