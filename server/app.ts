@@ -666,6 +666,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.11',
+    date: '2026-12-09',
+    items: [
+      '打开网站更快：内容和登录状态同时加载，不用一个等一个',
+      '常用页面会先显示上次看过的内容，再在后台悄悄更新',
+      '下拉刷新会清掉本地缓存，重新从服务器拉取',
+    ],
+  },
+  {
     version: '1.1.10',
     date: '2026-12-08',
     items: [

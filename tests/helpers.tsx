@@ -11,6 +11,11 @@ import seed from '../public/content.json'
 export function resetAll(): void {
   __resetStorage()
   clearApiCache()
+  try {
+    sessionStorage.clear()
+  } catch {
+    /* 忽略 */
+  }
 }
 
 /** 让 /content.json 返回种子内容 */

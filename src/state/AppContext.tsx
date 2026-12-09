@@ -242,31 +242,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     void (async () => {
       setLoading(true)
+      // 内容和健康检查一起发：内容约 3 秒，别让健康检查再串在前面等一次
+      const contentWarm = api.getContent().catch(() => null)
       const online = await api.health()
       const next: AppMode = online ? 'online' : 'local'
       if (cancelled) return
       modeRef.current = next
       setMode(next)
 
-      // 会话：先用缓存立刻显示「已登录」，再向后端确认
+      // 会话：先用缓存立刻显示「已登录」，确认放到后台，不挡内容加载
       if (next === 'online') {
         if (getToken()) {
           const cached = readCachedUser()
           if (cached && !cancelled) setAccount(cached)
-          try {
-            const { user } = await api.me()
-            if (!cancelled) {
-              setAccount(user)
-              cacheUser(user)
-            }
-          } catch (err) {
-            // 只有明确 401 才登出；网络抖动不能把人踢出去
-            if (isAuthError(err)) {
-              setToken(null)
-              clearCachedUser()
-              if (!cancelled) setAccount(null)
+          const confirmSession = async () => {
+            try {
+              const { user } = await api.me()
+              if (!cancelled) {
+                setAccount(user)
+                cacheUser(user)
+              }
+            } catch (err) {
+              // 只有明确 401 才登出；网络抖动不能把人踢出去
+              if (isAuthError(err)) {
+                setToken(null)
+                clearCachedUser()
+                if (!cancelled) setAccount(null)
+              }
             }
           }
+          if (cached) void confirmSession()
+          else await confirmSession()
         }
       } else {
         const local = await loadSessionAccount()
@@ -279,6 +285,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           })
         }
       }
+
+      // 等并行启动的内容请求（如果它已经好了，这里几乎不耗时）
+      await contentWarm
 
       try {
         await commitPendingRestore()

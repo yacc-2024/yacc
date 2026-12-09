@@ -85,6 +85,11 @@ export function deviceLabel(): string {
  * 构建时用 VITE_API_BASE=https://yacc2026.pages.dev 指到线上。
  */
 const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '')
+const HEALTH_KEY = 'yacc:health-at'
+const HEALTH_TTL = 5 * 60_000
+/** 刚拉过内容时，短时间内不要再触发一次后台刷新 */
+let contentQuietUntil = 0
+let contentRefreshing = false
 
 let onUnauthorized: (() => void) | null = null
 
@@ -193,18 +198,165 @@ interface CallOptions {
   token?: string | null
   /** 跳过缓存，强制从后端拿最新数据 */
   fresh?: boolean
-  /** 这次请求的缓存有效期（毫秒） */
+  /** 内存里算「新」的时间（毫秒），超过后先显示旧数据并在后台刷新 */
   ttl?: number
+  /** 同时写入本地持久缓存，页面刷新后也能先显示上次的内容 */
+  persistTtl?: number
 }
 
 const responseCache = new Map<string, { at: number; data: unknown }>()
 const inflightCalls = new Map<string, Promise<unknown>>()
-const CACHE_DEFAULT_TTL = 60_000
-const CACHE_MAX_ENTRIES = 120
+const backgroundRefreshing = new Set<string>()
+const lastBackgroundRefresh = new Map<string, number>()
+const CACHE_DEFAULT_TTL = 5 * 60_000
+const CACHE_MAX_ENTRIES = 200
 
-/** 手动清掉内存缓存：下拉刷新、登录/登出后调用 */
-export function clearApiCache(): void {
+const API_CACHE_PREFIX = 'yacc:api:'
+const API_CACHE_MAX_ENTRIES = 60
+const API_CACHE_MAX_CHARS = 120_000
+const BACKGROUND_REFRESH_GAP = 10_000
+
+interface PersistedEntry {
+  at: number
+  data: unknown
+}
+
+function persistedKey(key: string): string {
+  return API_CACHE_PREFIX + key
+}
+
+function readPersisted<T>(key: string, ttl: number): T | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(persistedKey(key))
+    if (!raw) return null
+    const box = JSON.parse(raw) as PersistedEntry
+    if (!box || typeof box.at !== 'number') return null
+    if (Date.now() - box.at > ttl) return null
+    return box.data as T
+  } catch {
+    return null
+  }
+}
+
+function prunePersisted(): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const entries: Array<{ key: string; at: number }> = []
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (!key || !key.startsWith(API_CACHE_PREFIX)) continue
+      let at = 0
+      try {
+        at = (JSON.parse(localStorage.getItem(key) ?? '{}') as { at?: number }).at ?? 0
+      } catch {
+        at = 0
+      }
+      entries.push({ key, at })
+    }
+    if (entries.length <= API_CACHE_MAX_ENTRIES) return
+    entries.sort((a, b) => a.at - b.at)
+    for (const entry of entries.slice(0, entries.length - API_CACHE_MAX_ENTRIES)) {
+      localStorage.removeItem(entry.key)
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function writePersisted(key: string, data: unknown): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const text = JSON.stringify({ at: Date.now(), data } satisfies PersistedEntry)
+    // 章节正文等大块内容不再塞进 localStorage，避免把存储撑爆
+    if (text.length > API_CACHE_MAX_CHARS) return
+    localStorage.setItem(persistedKey(key), text)
+    prunePersisted()
+  } catch {
+    /* 空间满了就算了 */
+  }
+}
+
+function clearPersisted(patterns?: string[]): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (!key || !key.startsWith(API_CACHE_PREFIX)) continue
+      if (!patterns || patterns.some((p) => key.includes(p))) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 写操作后只清掉和它相关的持久缓存，像点赞这种不至于把全站缓存都清空 */
+function invalidatePersistedFor(path: string): void {
+  // 阅读进度每几秒就写一次，如果每次都清书架缓存会一直命中不了
+  if (path.endsWith('/progress')) return
+  if (path.startsWith('/novels') || path.startsWith('/me/novels')) {
+    clearPersisted(['/novels', '/me/novels'])
+    return
+  }
+  if (path.startsWith('/me/messages')) {
+    clearPersisted(['/me/messages'])
+    return
+  }
+  if (path.startsWith('/store')) {
+    clearPersisted(['/store'])
+    return
+  }
+  if (path.startsWith('/follows') || path.startsWith('/users')) {
+    clearPersisted(['/users', '/member-links'])
+    return
+  }
+  if (path.startsWith('/notifications')) {
+    // 消息已读不影响其他页面缓存
+    clearPersisted(['/notifications'])
+    return
+  }
+  if (path.startsWith('/posts') || path.startsWith('/comments') || path.startsWith('/reactions')) {
+    // 帖子/评论互动只会影响个人主页的计数，不动书架、商城这些缓存
+    clearPersisted(['/users', '/member-links'])
+    return
+  }
+  clearPersisted()
+}
+
+function clearMemoryCache(): void {
   responseCache.clear()
+}
+
+/** 手动清掉缓存：下拉刷新、登录/登出后调用 */
+export function clearApiCache(): void {
+  clearMemoryCache()
+  clearPersisted()
+}
+
+function refreshInBackground(
+  path: string,
+  key: string,
+  token: string | null,
+  persistTtl?: number,
+): void {
+  const now = Date.now()
+  if (backgroundRefreshing.has(key)) return
+  if (now - (lastBackgroundRefresh.get(key) ?? 0) < BACKGROUND_REFRESH_GAP) return
+  lastBackgroundRefresh.set(key, now)
+  backgroundRefreshing.add(key)
+  void (async () => {
+    try {
+      const res = await request<Envelope<unknown>>(path, { method: 'GET', token })
+      responseCache.set(key, { at: Date.now(), data: res.data })
+      if (persistTtl) writePersisted(key, res.data)
+    } catch {
+      /* 后台刷新失败就继续用旧数据 */
+    } finally {
+      backgroundRefreshing.delete(key)
+    }
+  })()
 }
 
 async function request<T>(
@@ -258,8 +410,8 @@ async function call<T>(path: string, options: CallOptions = {}): Promise<T> {
       body: options.body,
       token: options.token,
     })
-    // 任何写操作都可能改变列表，清掉缓存让下一次读取是新的
-    clearApiCache()
+    clearMemoryCache()
+    invalidatePersistedFor(path)
     return res.data
   }
 
@@ -269,11 +421,26 @@ async function call<T>(path: string, options: CallOptions = {}): Promise<T> {
     return res.data
   }
 
+  const ttl = options.ttl ?? CACHE_DEFAULT_TTL
+
   if (!options.fresh) {
     const hit = responseCache.get(key)
-    if (hit && Date.now() - hit.at < (options.ttl ?? CACHE_DEFAULT_TTL)) {
+    if (hit) {
+      if (Date.now() - hit.at < ttl) return hit.data as T
+      // 旧数据先给页面，后台再拉新的：页面切换不用再等一次网络
+      refreshInBackground(path, key, token, options.persistTtl)
       return hit.data as T
     }
+
+    if (options.persistTtl) {
+      const stored = readPersisted<T>(key, options.persistTtl)
+      if (stored !== null) {
+        responseCache.set(key, { at: 0, data: stored })
+        refreshInBackground(path, key, token, options.persistTtl)
+        return stored
+      }
+    }
+
     const pending = inflightCalls.get(key)
     if (pending) return pending as Promise<T>
   }
@@ -282,6 +449,7 @@ async function call<T>(path: string, options: CallOptions = {}): Promise<T> {
     const res = await request<Envelope<T>>(path, { method: 'GET', token: options.token })
     if (responseCache.size > CACHE_MAX_ENTRIES) responseCache.clear()
     responseCache.set(key, { at: Date.now(), data: res.data })
+    if (options.persistTtl) writePersisted(key, res.data)
     return res.data
   })()
 
@@ -493,14 +661,38 @@ export interface AdminMessageDetail {
 export const api = {
   /** 探测后端是否存在；不存在就退回本地模式 */
   async health(): Promise<boolean> {
+    try {
+      const at = typeof sessionStorage === 'undefined' ? 0 : Number(sessionStorage.getItem(HEALTH_KEY) ?? 0)
+      if (
+        at &&
+        Date.now() - at < HEALTH_TTL &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        return true
+      }
+    } catch {
+      /* 忽略 */
+    }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const res = await request<Envelope<{ service: string }>>('/health')
-        if (res.ok === true && res.data?.service === 'yacc') return true
+        if (res.ok === true && res.data?.service === 'yacc') {
+          try {
+            sessionStorage.setItem(HEALTH_KEY, String(Date.now()))
+          } catch {
+            /* 忽略 */
+          }
+          return true
+        }
       } catch {
         /* 冷启动可能第一次超时，重试一次 */
       }
       if (attempt === 0) await new Promise((r) => setTimeout(r, 800))
+    }
+    try {
+      sessionStorage.removeItem(HEALTH_KEY)
+    } catch {
+      /* 忽略 */
     }
     return false
   },
@@ -517,7 +709,10 @@ export const api = {
   adminWithdrawMessage: (id: string) =>
     call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
   meMessages: () =>
-    call<{ messages: MeMessage[]; unread: number }>('/me/messages', { ttl: 10_000 }),
+    call<{ messages: MeMessage[]; unread: number }>('/me/messages', {
+      ttl: 10_000,
+      persistTtl: 5 * 60_000,
+    }),
   meReadMessage: (id: string) =>
     call<unknown>(`/me/messages/${id}/read`, { method: 'POST' }),
   meSubmitMessage: (id: string, data: unknown) =>
@@ -533,13 +728,20 @@ export const api = {
   async getContent(): Promise<{ content: unknown; publishedAt: string | null } | null> {
     const cached = readCache<{ content: unknown; publishedAt: string | null }>('content', 7 * 86400_000)
     if (cached) {
-      void fetch(`${API_BASE}/api/content`, { headers: authHeader() })
-        .then(async (res) => {
-          if (!res.ok) return
-          const fresh = { content: await res.json(), publishedAt: res.headers.get('x-published-at') }
-          writeCache('content', fresh)
-        })
-        .catch(() => {})
+      if (Date.now() < contentQuietUntil) return cached
+      if (!contentRefreshing) {
+        contentRefreshing = true
+        void fetch(`${API_BASE}/api/content`, { headers: authHeader() })
+          .then(async (res) => {
+            if (!res.ok) return
+            const fresh = { content: await res.json(), publishedAt: res.headers.get('x-published-at') }
+            writeCache('content', fresh)
+          })
+          .catch(() => {})
+          .finally(() => {
+            contentRefreshing = false
+          })
+      }
       return cached
     }
 
@@ -548,6 +750,7 @@ export const api = {
     if (!res.ok) throw new ApiError('内容加载失败', res.status)
     const fresh = { content: await res.json(), publishedAt: res.headers.get('x-published-at') }
     writeCache('content', fresh)
+    contentQuietUntil = Date.now() + 3000
     return fresh
   },
 
@@ -727,7 +930,7 @@ export const api = {
         avatarFrame: string | null
         since: string
       }>
-    }>(`/users/${uid}/${kind}`),
+    }>(`/users/${uid}/${kind}`, { persistTtl: 10 * 60_000 }),
 
   sponsors: () =>
     call<{
@@ -738,7 +941,7 @@ export const api = {
         until: string
         since: string
       }>
-    }>('/sponsors'),
+    }>('/sponsors', { ttl: 30 * 60_000, persistTtl: 6 * 3600_000 }),
 
   store: () =>
     call<{
@@ -765,7 +968,7 @@ export const api = {
         expiresAt: string | null
       }>
       equipped: { avatarFrame: string | null; badgeStyle: string | null; plates: string[] }
-    }>('/store'),
+    }>('/store', { persistTtl: 10 * 60_000 }),
 
   buyProduct: (productId: string) =>
     call<{ id: string; balance: number }>('/store/buy', { method: 'POST', body: { productId } }),
@@ -866,7 +1069,7 @@ export const api = {
         shownTitles: string[]
         commentCount: number
       }
-    }>(`/users/${uid}`, { fresh: true }),
+    }>(`/users/${uid}`, { persistTtl: 10 * 60_000 }),
 
   comments: (targetType: string, targetId: string) =>
     call<{
@@ -966,7 +1169,7 @@ export const api = {
       moderation: string
       novelModeration: 'on' | 'off'
       novelReviewMode: 'book' | 'chapter'
-    }>('/settings', { ttl: 60_000 }),
+    }>('/settings', { ttl: 30 * 60_000, persistTtl: 6 * 3600_000 }),
 
   /* ---------- 书架 ---------- */
 
@@ -980,7 +1183,8 @@ export const api = {
     }
     const suffix = qs.toString()
     return call<{ novels: ShelfNovel[] }>(`/novels${suffix ? `?${suffix}` : ''}`, {
-      ttl: 60_000,
+      ttl: 10 * 60_000,
+      persistTtl: 6 * 3600_000,
     })
   },
 
@@ -1013,7 +1217,9 @@ export const api = {
     call<{ status: ShelfStatus }>(`/novels/${id}/submit`, { method: 'POST' }),
 
   shelfChapters: (id: string) =>
-    call<{ chapters: ShelfChapter[] }>(`/novels/${id}/chapters`),
+    call<{ chapters: ShelfChapter[] }>(`/novels/${id}/chapters`, {
+      persistTtl: 6 * 3600_000,
+    }),
 
   shelfCreateChapter: (novelId: string, body: { title: string; content?: string }) =>
     call<{ id: string; sort: number }>(`/novels/${novelId}/chapters`, {
@@ -1022,7 +1228,9 @@ export const api = {
     }),
 
   shelfChapter: (novelId: string, chapterId: string) =>
-    call<ShelfChapterDetail>(`/novels/${novelId}/chapters/${chapterId}`),
+    call<ShelfChapterDetail>(`/novels/${novelId}/chapters/${chapterId}`, {
+      persistTtl: 6 * 3600_000,
+    }),
 
   shelfUpdateChapter: (
     novelId: string,
@@ -1064,11 +1272,16 @@ export const api = {
       body: { chapterId, percent },
     }),
 
-  shelfMyNovels: () => call<{ novels: ShelfNovel[] }>('/me/novels'),
+  shelfMyNovels: () =>
+    call<{ novels: ShelfNovel[] }>('/me/novels', { persistTtl: 5 * 60_000 }),
 
-  shelfFavorites: () => call<{ novels: ShelfNovel[] }>('/me/novels/favorites'),
+  shelfFavorites: () =>
+    call<{ novels: ShelfNovel[] }>('/me/novels/favorites', { persistTtl: 5 * 60_000 }),
 
-  shelfContinue: () => call<{ items: ShelfContinueItem[] }>('/me/novels/progress'),
+  shelfContinue: () =>
+    call<{ items: ShelfContinueItem[] }>('/me/novels/progress', {
+      persistTtl: 5 * 60_000,
+    }),
 
   shelfComments: (novelId: string, chapterId: string) =>
     call<{ comments: ShelfComment[] }>(`/novels/${novelId}/chapters/${chapterId}/comments`),

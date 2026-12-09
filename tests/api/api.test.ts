@@ -1455,6 +1455,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.11')
     expect(versions).toContain('1.1.10')
     expect(versions).toContain('1.1.9')
     expect(versions).toContain('1.1.8')

@@ -35,7 +35,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 存储抽象层（D1 驱动，可换 R2/OSS） | ✅ | `server/storage.ts` |
 | 账号列表 LIMIT 500、密钥逐条/批量复制 | ✅ | `Online.tsx` |
 | 首屏优化（内容缓存、路由懒加载） | ✅ | `src/lib/api.ts`、`src/App.tsx` |
-| 接口缓存与加载优化（GET 内存缓存 60 秒、并发合并、写操作自动失效、下拉刷新清缓存、书架/消息预热；服务端关键查询并行化） | ✅ | `src/lib/api.ts`、`src/state/AppContext.tsx`、`server/app.ts` |
+| 接口缓存与加载优化（GET 内存缓存 5 分钟＋本地持久缓存、后台静默刷新、并发合并、按路径失效、下拉刷新清缓存、首屏 health/content 并行、健康检查 5 分钟内复用；服务端关键查询并行化） | ✅ | `src/lib/api.ts`、`src/state/AppContext.tsx`、`server/app.ts` |
 | 液态玻璃底栏（网站） | ❌ 已回滚，勿再动 | 回滚点 tag `glass-stable-2` 是 Android 版本用 |
 
 ## 三、进行中：书架（小说 / 文章区）
@@ -76,7 +76,8 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 ## 五、约定与坑
 
 - 底栏固定 5 个标签：主页 / 成员 / 论坛 / 作品 / 我的；论坛在正中间，进入论坛后中间变成快速发帖。书架从「作品」页顶部的「影视作品 / 书架」切换进入，不要再把书架塞回底栏
-- 后端 GET 有 60 秒内存缓存（消息类 10 秒），写操作会自动清空；下拉刷新会先清缓存再拉
+- 后端 GET 有 5 分钟内存缓存（消息类 10 秒），书架/商城/消息/主页等还会写一份本地持久缓存，先用旧数据再后台刷新；写操作按路径失效，下拉刷新会全清
+- 首屏的 health 与 content 并行；health 成功后在当前标签页复用 5 分钟，避免每次刷新都多等一次
 - 新页面读接口尽量复用 `api` 里的调用，才能吃到缓存和并发合并
 
 - **测试不可删、不可降标准**；每改必跑
