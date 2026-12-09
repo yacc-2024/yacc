@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { renderApp, mockContentFetch, resetAll, seedAdmin } from '../helpers'
 
 beforeEach(() => {
@@ -53,6 +53,28 @@ describe('登录后可访问的路由全部能渲染', () => {
     renderApp([path])
     const found = await screen.findAllByText(expected)
     expect(found.length).toBeGreaterThan(0)
+  })
+})
+
+describe('底栏选中状态', () => {
+  it('在成员页只高亮成员，不会把「我的」也点亮', async () => {
+    renderApp(['/members'])
+    const nav = await screen.findByRole('navigation', { name: '主导航' })
+    expect(within(nav).getByRole('link', { name: '成员' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(within(nav).getByRole('link', { name: '我的' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('在「我的」页只高亮我的', async () => {
+    renderApp(['/me'])
+    const nav = await screen.findByRole('navigation', { name: '主导航' })
+    expect(within(nav).getByRole('link', { name: '我的' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(within(nav).getByRole('link', { name: '成员' })).not.toHaveAttribute('aria-current')
   })
 })
 

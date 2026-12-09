@@ -2,6 +2,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
 import { Avatar } from './ui'
 import { useApp } from '../state/AppContext'
+import { isNavActive } from '../lib/nav'
 
 const ITEMS: Array<{ to: string; label: string; icon: IconName }> = [
   { to: '/', label: '主页', icon: 'home' },
@@ -23,13 +24,7 @@ export function SideNav() {
 
       <nav className="sidenav__list" aria-label="主导航">
         {ITEMS.map((item) => {
-          const active =
-            item.to === '/'
-              ? location.pathname === '/'
-              : item.to === '/works'
-                ? location.pathname.startsWith('/works') ||
-                  location.pathname.startsWith('/shelf')
-                : location.pathname.startsWith(item.to)
+          const active = isNavActive(location.pathname, item.to)
           return (
             <Link
               key={item.to}

@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from './Icon'
+import { isNavActive } from '../lib/nav'
 
 /* ---------------- TabBar ---------------- */
 
@@ -29,12 +30,7 @@ export function TabBar() {
   return (
     <nav className="tabbar" aria-label="主导航">
       {TABS.map((t) => {
-        const active =
-          t.to === '/'
-            ? location.pathname === '/'
-            : t.to === '/works'
-              ? location.pathname.startsWith('/works') || location.pathname.startsWith('/shelf')
-              : location.pathname.startsWith(t.to)
+        const active = isNavActive(location.pathname, t.to)
         const compose = t.to === '/forum' && active
         return (
           <Link
