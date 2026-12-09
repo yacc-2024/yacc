@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { Avatar } from './ui'
 import { Icon } from './Icon'
 import { relativeTime } from '../lib/format'
-import { TitleBadges } from './Badge'
+import { PostBadges } from './PostBadges'
 import type { ForumPost } from '../lib/api'
 
 /** 论坛帖子卡片：主页和列表页共用 */
@@ -31,16 +31,7 @@ export function ForumCard({
           <span>
             <span className="post__name-row">
               <span className="post__name">{post.author}</span>
-              <TitleBadges
-                role={post.badgeKind === 'admin' ? 'admin' : 'visitor'}
-                uid={
-                  post.badgeKind === 'crew' ? 10000 : post.badgeKind === 'member' ? 20000 : null
-                }
-                badgeStyle={post.badgeStyle ?? null}
-                titleStyles={post.titleStyles ?? {}}
-                titles={(post.titles ?? [post.badge]).filter(Boolean) as string[]}
-                shownTitles={((post.shownTitles ?? [post.badge]).filter(Boolean) as string[]).slice(0, 1)}
-              />
+              <PostBadges post={post} />
             </span>
           </span>
         </Link>

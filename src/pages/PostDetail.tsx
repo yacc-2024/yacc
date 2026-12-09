@@ -6,7 +6,7 @@ import { Icon } from '../components/Icon'
 import { Comments } from '../components/Comments'
 import { api, type ForumPost } from '../lib/api'
 import { relativeTime } from '../lib/format'
-import { Badge, type BadgeKind } from '../components/Badge'
+import { PostBadges } from '../components/PostBadges'
 
 export function PostDetail() {
   const { id } = useParams()
@@ -98,11 +98,7 @@ export function PostDetail() {
                   <span>
                     <span className="post__name-row">
                       <span className="post__name">{post.author}</span>
-                      <Badge
-                        kind={(post.badgeKind as BadgeKind) ?? 'guest'}
-                        style={post.badgeStyle}
-                        label={post.badge}
-                      />
+                      <PostBadges post={post} />
                     </span>
                   </span>
                 </Link>
