@@ -35,6 +35,7 @@ const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/me/notifications', /消息/],
   ['/me/history', /观看历史/],
   ['/me/settings', /账号设置/],
+  ['/me/settings/devices', /设备管理/],
   ['/admin', /管理中心/],
   ['/admin/home', /头图/],
   ['/admin/about', /为什么拍/],

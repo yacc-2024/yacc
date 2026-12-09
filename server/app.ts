@@ -120,6 +120,7 @@ interface UserRow {
   skin_vip_until: string | null
   skin_svip_until: string | null
   member_id: string | null
+  primary_device_id: string | null
   perms: string | null
   password_hash: string
   salt: string
@@ -187,7 +188,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-09b'
+const SCHEMA_VERSION = '2026-12-10'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -254,6 +255,9 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN reply_to_name TEXT',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
         'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
+        'ALTER TABLE users ADD COLUMN primary_device_id TEXT',
+        "ALTER TABLE auth_devices ADD COLUMN mode TEXT NOT NULL DEFAULT 'concurrent'",
+        'ALTER TABLE auth_devices ADD COLUMN last_seen_at TEXT',
       ]) {
         try {
           await db.prepare(sql).run()
@@ -262,6 +266,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         }
       }
       await normaliseLegacyUids(db)
+      await backfillPrimaryDevices(db)
       await ensureSuperadmin(db, createSuper)
       await ensureChangelogSeed(db)
       await ensureStoreSeed(db)
@@ -665,6 +670,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.12',
+    date: '2026-12-10',
+    items: [
+      '新设备登录需要已有设备批准，可以选择「同时登录」或「单机登录」',
+      '批准过的设备会被记住，下次登录直接进入，不再重复申请',
+      '注册用的设备成为主设备，可以移除其他设备或把主设备转让出去',
+    ],
+  },
   {
     version: '1.1.11',
     date: '2026-12-09',
@@ -1238,9 +1252,37 @@ async function touchCheckin(db: DB, userId: string): Promise<void> {
     .run()
 }
 
-async function createSession(db: DB, userId: string, device = '', deviceId = ''): Promise<string> {
-  // 默认单设备：新会话建立时把旧会话作废（多设备授权走 login_requests）
-  await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run()
+/**
+ * 设备标识：优先用客户端持久化的随机 ID；老客户端只有设备名时用 name: 前缀兜底。
+ * 这样同一套逻辑可以同时照顾新老数据，也不会把「手机」和「平板」混成一个。
+ */
+function deviceKeyOf(device: string, deviceId: string): string {
+  return deviceId || (device ? `name:${device}` : '')
+}
+
+async function createSession(
+  db: DB,
+  userId: string,
+  device = '',
+  deviceId = '',
+): Promise<string> {
+  // 同一台设备只保留最新会话；其他设备是否保留交给登录/授权流程判断
+  if (deviceId) {
+    await db
+      .prepare('DELETE FROM sessions WHERE user_id = ? AND device_id = ?')
+      .bind(userId, deviceId)
+      .run()
+  } else if (device) {
+    await db
+      .prepare(
+        "DELETE FROM sessions WHERE user_id = ? AND IFNULL(device_id, '') = '' AND IFNULL(device, '') = ?",
+      )
+      .bind(userId, device)
+      .run()
+  } else {
+    // 完全没有设备信息的老登录方式：保持单设备行为
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run()
+  }
   const token = randomHex(32)
   const tokenHash = await sha256Hex(token)
   const expires = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString()
@@ -1252,6 +1294,95 @@ async function createSession(db: DB, userId: string, device = '', deviceId = '')
     .run()
   await touchCheckin(db, userId)
   return token
+}
+
+/** 当前请求来自哪台设备（用会话里的 device_id 还原设备标识） */
+async function currentSessionDevice(
+  db: DB,
+  request: Request,
+): Promise<{ key: string; name: string } | null> {
+  const header = request.headers.get('authorization') ?? ''
+  const raw = header.replace(/^Bearer\s+/i, '').trim()
+  if (!raw) return null
+  const row = await db
+    .prepare('SELECT device_id, device FROM sessions WHERE token_hash = ?')
+    .bind(await sha256Hex(raw))
+    .first<{ device_id: string | null; device: string | null }>()
+  if (!row) return null
+  return {
+    key: row.device_id || (row.device ? `name:${row.device}` : ''),
+    name: row.device ?? '',
+  }
+}
+
+/** 单机模式下，把其他设备全部下线，只保留指定设备 */
+async function dropOtherSessions(db: DB, userId: string, keepKey: string): Promise<void> {
+  if (!keepKey) {
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run()
+    return
+  }
+  await db
+    .prepare(
+      'DELETE FROM sessions WHERE user_id = ? AND (device_id IS NULL OR device_id <> ?)',
+    )
+    .bind(userId, keepKey)
+    .run()
+}
+
+async function upsertAuthDevice(
+  db: DB,
+  userId: string,
+  key: string,
+  name: string,
+  mode: 'primary' | 'concurrent' | 'exclusive',
+): Promise<void> {
+  if (!key) return
+  await db
+    .prepare(
+      `INSERT INTO auth_devices (user_id, device_id, name, mode, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, device_id) DO UPDATE SET
+         name = excluded.name,
+         mode = excluded.mode,
+         last_seen_at = excluded.last_seen_at`,
+    )
+    .bind(userId, key, name, mode, nowIso(), nowIso())
+    .run()
+}
+
+/** 给老账号补主设备：优先用它最早记住/登录过的设备 */
+async function backfillPrimaryDevices(db: DB): Promise<void> {
+  const users = await db
+    .prepare('SELECT id FROM users WHERE primary_device_id IS NULL OR primary_device_id = \'\'')
+    .all<{ id: string }>()
+  for (const user of users) {
+    const known = await db
+      .prepare(
+        `SELECT device_id, name, created_at FROM auth_devices
+         WHERE user_id = ? AND device_id IS NOT NULL AND device_id <> ''
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{ device_id: string; name: string | null; created_at: string }>()
+    let key = known?.device_id ?? ''
+    let name = known?.name ?? ''
+    if (!key) {
+      const session = await db
+        .prepare(
+          `SELECT device_id, device, created_at FROM sessions
+           WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`,
+        )
+        .bind(user.id)
+        .first<{ device_id: string | null; device: string | null; created_at: string }>()
+      if (session) {
+        key = session.device_id || (session.device ? `name:${session.device}` : '')
+        name = session.device ?? ''
+      }
+    }
+    if (!key) continue
+    await db.prepare('UPDATE users SET primary_device_id = ? WHERE id = ?').bind(key, user.id).run()
+    await upsertAuthDevice(db, user.id, key, name, 'primary')
+  }
 }
 
 async function currentUser(db: DB, request: Request): Promise<User | null> {
@@ -1829,6 +1960,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const name = cleanName(body.name)
       const password = cleanPassword(body.password)
       const key = typeof body.key === 'string' ? body.key.trim().toUpperCase() : ''
+      const device = typeof body.device === 'string' ? body.device.slice(0, 40) : ''
+      const deviceId = typeof body.deviceId === 'string' ? body.deviceId.slice(0, 40) : ''
+      const primaryKey = deviceKeyOf(device, deviceId)
       if (!name) return fail('昵称需要 2–12 个字符')
       if (!password) return fail('密码至少 6 位')
 
@@ -1935,7 +2069,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       await db
         .prepare(
-          'INSERT INTO users (id, uid, name, password_hash, salt, role, perms, verified, created_at, signup_ip, member_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO users (id, uid, name, password_hash, salt, role, perms, verified, created_at, signup_ip, member_id, primary_device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           user.id,
@@ -1949,8 +2083,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           nowIso(),
           clientIp(request),
           spec.kind === 'crew' && spec.memberId ? spec.memberId : null,
+          primaryKey || null,
         )
         .run()
+
+      // 注册的这台设备就是主设备，之后它登录不再需要别人批准
+      if (primaryKey) await upsertAuthDevice(db, user.id, primaryKey, device, 'primary')
 
       if (keyRow) {
         await db
@@ -1981,7 +2119,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         }
       }
 
-      const token = await createSession(db, user.id)
+      const token = await createSession(db, user.id, device, primaryKey)
       return ok({ token, user })
     }
 
@@ -1997,61 +2135,122 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!row) return fail('没有这个账号', 401)
       const passed = await verifyPassword(password, row.salt, row.password_hash)
       if (!passed) return fail('密码不对，再试一次', 401)
+
       const device = typeof body.device === 'string' ? body.device.slice(0, 40) : ''
       const deviceId = typeof body.deviceId === 'string' ? body.deviceId.slice(0, 40) : ''
-      const replace = body.replace === true
+      const deviceKey = deviceKeyOf(device, deviceId)
 
-      // 这台设备之前被批准过，直接放行
-      const known = deviceId
-        ? await db
-            .prepare('SELECT 1 AS x FROM auth_devices WHERE user_id = ? AND device_id = ?')
-            .bind(row.id, deviceId)
-            .first<{ x: number }>()
-        : null
+      // 老客户端完全没有设备信息时，保持原来的单设备行为
+      if (!deviceKey) {
+        const token = await createSession(db, row.id, device, '')
+        return ok({ token, user: toUser(row) })
+      }
 
-      // 已经有「别的设备」在线，且没有要求顶掉
-      // 同一台设备重复登录（比如换了浏览器）不拦截，直接替换
-      const active = await db
-        .prepare(
-          "SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ? AND IFNULL(device, '') <> ?",
-        )
-        .bind(row.id, nowIso(), device)
-        .first<{ n: number }>()
-
-      if (Number(active?.n ?? 0) > 0 && !replace && !known) {
-        // 复用同一个设备上一次的申请，避免重复点登录堆积
-        const existing = await db
+      // 第一次登录/老账号迁移：把这台设备定为主设备
+      let primaryKey = row.primary_device_id ?? ''
+      if (!primaryKey) {
+        const known = await db
           .prepare(
-            "SELECT id FROM login_requests WHERE user_id = ? AND status = 'pending' AND device = ? ORDER BY created_at DESC LIMIT 1",
+            `SELECT device_id FROM auth_devices
+             WHERE user_id = ? AND device_id IS NOT NULL AND device_id <> ''
+             ORDER BY created_at DESC LIMIT 1`,
           )
-          .bind(row.id, device)
-          .first<{ id: string }>()
-
-        let requestId = existing?.id
-        if (!requestId) {
-          requestId = randomHex(8)
-          await db
-            .prepare(
-              'INSERT INTO login_requests (id, user_id, device, device_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-            )
-            .bind(requestId, row.id, device, deviceId, 'pending', nowIso())
-            .run()
-        }
-
-        return json(
-          {
-            ok: false,
-            error: '这个账号正在另一台设备上使用',
-            code: 'need_authorize',
-            requestId,
-            user: toUser(row),
-          },
-          409,
+          .bind(row.id)
+          .first<{ device_id: string }>()
+        primaryKey = known?.device_id || deviceKey
+        await db
+          .prepare('UPDATE users SET primary_device_id = ? WHERE id = ?')
+          .bind(primaryKey, row.id)
+          .run()
+        await upsertAuthDevice(
+          db,
+          row.id,
+          primaryKey,
+          primaryKey === deviceKey ? device : '',
+          'primary',
         )
       }
 
-      const token = await createSession(db, row.id, device, deviceId)
-      return ok({ token, user: toUser(row) })
+      // 主设备：永远直接放行，不需要任何人批准
+      if (deviceKey === primaryKey) {
+        await upsertAuthDevice(db, row.id, deviceKey, device, 'primary')
+        const token = await createSession(db, row.id, device, deviceKey)
+        return ok({ token, user: toUser(row) })
+      }
+
+      // 被批准并记住过的设备：直接放行；单机设备登录时把其他设备挤掉
+      const trusted = await db
+        .prepare('SELECT mode FROM auth_devices WHERE user_id = ? AND device_id = ?')
+        .bind(row.id, deviceKey)
+        .first<{ mode: string }>()
+      if (trusted) {
+        if (trusted.mode === 'exclusive') {
+          await dropOtherSessions(db, row.id, deviceKey)
+          await upsertAuthDevice(db, row.id, deviceKey, device, 'exclusive')
+        } else {
+          await upsertAuthDevice(
+            db,
+            row.id,
+            deviceKey,
+            device,
+            trusted.mode === 'primary' ? 'primary' : 'concurrent',
+          )
+        }
+        const token = await createSession(db, row.id, device, deviceKey)
+        return ok({ token, user: toUser(row) })
+      }
+
+      // 没有在线设备时，没人能批准；直接信任这台设备，避免账号被锁死
+      const sessions = await db
+        .prepare('SELECT device_id, device FROM sessions WHERE user_id = ? AND expires_at > ?')
+        .bind(row.id, nowIso())
+        .all<{ device_id: string | null; device: string | null }>()
+      const others = sessions.filter((r) => {
+        const key = r.device_id || (r.device ? `name:${r.device}` : '')
+        return key !== deviceKey
+      })
+      if (others.length === 0) {
+        await upsertAuthDevice(db, row.id, deviceKey, device, 'concurrent')
+        const token = await createSession(db, row.id, device, deviceKey)
+        return ok({ token, user: toUser(row) })
+      }
+
+      // 有别的设备在线：发一条等待授权的申请
+      const existing = await db
+        .prepare(
+          "SELECT id, created_at FROM login_requests WHERE user_id = ? AND status = 'pending' AND device_id = ? ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(row.id, deviceKey)
+        .first<{ id: string; created_at: string }>()
+      let requestId = ''
+      if (existing && Date.now() - new Date(existing.created_at).getTime() <= 300_000) {
+        requestId = existing.id
+      } else {
+        if (existing) {
+          await db
+            .prepare("UPDATE login_requests SET status = 'expired' WHERE id = ?")
+            .bind(existing.id)
+            .run()
+        }
+        requestId = randomHex(8)
+        await db
+          .prepare(
+            'INSERT INTO login_requests (id, user_id, device, device_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .bind(requestId, row.id, device, deviceKey, 'pending', nowIso())
+          .run()
+      }
+
+      return json(
+        {
+          ok: false,
+          error: '这台设备还没有获得登录授权',
+          code: 'need_authorize',
+          requestId,
+          user: toUser(row),
+        },
+        409,
+      )
     }
 
     /* ---------- 授权登录 ---------- */
@@ -2082,9 +2281,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!who) return fail('未登录', 401)
       const rows = await db
         .prepare(
-          "SELECT id, device, created_at FROM login_requests WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 10",
+          "SELECT id, device, created_at FROM login_requests WHERE user_id = ? AND status = 'pending' AND created_at > ? ORDER BY created_at DESC LIMIT 10",
         )
-        .bind(who.id)
+        .bind(who.id, new Date(Date.now() - 300_000).toISOString())
         .all<{ id: string; device: string | null; created_at: string }>()
       return ok({
         requests: rows.map((r) => ({
@@ -2123,30 +2322,21 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
       if (action !== 'approve') return fail('参数不对')
 
-      // 批准：记住这台设备，以后同一设备登录不再需要授权
-      if (req.device_id) {
-        await db
-          .prepare(
-            'INSERT INTO auth_devices (user_id, device_id, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, device_id) DO UPDATE SET name = excluded.name',
-          )
-          .bind(who.id, req.device_id, req.device ?? '', nowIso())
-          .run()
+      // 两种授权：同时登录保留所有设备；单机登录只留新设备
+      const mode = body.mode === 'exclusive' ? 'exclusive' : 'concurrent'
+      const deviceKey = req.device_id || (req.device ? `name:${req.device}` : '')
+      if (mode === 'exclusive') {
+        await dropOtherSessions(db, who.id, deviceKey)
       }
+      // 记住这台设备，以后同一设备登录不再需要授权
+      await upsertAuthDevice(db, who.id, deviceKey, req.device ?? '', mode)
 
-      const token = randomHex(32)
-      const tokenHash = await sha256Hex(token)
-      const expires = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString()
-      await db
-        .prepare(
-          'INSERT INTO sessions (token_hash, user_id, device, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
-        )
-        .bind(tokenHash, who.id, req.device ?? '', nowIso(), expires)
-        .run()
+      const token = await createSession(db, who.id, req.device ?? '', deviceKey)
       await db
         .prepare("UPDATE login_requests SET status = 'approved', token = ? WHERE id = ?")
         .bind(token, req.id)
         .run()
-      return ok()
+      return ok({ mode })
     }
 
     /* ---------- 已登录设备 ---------- */
@@ -2155,46 +2345,161 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const who = await currentUser(db, request)
       if (!who) return fail('未登录', 401)
 
-      const rows = await db
-        .prepare(
-          'SELECT device, device_id, created_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC',
-        )
-        .bind(who.id, nowIso())
-        .all<{
-          device: string | null
-          device_id: string | null
-          created_at: string
-          expires_at: string
-        }>()
+      const [rows, devices, primaryRow, mine] = await Promise.all([
+        db
+          .prepare(
+            'SELECT device, device_id, created_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC',
+          )
+          .bind(who.id, nowIso())
+          .all<{
+            device: string | null
+            device_id: string | null
+            created_at: string
+            expires_at: string
+          }>(),
+        db
+          .prepare('SELECT device_id, name, mode, created_at, last_seen_at FROM auth_devices WHERE user_id = ?')
+          .bind(who.id)
+          .all<{
+            device_id: string
+            name: string | null
+            mode: string
+            created_at: string
+            last_seen_at: string | null
+          }>(),
+        db
+          .prepare('SELECT primary_device_id FROM users WHERE id = ?')
+          .bind(who.id)
+          .first<{ primary_device_id: string | null }>(),
+        currentSessionDevice(db, request),
+      ])
 
-      // 同一个设备可能有多条会话，按设备合并，只留最新一条
-      const seen = new Map<string, { key: string; name: string; createdAt: string }>()
-      for (const r of rows) {
-        const key = r.device_id || r.device || 'unknown'
-        if (seen.has(key)) continue
-        seen.set(key, {
-          key,
-          name: r.device || '未知设备',
-          createdAt: r.created_at,
+      const primaryKey = primaryRow?.primary_device_id ?? ''
+      const currentKey = mine?.key ?? ''
+      const byKey = new Map<
+        string,
+        {
+          key: string
+          name: string
+          mode: string
+          createdAt: string
+          lastSeenAt: string | null
+          online: boolean
+        }
+      >()
+
+      for (const device of devices) {
+        byKey.set(device.device_id, {
+          key: device.device_id,
+          name: device.name ?? '',
+          mode: device.mode,
+          createdAt: device.created_at,
+          lastSeenAt: device.last_seen_at,
+          online: false,
         })
       }
 
-      const header = request.headers.get('authorization') ?? ''
-      const raw = header.replace(/^Bearer\s+/i, '').trim()
-      const mine = raw
-        ? await db
-            .prepare('SELECT device_id, device FROM sessions WHERE token_hash = ?')
-            .bind(await sha256Hex(raw))
-            .first<{ device_id: string | null; device: string | null }>()
-        : null
-      const myKey = mine?.device_id || mine?.device || ''
+      for (const r of rows) {
+        const key = r.device_id || (r.device ? `name:${r.device}` : 'unknown')
+        const prev = byKey.get(key)
+        byKey.set(key, {
+          key,
+          name: r.device || prev?.name || '未知设备',
+          mode: key === primaryKey ? 'primary' : (prev?.mode ?? 'concurrent'),
+          createdAt: prev?.createdAt ?? r.created_at,
+          lastSeenAt: r.created_at,
+          online: true,
+        })
+      }
+
+      if (primaryKey && !byKey.has(primaryKey)) {
+        byKey.set(primaryKey, {
+          key: primaryKey,
+          name: mine?.key === primaryKey ? mine.name : '主设备',
+          mode: 'primary',
+          createdAt: nowIso(),
+          lastSeenAt: null,
+          online: false,
+        })
+      }
+
+      const list = Array.from(byKey.values())
+        .map((item) => ({
+          ...item,
+          current: item.key === currentKey,
+          primary: item.key === primaryKey,
+          trusted: item.key === primaryKey || devices.some((d) => d.device_id === item.key),
+        }))
+        .sort((a, b) => {
+          if (a.primary !== b.primary) return a.primary ? -1 : 1
+          if (a.current !== b.current) return a.current ? -1 : 1
+          if (a.online !== b.online) return a.online ? -1 : 1
+          return b.createdAt.localeCompare(a.createdAt)
+        })
 
       return ok({
-        sessions: Array.from(seen.values()).map((s) => ({
-          ...s,
-          current: s.key === myKey,
-        })),
+        sessions: list,
+        mePrimary: Boolean(currentKey && currentKey === primaryKey),
+        meKey: currentKey,
       })
+    }
+
+    if (path === '/auth/primary-device' && method === 'POST') {
+      const who = await currentUser(db, request)
+      if (!who) return fail('未登录', 401)
+      const current = await currentSessionDevice(db, request)
+      const primaryRow = await db
+        .prepare('SELECT primary_device_id FROM users WHERE id = ?')
+        .bind(who.id)
+        .first<{ primary_device_id: string | null }>()
+      const primaryKey = primaryRow?.primary_device_id ?? ''
+      if (!current?.key || current.key !== primaryKey) {
+        return fail('只有主设备可以转让主设备', 403)
+      }
+
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const targetKey = String(body.deviceId ?? body.key ?? '').trim().slice(0, 80)
+      if (!targetKey) return fail('参数不对')
+      if (targetKey === current.key) return fail('这台已经是主设备了', 400)
+
+      const known = await db
+        .prepare('SELECT name FROM auth_devices WHERE user_id = ? AND device_id = ?')
+        .bind(who.id, targetKey)
+        .first<{ name: string | null }>()
+      const session = known
+        ? null
+        : await db
+            .prepare(
+              'SELECT device FROM sessions WHERE user_id = ? AND (device_id = ? OR device = ?) LIMIT 1',
+            )
+            .bind(
+              who.id,
+              targetKey,
+              targetKey.startsWith('name:') ? targetKey.slice(5) : targetKey,
+            )
+            .first<{ device: string | null }>()
+      if (!known && !session) return fail('找不到这台设备', 404)
+
+      await db
+        .prepare('UPDATE users SET primary_device_id = ? WHERE id = ?')
+        .bind(targetKey, who.id)
+        .run()
+      await upsertAuthDevice(
+        db,
+        who.id,
+        targetKey,
+        known?.name ?? session?.device ?? '',
+        'primary',
+      )
+      if (primaryKey) {
+        const old = await db
+          .prepare('SELECT name FROM auth_devices WHERE user_id = ? AND device_id = ?')
+          .bind(who.id, primaryKey)
+          .first<{ name: string | null }>()
+        await upsertAuthDevice(db, who.id, primaryKey, old?.name ?? current.name ?? '', 'concurrent')
+      }
+      return ok({ primaryDeviceId: targetKey })
     }
 
     const dropDevice = /^\/auth\/devices\/(.+)$/.exec(path)
@@ -2204,25 +2509,40 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const key = decodeURIComponent(dropDevice[1])
       if (!key) return fail('参数不对')
 
-      // 不能把手里的这台设备踢掉
-      const header = request.headers.get('authorization') ?? ''
-      const raw = header.replace(/^Bearer\s+/i, '').trim()
-      const mine = raw
-        ? await db
-            .prepare('SELECT device_id, device FROM sessions WHERE token_hash = ?')
-            .bind(await sha256Hex(raw))
-            .first<{ device_id: string | null; device: string | null }>()
-        : null
-      const myKey = mine?.device_id || mine?.device || ''
-      if (key === myKey) return fail('不能删除当前设备', 400)
+      const [current, primaryRow] = await Promise.all([
+        currentSessionDevice(db, request),
+        db
+          .prepare('SELECT primary_device_id FROM users WHERE id = ?')
+          .bind(who.id)
+          .first<{ primary_device_id: string | null }>(),
+      ])
+      const primaryKey = primaryRow?.primary_device_id ?? ''
+      if (!current?.key || current.key !== primaryKey) {
+        return fail('只有主设备可以管理设备', 403)
+      }
+      if (key === current.key) return fail('不能删除当前设备', 400)
+      if (key === primaryKey) return fail('主设备需要先转让才能删除', 400)
 
-      await db
-        .prepare('DELETE FROM sessions WHERE user_id = ? AND (device_id = ? OR device = ?)')
-        .bind(who.id, key, key)
-        .run()
+      if (key.startsWith('name:')) {
+        await db
+          .prepare(
+            'DELETE FROM sessions WHERE user_id = ? AND (device_id = ? OR (device_id IS NULL AND device = ?))',
+          )
+          .bind(who.id, key, key.slice(5))
+          .run()
+      } else {
+        await db
+          .prepare('DELETE FROM sessions WHERE user_id = ? AND (device_id = ? OR device = ?)')
+          .bind(who.id, key, key)
+          .run()
+      }
       await db
         .prepare('DELETE FROM auth_devices WHERE user_id = ? AND (device_id = ? OR name = ?)')
         .bind(who.id, key, key)
+        .run()
+      await db
+        .prepare('DELETE FROM login_requests WHERE user_id = ? AND device_id = ?')
+        .bind(who.id, key)
         .run()
       return ok()
     }
@@ -2246,6 +2566,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const code = typeof body.code === 'string' ? body.code.trim() : ''
       const name = cleanName(body.name)
       const password = cleanPassword(body.password)
+      const device = typeof body.device === 'string' ? body.device.slice(0, 40) : ''
+      const deviceId = typeof body.deviceId === 'string' ? body.deviceId.slice(0, 40) : ''
+      const primaryKey = deviceKeyOf(device, deviceId)
       if (!env.adminCode) return fail('服务端没有配置管理员口令', 500)
       if (code !== env.adminCode) return fail('激活口令不对', 401)
       if (!name) return fail('昵称需要 2–12 个字符')
@@ -2289,10 +2612,11 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
       await db
         .prepare(
-          'INSERT INTO users (id, uid, name, password_hash, salt, role, verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO users (id, uid, name, password_hash, salt, role, verified, created_at, primary_device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .bind(user.id, uid, name, passwordHash, salt, 'superadmin', 1, nowIso())
+        .bind(user.id, uid, name, passwordHash, salt, 'superadmin', 1, nowIso(), primaryKey || null)
         .run()
+      if (primaryKey) await upsertAuthDevice(db, user.id, primaryKey, device, 'primary')
 
       // 顺手生成第一批密钥，省得注册完还要再点一次
       const seed = await issueKeys(
@@ -2304,7 +2628,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         '初始认证密钥',
         user.id,
       )
-      const token = await createSession(db, user.id)
+      const token = await createSession(db, user.id, device, primaryKey)
       return ok({ token, user, keys: seed })
     }
 

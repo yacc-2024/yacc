@@ -6468,3 +6468,100 @@ html[data-motion="performance"] .ptr__spinner--busy {
   font-weight: 600;
   box-shadow: var(--shadow-card);
 }
+
+/* 设备管理：主设备 / 授权方式 */
+.device-me {
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-weak);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.device-row {
+  align-items: flex-start;
+}
+
+.device-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--control-bg);
+  color: var(--text-2);
+}
+
+.device-icon--primary {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.device-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.title-chip--accent {
+  background: var(--accent-weak);
+  color: var(--accent);
+}
+
+.device-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.device-choice__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--control-bg);
+  text-align: left;
+  color: var(--text);
+}
+
+.device-choice__item--danger {
+  background: rgba(192, 57, 43, 0.08);
+}
+
+.device-choice__title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.device-choice__desc {
+  font-size: var(--fs-tag);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.device-hint {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: var(--r-sm);
+  background: var(--bg-group);
+  border: 1px solid var(--line);
+  font-size: var(--fs-tag);
+  line-height: 1.75;
+  color: var(--text-2);
+}
+
+.device-hint p {
+  margin: 0;
+}
+
+.device-hint p + p {
+  margin-top: 6px;
+}

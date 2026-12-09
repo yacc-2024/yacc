@@ -184,14 +184,17 @@ export function Login() {
         <div className="auth__form">
           <div className="card" style={{ padding: 18 }}>
             <p className="t-body" style={{ fontWeight: 600 }}>
-              这个账号正在另一台设备上使用
+              这台设备还没有获得登录授权
             </p>
-            <p className="t-caption faint" style={{ marginTop: 6, lineHeight: 1.6 }}>
+            <p className="t-caption faint" style={{ marginTop: 6, lineHeight: 1.7 }}>
               {pendingState === 'pending'
-                ? '已经向那台设备发送申请。打开那台设备，在「我的 → 账号设置 → 设备管理」里点「批准」，这里就会自动登录。'
+                ? '已经向正在使用这个账号的设备发送申请。打开那台设备，在「我的 → 账号设置 → 设备管理」里选择「同时登录」或「单机登录」，这里就会自动登录。'
                 : pendingState === 'denied'
                   ? '另一台设备拒绝了这次登录。'
                   : '申请超时了，重新试一次吧。'}
+            </p>
+            <p className="t-caption faint" style={{ marginTop: 8, lineHeight: 1.7 }}>
+              批准一次之后，这台设备会被记住，下次登录不再需要申请。
             </p>
             {pendingState === 'pending' ? (
               <p className="t-caption" style={{ marginTop: 12, color: 'var(--accent)' }}>
@@ -202,21 +205,6 @@ export function Login() {
 
           <button
             type="button"
-            className="btn btn--primary btn--block"
-            style={{ marginTop: 14 }}
-            onClick={async () => {
-              try {
-                await signIn(name, password, { replace: true })
-                await finish()
-              } catch (err) {
-                setError(err instanceof Error ? err.message : '登录失败')
-              }
-            }}
-          >
-            直接顶掉原设备登录
-          </button>
-          <button
-            type="button"
             className="btn btn--ghost btn--block"
             style={{ marginTop: 8 }}
             onClick={() => {
@@ -224,7 +212,7 @@ export function Login() {
               setPendingState('pending')
             }}
           >
-            取消
+            {pendingState === 'pending' ? '取消申请' : '重新登录'}
           </button>
         </div>
       ) : (

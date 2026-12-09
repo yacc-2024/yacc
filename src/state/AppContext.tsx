@@ -104,11 +104,7 @@ interface AppContextValue {
   discardDraft: () => Promise<void>
   restoreMyDraft: () => Promise<void>
   publishToServer: () => Promise<number>
-  signIn: (
-    name: string,
-    password: string,
-    options?: { replace?: boolean },
-  ) => Promise<void>
+  signIn: (name: string, password: string) => Promise<void>
   /** 授权通过后，用服务端发来的令牌直接登录 */
   adoptToken: (token: string) => Promise<void>
   signUp: (key: string, name: string, password: string) => Promise<void>
@@ -477,13 +473,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /* ---------------- 账号 ---------------- */
 
-  const signIn = useCallback(async (
-    name: string,
-    password: string,
-    options?: { replace?: boolean },
-  ) => {
+  const signIn = useCallback(async (name: string, password: string) => {
     if (modeRef.current === 'online') {
-      const res = await api.login(name, password, options)
+      const res = await api.login(name, password)
       setToken(res.token)
       cacheUser(res.user)
       setAccount(res.user)

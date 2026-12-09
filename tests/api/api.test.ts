@@ -1263,20 +1263,6 @@ describe('多设备授权登录（v1.4.0）', () => {
     expect(status.body.data.token).toBeNull()
   })
 
-  it('直接顶掉时不需要授权', async () => {
-    const token = await bootstrapAdmin()
-    await makeKey(token)
-    await call('POST', '/auth/login', { name: '导演', password: 'abc123', device: '手机A' })
-    const b = await call('POST', '/auth/login', {
-      name: '导演',
-      password: 'abc123',
-      device: '手机B',
-      replace: true,
-    })
-    expect(b.status).toBe(200)
-    expect(b.body.data.token).toBeTruthy()
-  })
-
   it('能看到当前登录的设备', async () => {
     const token = await bootstrapAdmin()
     await makeKey(token)
@@ -1343,6 +1329,172 @@ describe('设备记忆与下线（v1.5.0）', () => {
       (await call('DELETE', `/auth/devices/${encodeURIComponent(cur.key)}`, undefined, a.body.data.token))
         .status,
     ).toBe(400)
+  })
+})
+
+describe('主设备与登录授权（v2.0）', () => {
+  it('注册时用的设备成为主设备，登录无需授权', async () => {
+    const admin = await bootstrapAdmin()
+    const key = await makeKey(admin, 'visitor')
+    const reg = await call('POST', '/auth/register', {
+      name: '主设备用户',
+      password: 'abc123',
+      key,
+      device: '手机A',
+      deviceId: 'dev-main',
+    })
+    expect(reg.status).toBe(200)
+    const token = reg.body.data.token
+
+    const list = await call('GET', '/auth/sessions', undefined, token)
+    expect(list.body.data.mePrimary).toBe(true)
+    const current = list.body.data.sessions.find((s: { current: boolean }) => s.current)
+    expect(current.primary).toBe(true)
+    expect(current.deviceId ?? current.key).toBe('dev-main')
+  })
+
+  it('同时登录：批准后两台设备都在线，并记住新设备', async () => {
+    const admin = await bootstrapAdmin()
+    await makeKey(admin)
+    const a = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机A', deviceId: 'dev-a',
+    })
+    expect(a.status).toBe(200)
+    const b = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机B', deviceId: 'dev-b',
+    })
+    expect(b.status).toBe(409)
+    expect(b.body.code).toBe('need_authorize')
+
+    const approved = await call(
+      'POST',
+      `/auth/requests/${b.body.requestId}`,
+      { action: 'approve', mode: 'concurrent' },
+      a.body.data.token,
+    )
+    expect(approved.status).toBe(200)
+
+    const bToken = (await call('GET', `/auth/request-status?id=${b.body.requestId}`)).body.data.token
+    expect((await call('GET', '/auth/me', undefined, a.body.data.token)).status).toBe(200)
+    expect((await call('GET', '/auth/me', undefined, bToken)).status).toBe(200)
+
+    // 记住设备：再次登录直接成功
+    const again = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机B', deviceId: 'dev-b',
+    })
+    expect(again.status).toBe(200)
+  })
+
+  it('单机登录：批准后只保留新设备，旧设备全部下线', async () => {
+    const admin = await bootstrapAdmin()
+    await makeKey(admin)
+    const a = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机A', deviceId: 'dev-a',
+    })
+    const b = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '平板B', deviceId: 'dev-b',
+    })
+    const tokenB = await call(
+      'POST',
+      `/auth/requests/${b.body.requestId}`,
+      { action: 'approve', mode: 'exclusive' },
+      a.body.data.token,
+    )
+    expect(tokenB.status).toBe(200)
+
+    const bToken = (await call('GET', `/auth/request-status?id=${b.body.requestId}`)).body.data.token
+    expect((await call('GET', '/auth/me', undefined, a.body.data.token)).status).toBe(401)
+    expect((await call('GET', '/auth/me', undefined, bToken)).status).toBe(200)
+  })
+
+  it('单机设备被记住后，下次登录仍会把其他设备挤下线', async () => {
+    const admin = await bootstrapAdmin()
+    await makeKey(admin)
+    const a = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机A', deviceId: 'dev-a',
+    })
+    const b = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '平板B', deviceId: 'dev-b',
+    })
+    await call(
+      'POST',
+      `/auth/requests/${b.body.requestId}`,
+      { action: 'approve', mode: 'exclusive' },
+      a.body.data.token,
+    )
+    const bToken = (await call('GET', `/auth/request-status?id=${b.body.requestId}`)).body.data.token
+
+    // 主设备重新登录（主设备永远直接放行）
+    const aAgain = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机A', deviceId: 'dev-a',
+    })
+    expect(aAgain.status).toBe(200)
+
+    // 单机设备再次登录：把刚登录的主设备挤下线
+    const bAgain = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '平板B', deviceId: 'dev-b',
+    })
+    expect(bAgain.status).toBe(200)
+    expect((await call('GET', '/auth/me', undefined, aAgain.body.data.token)).status).toBe(401)
+    expect((await call('GET', '/auth/me', undefined, bAgain.body.data.token)).status).toBe(200)
+    expect((await call('GET', '/auth/me', undefined, bToken)).status).toBe(401)
+  })
+
+  it('主设备可以转让，转让后旧设备不能再管理', async () => {
+    const admin = await bootstrapAdmin()
+    await makeKey(admin)
+    const a = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机A', deviceId: 'dev-a',
+    })
+    const b = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '平板B', deviceId: 'dev-b',
+    })
+    await call(
+      'POST',
+      `/auth/requests/${b.body.requestId}`,
+      { action: 'approve', mode: 'concurrent' },
+      a.body.data.token,
+    )
+    const bToken = (await call('GET', `/auth/request-status?id=${b.body.requestId}`)).body.data.token
+
+    const transfer = await call(
+      'POST',
+      '/auth/primary-device',
+      { deviceId: 'dev-b' },
+      a.body.data.token,
+    )
+    expect(transfer.status).toBe(200)
+    expect(transfer.body.data.primaryDeviceId).toBe('dev-b')
+
+    const bList = await call('GET', '/auth/sessions', undefined, bToken)
+    expect(bList.body.data.mePrimary).toBe(true)
+
+    // 旧主设备已经不能移除新主设备
+    const denied = await call('DELETE', '/auth/devices/dev-b', undefined, a.body.data.token)
+    expect(denied.status).toBe(403)
+
+    // 新主设备可以移除旧设备
+    const removed = await call('DELETE', '/auth/devices/dev-a', undefined, bToken)
+    expect(removed.status).toBe(200)
+    expect((await call('GET', '/auth/me', undefined, a.body.data.token)).status).toBe(401)
+  })
+
+  it('没有在线设备时，新设备可以直接登录并被记住', async () => {
+    const admin = await bootstrapAdmin()
+    await makeKey(admin)
+    const a = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机A', deviceId: 'dev-a',
+    })
+    await call('DELETE', '/auth/session', undefined, a.body.data.token)
+    // 测试辅助函数激活管理员时也留了一条无设备会话，清掉才算真的没有在线设备
+    await env.db.prepare('DELETE FROM sessions').run()
+
+    const b = await call('POST', '/auth/login', {
+      name: '导演', password: 'abc123', device: '手机B', deviceId: 'dev-b',
+    })
+    expect(b.status).toBe(200)
+    const list = await call('GET', '/auth/sessions', undefined, b.body.data.token)
+    expect(list.body.data.sessions.some((s: { current: boolean }) => s.current)).toBe(true)
   })
 })
 
@@ -1455,6 +1607,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.12')
     expect(versions).toContain('1.1.11')
     expect(versions).toContain('1.1.10')
     expect(versions).toContain('1.1.9')

@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（133 个）+ `tests/integration`（101 个），共 234 个 |
+| 测试 | Vitest：`tests/api`（138 个）+ `tests/integration`（102 个），共 240 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
@@ -27,7 +27,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 模块 | 状态 | 关键位置 |
 | --- | --- | --- |
 | 主页 / 成员 / 论坛 / 作品 / 我的 | ✅ | `src/pages/` |
-| 登录注册、密钥、设备管理 | ✅ | `server/app.ts` `/auth/*`、`/keys` |
+| 登录注册、密钥、设备管理（主设备 / 同时登录 / 单机登录 / 设备记忆 / 主设备转让） | ✅ | `server/app.ts` `/auth/*`、`src/pages/Devices.tsx`、`docs/login-devices.md` |
 | 管理员后台（内容、成员、作品、数据、账号、评论、更新日志） | ✅ | `src/pages/admin/` |
 | 积分、等级、商城、任务、头像框、铭牌、称号 | ✅ | `POINT_RULES`、`/admin/*` |
 | 合作伙伴（原赞助）主页皮肤、年份区间 | ✅ | `src/pages/Sponsors.tsx` |
@@ -86,6 +86,8 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 - `SCHEMA_VERSION` 每次加列都要升级，否则线上跳过迁移
 - 推送若被拒：`git fetch` → `git rebase origin/main` → 再推；必要时 `--force`
 - 后台入口权限：`users:edit`（系统消息）、`content:publish`（内容/商品/任务）
+- 登录设备：注册设备是主设备；新设备需要已有设备批准，批准时选同时登录/单机登录；授权过即记住；主设备可移除设备、可转让，不能删自己
+- 设备身份用浏览器本地 `deviceId`，不用 IP；老数据用 `name:设备名` 兜底；说明见 `docs/login-devices.md`
 - 管理员账号：`yacc-admin`（超级管理员，密码由 `ensureSuperadmin` 管理）
 
 ## 六、下一步第一件事

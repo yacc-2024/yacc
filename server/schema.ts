@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
   privacy TEXT,
   title_styles TEXT,
   member_id TEXT,
+  primary_device_id TEXT,
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'visitor',
@@ -39,7 +40,9 @@ CREATE TABLE IF NOT EXISTS auth_devices (
   user_id TEXT NOT NULL,
   device_id TEXT NOT NULL,
   name TEXT,
+  mode TEXT NOT NULL DEFAULT 'concurrent',
   created_at TEXT NOT NULL,
+  last_seen_at TEXT,
   PRIMARY KEY (user_id, device_id)
 );
 

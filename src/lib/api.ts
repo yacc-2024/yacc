@@ -754,34 +754,55 @@ export const api = {
     return fresh
   },
 
-  login: (name: string, password: string, options?: { replace?: boolean; device?: string }) =>
+  login: (name: string, password: string) =>
     call<{ token: string; user: SessionUser }>('/auth/login', {
       method: 'POST',
-      body: {
-        name,
-        password,
-        replace: options?.replace ?? false,
-        device: options?.device ?? deviceLabel(),
-        deviceId: deviceId(),
-      },
+      body: { name, password, device: deviceLabel(), deviceId: deviceId() },
     }),
 
   requestStatus: (id: string) =>
     call<{ status: string; token: string | null }>(`/auth/request-status?id=${encodeURIComponent(id)}`),
 
   authRequests: () =>
-    call<{ requests: Array<{ id: string; device: string; createdAt: string }> }>('/auth/requests'),
+    call<{
+      requests: Array<{ id: string; device: string; deviceId?: string; createdAt: string }>
+    }>('/auth/requests'),
 
-  decideRequest: (id: string, action: 'approve' | 'deny') =>
-    call<Record<string, never>>(`/auth/requests/${id}`, { method: 'POST', body: { action } }),
+  decideRequest: (
+    id: string,
+    action: 'approve' | 'deny',
+    mode: 'concurrent' | 'exclusive' = 'concurrent',
+  ) =>
+    call<Record<string, never>>(`/auth/requests/${id}`, {
+      method: 'POST',
+      body: { action, mode },
+    }),
 
   sessions: () =>
     call<{
-      sessions: Array<{ key: string; name: string; createdAt: string; current: boolean }>
+      sessions: Array<{
+        key: string
+        name: string
+        mode: 'primary' | 'concurrent' | 'exclusive' | string
+        current: boolean
+        primary: boolean
+        trusted: boolean
+        online: boolean
+        createdAt: string
+        lastSeenAt: string | null
+      }>
+      mePrimary: boolean
+      meKey: string
     }>('/auth/sessions'),
 
   removeDevice: (key: string) =>
     call<Record<string, never>>(`/auth/devices/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
+  transferPrimary: (key: string) =>
+    call<{ primaryDeviceId: string }>('/auth/primary-device', {
+      method: 'POST',
+      body: { deviceId: key },
+    }),
 
   revokeCurrentSession: () =>
     call<Record<string, never>>('/auth/session', { method: 'DELETE' }),
