@@ -198,11 +198,6 @@ export function UserProfile() {
                         : '关注'}
                   </button>
                 ) : null}
-                {!user.isMe ? (
-                  <div style={{ textAlign: 'center', marginTop: 8 }}>
-                    <ReportButton targetType="user" targetId={user.userId} label="举报用户" />
-                  </div>
-                ) : null}
               </div>
             </div>
 
@@ -354,6 +349,12 @@ export function UserProfile() {
                   ))}
                 </div>
               </section>
+            ) : null}
+
+            {!user.isMe ? (
+              <div className="report-row">
+                <ReportButton targetType="user" targetId={user.userId} label="举报用户" />
+              </div>
             ) : null}
 
           </>

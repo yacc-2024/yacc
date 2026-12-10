@@ -695,6 +695,13 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.23',
+    date: '2026-12-11',
+    items: [
+      '用户主页的「举报用户」移到页面最下方，不再挤在关注按钮下面影响文字排布',
+    ],
+  },
+  {
     version: '1.1.22',
     date: '2026-12-11',
     items: [
