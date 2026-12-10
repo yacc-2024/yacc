@@ -7005,3 +7005,34 @@ html[data-legacy="1"] .app {
   font-size: var(--fs-tag);
   line-height: 1.6;
 }
+
+/* Word 导入预览 */
+.import-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.import-chapter {
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-group);
+  border: 1px solid var(--line);
+}
+
+.import-chapter__check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+
+.import-chapter__preview {
+  margin: 8px 0 0;
+  font-size: var(--fs-tag);
+  line-height: 1.6;
+  color: var(--text-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+}

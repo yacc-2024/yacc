@@ -693,6 +693,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.16',
+    date: '2026-12-10',
+    items: [
+      '书架支持导入 .docx：自动按标题拆章，导入前可以预览、改名、调顺序',
+      '只支持 .docx；老的 .doc 需要先在 Word/WPS 里另存为 .docx',
+      'Word 里的图片暂不导入，只保留文字内容',
+    ],
+  },
+  {
     version: '1.1.15',
     date: '2026-12-10',
     items: [

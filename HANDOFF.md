@@ -38,6 +38,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 大屏 / 希沃白板适配（视口修正、界面缩放、老设备性能模式、`/device-check`） | ✅ | `src/lib/display.ts`、`src/pages/DeviceCheck.tsx`、`docs/display-compat.md` |
 | 书架原创协议（用户协议 / 隐私政策 / 创作者协议 / 内容规范、发布前同意、同意记录） | ✅ | `docs/legal/`、`src/pages/Legal.tsx`、`server/app.ts` `/me/agreements` |
 | 举报与处罚（帖子/评论/书架/用户举报，管理端警告、限制互动、暂停发布、冻结与解除） | ✅ | `src/components/ReportButton.tsx`、`src/pages/admin/Reports.tsx`、`/reports`、`/admin/reports*` |
+| 书架 Word 导入（.docx 解析、按标题拆章、导入预览调整；图片不导入） | ✅ | `src/lib/docx.ts`、`src/pages/shelf/Write.tsx`、`public/vendor/mammoth.browser.min.js` |
 | 接口缓存与加载优化（GET 内存缓存 5 分钟＋本地持久缓存、后台静默刷新、并发合并、按路径失效、下拉刷新清缓存、首屏 health/content 并行、健康检查 5 分钟内复用；服务端关键查询并行化） | ✅ | `src/lib/api.ts`、`src/state/AppContext.tsx`、`server/app.ts` |
 | 液态玻璃底栏（网站） | ❌ 已回滚，勿再动 | 回滚点 tag `glass-stable-2` 是 Android 版本用 |
 
@@ -62,10 +63,9 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | `novel_progress` | 阅读进度 |
 
 **待做**
-1. 上传：浏览器端 `mammoth.js` 解析 `.docx`（不支持 `.doc`），整本按标题拆章，可手动调整；需要新增 `mammoth` 依赖
-2. 封面：现在已有按书名生成的 SVG 封面；还差自定义封面/上传
-3. 文件：单文件 ≤1MB、每份回执最多 3 个
-4. 页面细节：阅读页翻页模式的真机手感、书架首页加载更多/空状态可以继续打磨
+1. 封面：现在已有按书名生成的 SVG 封面；还差自定义封面/上传
+2. 页面细节：阅读页翻页模式的真机手感、书架首页加载更多/空状态可以继续打磨
+3. Word 导入已用 `public/vendor/mammoth.browser.min.js` 浏览器端解析（未加 npm 依赖），只支持 `.docx`，图片不导入
 
 ## 四、Android App（暂停）
 
@@ -96,4 +96,4 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 
 ## 六、下一步第一件事
 
-书架接口和页面都已上线。新会话说：**「继续做书架，接 Word 导入」**，按第三节「待做」推进即可。
+书架接口、页面、原创协议、举报处罚和 Word 导入都已上线。新会话说：**「继续做书架收尾」**，按第三节「待做」推进即可。

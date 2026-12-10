@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
 import {
@@ -20,6 +20,7 @@ import {
   type ShelfVisibility,
 } from '../../lib/api'
 import { formatWords, statusText } from '../../lib/shelf'
+import { parseDocx, type DocxChapter } from '../../lib/docx'
 
 type EditingChapter = {
   mode: 'new' | 'edit'
@@ -34,6 +35,8 @@ type AgreementState = {
   accepted: Record<string, boolean>
   version: string
 }
+
+type PreviewChapter = DocxChapter & { enabled: boolean }
 
 export function WriteNovel() {
   const { id = '' } = useParams()
@@ -64,6 +67,13 @@ export function WriteNovel() {
   const [agreed, setAgreed] = useState(false)
   const [agreementBusy, setAgreementBusy] = useState(false)
   const [pendingAction, setPendingAction] = useState<AgreementAction | null>(null)
+
+  const [importing, setImporting] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importChapters, setImportChapters] = useState<PreviewChapter[]>([])
+  const [importSaving, setImportSaving] = useState(false)
+  const [importDone, setImportDone] = useState(0)
+  const importInputRef = useRef<HTMLInputElement | null>(null)
 
   const load = useCallback(async () => {
     if (mode !== 'online') {
@@ -223,6 +233,75 @@ export function WriteNovel() {
     setEditing({ mode: 'new' })
     setChapterTitle('')
     setChapterContent('')
+  }
+
+  const pickWordFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setImporting(true)
+    try {
+      const chapters = await parseDocx(file)
+      setImportChapters(chapters.map((chapter) => ({ ...chapter, enabled: true })))
+      setImportDone(0)
+      setImportOpen(true)
+      toast(`识别到 ${chapters.length} 章，请确认后再导入`)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Word 解析失败', 'error')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const patchImportChapter = (index: number, patch: Partial<PreviewChapter>) => {
+    setImportChapters((prev) =>
+      prev.map((chapter, i) => (i === index ? { ...chapter, ...patch } : chapter)),
+    )
+  }
+
+  const moveImportChapter = (index: number, delta: number) => {
+    setImportChapters((prev) => {
+      const next = [...prev]
+      const target = index + delta
+      if (target < 0 || target >= next.length) return prev
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  const removeImportChapter = (index: number) => {
+    setImportChapters((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const importWordChapters = async () => {
+    const chapters = importChapters.filter(
+      (chapter) => chapter.enabled && (chapter.title.trim() || chapter.content.trim()),
+    )
+    if (chapters.length === 0) {
+      toast('至少选择一章再导入', 'error')
+      return
+    }
+    setImportSaving(true)
+    setImportDone(0)
+    try {
+      for (let i = 0; i < chapters.length; i += 1) {
+        const chapter = chapters[i]
+        await api.shelfCreateChapter(id, {
+          title: chapter.title.trim() || `第 ${i + 1} 章`,
+          content: chapter.content,
+        })
+        setImportDone(i + 1)
+      }
+      toast(`已导入 ${chapters.length} 章`)
+      setImportOpen(false)
+      setImportChapters([])
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '导入失败', 'error')
+      await load()
+    } finally {
+      setImportSaving(false)
+    }
   }
 
   const openEditChapter = async (chapter: ShelfChapter) => {
@@ -493,9 +572,26 @@ export function WriteNovel() {
         <section className="shelf-write-section">
           <div className="shelf-catalog__head">
             <h2 className="shelf-section-title">章节 · {chapters.length}</h2>
-            <button type="button" className="linklike" onClick={openNewChapter}>
-              ＋ 添加章节
-            </button>
+            <div className="row gap-2">
+              <button
+                type="button"
+                className="linklike"
+                disabled={importing}
+                onClick={() => importInputRef.current?.click()}
+              >
+                {importing ? '解析中…' : '导入 Word'}
+              </button>
+              <button type="button" className="linklike" onClick={openNewChapter}>
+                ＋ 添加章节
+              </button>
+            </div>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              hidden
+              onChange={(e) => void pickWordFile(e)}
+            />
           </div>
 
           {chapters.length === 0 ? (
@@ -565,7 +661,7 @@ export function WriteNovel() {
             删除整本作品
           </button>
           <p className="t-caption faint" style={{ marginTop: 10, lineHeight: 1.6 }}>
-            导入 Word、封面自定义会在下一步接上；现在可以先把书名、简介和章节贴进来。
+            已支持导入 .docx（按标题拆章、导入前可预览调整）；封面自定义会继续补上。
           </p>
         </section>
       </div>
@@ -672,6 +768,95 @@ export function WriteNovel() {
             />
             我已阅读并同意以上协议，承诺作品为原创或已取得合法授权，不侵犯他人版权。
           </label>
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={importOpen}
+        title={`导入 Word · ${importChapters.filter((chapter) => chapter.enabled).length} 章`}
+        onClose={() => {
+          if (importSaving) return
+          setImportOpen(false)
+        }}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              disabled={importSaving}
+              onClick={() => setImportOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={importSaving || importChapters.every((chapter) => !chapter.enabled)}
+              onClick={() => void importWordChapters()}
+            >
+              {importSaving ? `导入中 ${importDone}/${importChapters.filter((c) => c.enabled).length}` : '导入选中的章节'}
+            </button>
+          </>
+        }
+      >
+        <div className="import-preview">
+          <p className="t-caption faint" style={{ lineHeight: 1.7 }}>
+            只支持 .docx；老的 .doc 请先在 Word/WPS 里另存为 .docx。只导入文字，Word 里的图片不会带过来。导入后可以在章节里继续修改内容和顺序。
+          </p>
+          {importChapters.map((chapter, index) => (
+            <div key={index} className="import-chapter">
+              <div className="between">
+                <label className="import-chapter__check">
+                  <input
+                    type="checkbox"
+                    checked={chapter.enabled}
+                    onChange={(e) => patchImportChapter(index, { enabled: e.target.checked })}
+                  />
+                  第 {index + 1} 章
+                </label>
+                <div className="row gap-2">
+                  <button
+                    type="button"
+                    className="linklike"
+                    disabled={index === 0 || importSaving}
+                    onClick={() => moveImportChapter(index, -1)}
+                  >
+                    上移
+                  </button>
+                  <button
+                    type="button"
+                    className="linklike"
+                    disabled={index === importChapters.length - 1 || importSaving}
+                    onClick={() => moveImportChapter(index, 1)}
+                  >
+                    下移
+                  </button>
+                  <button
+                    type="button"
+                    className="linklike linklike--danger"
+                    disabled={importSaving}
+                    onClick={() => removeImportChapter(index)}
+                  >
+                    移除
+                  </button>
+                </div>
+              </div>
+              <input
+                className="input"
+                style={{ marginTop: 8 }}
+                value={chapter.title}
+                maxLength={60}
+                onChange={(e) => patchImportChapter(index, { title: e.target.value })}
+              />
+              <p className="import-chapter__preview">
+                {chapter.content.slice(0, 120) || '这一章没有正文'}
+                {chapter.content.length > 120 ? '…' : ''}
+              </p>
+              <p className="t-tag faint">
+                {chapter.content.replace(/\s+/g, '').length} 字
+              </p>
+            </div>
+          ))}
         </div>
       </Sheet>
     </RequireAuth>
