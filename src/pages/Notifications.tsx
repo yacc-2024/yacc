@@ -58,7 +58,8 @@ export function Notifications() {
       return
     }
     try {
-      const [n, m] = await Promise.all([api.notifications(), api.meMessages()])
+      // 消息中心要实时：不能先拿本地旧缓存，尤其是系统消息
+      const [n, m] = await Promise.all([api.notificationsUncached(), api.meMessages(true)])
       setNotices(n.notifications ?? [])
       setMessages(m.messages ?? [])
     } catch {

@@ -763,11 +763,16 @@ export const api = {
     call<{ sent: number }>(`/admin/messages/${id}/send`, { method: 'POST' }),
   adminWithdrawMessage: (id: string) =>
     call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
-  meMessages: () =>
-    call<{ messages: MeMessage[]; unread: number }>('/me/messages', {
-      ttl: 10_000,
-      persistTtl: 5 * 60_000,
-    }),
+  meMessages: (fresh = false) =>
+    call<{ messages: MeMessage[]; unread: number }>(
+      '/me/messages',
+      fresh
+        ? { fresh: true }
+        : {
+            ttl: 10_000,
+            persistTtl: 5 * 60_000,
+          },
+    ),
   meReadMessage: (id: string) =>
     call<unknown>(`/me/messages/${id}/read`, { method: 'POST' }),
   meSubmitMessage: (id: string, data: unknown) =>

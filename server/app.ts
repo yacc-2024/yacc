@@ -695,6 +695,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.20',
+    date: '2026-12-11',
+    items: [
+      '修复按「学校认证 / 剧组认证」发送系统消息时收件人为空、成员收不到的问题',
+      '系统消息会按账号编号段正确投递，并在消息中心「系统」中显示',
+      '消息中心改为实时刷新，不再先显示本地旧缓存',
+    ],
+  },
+  {
     version: '1.1.19',
     date: '2026-12-11',
     items: [
@@ -4069,13 +4078,16 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       } else if (msg.target_type === 'user' && msg.target_id) {
         users = [{ id: msg.target_id }]
       } else if (msg.target_type === 'school' || msg.target_type === 'crew') {
-        const rows = await db
-          .prepare(
-            `SELECT u.id FROM users u JOIN activation_keys k ON k.used_by = u.id
-             WHERE k.spec = ? GROUP BY u.id`,
-          )
-          .bind(msg.target_type)
-          .all<{ id: string }>()
+        // UID 段就是身份：1xxxx 剧组成员，2xxxx 认证成员。
+        // 不要用 activation_keys.spec 精确匹配，它存的是 JSON。
+        const rows =
+          msg.target_type === 'school'
+            ? await db
+                .prepare('SELECT id FROM users WHERE uid >= 20000 AND uid < 30000')
+                .all<{ id: string }>()
+            : await db
+                .prepare('SELECT id FROM users WHERE uid >= 10000 AND uid < 20000')
+                .all<{ id: string }>()
         users = rows ?? []
       } else {
         const rows = await db.prepare('SELECT id FROM users').all<{ id: string }>()

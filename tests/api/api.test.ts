@@ -1735,6 +1735,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.20')
     expect(versions).toContain('1.1.19')
     expect(versions).toContain('1.1.18')
     expect(versions).toContain('1.1.17')
@@ -2270,6 +2271,45 @@ describe('管理员可改时限（v1.1）', () => {
 })
 
 describe('系统消息', () => {
+  it('按学校/剧组发送时会真正创建成员收件记录', async () => {
+    const admin = await bootstrapAdmin()
+    const schoolKey = await call(
+      'POST',
+      '/admin/keys',
+      { kind: 'member', grade: 1, klass: 2, count: 1, expiresInDays: 30 },
+      admin,
+    )
+    const crewKey = await call(
+      'POST',
+      '/admin/keys',
+      { kind: 'crew', role: 1, season: 1, count: 1, expiresInDays: 30 },
+      admin,
+    )
+    const school = await registerWithKey(schoolKey.body.data.keys[0], '学校成员')
+    const crew = await registerWithKey(crewKey.body.data.keys[0], '剧组成员')
+
+    const created = await call(
+      'POST',
+      '/admin/messages',
+      {
+        title: '学校认证通知',
+        body: '只发给学校认证成员',
+        targetType: 'school',
+      },
+      admin,
+    )
+    expect(created.status).toBe(200)
+    const mid = created.body.data.id
+    const sent = await call('POST', `/admin/messages/${mid}/send`, undefined, admin)
+    expect(sent.status).toBe(200)
+    expect(sent.body.data.sent).toBe(1)
+
+    const schoolInbox = await call('GET', '/me/messages', undefined, school.body.data.token)
+    expect(schoolInbox.body.data.messages.map((m: { id: string }) => m.id)).toContain(mid)
+    const crewInbox = await call('GET', '/me/messages', undefined, crew.body.data.token)
+    expect(crewInbox.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(mid)
+  })
+
   it('没有查看账号权限的管理员也能加载发送对象', async () => {
     const superToken = await bootstrapAdmin()
     const keyRes = await call(
