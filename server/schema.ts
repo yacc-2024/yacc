@@ -287,6 +287,19 @@ CREATE TABLE IF NOT EXISTS file_blobs (
   created_at TEXT NOT NULL
 );
 
+-- 协议同意记录（用户 / 协议 / 版本）
+CREATE TABLE IF NOT EXISTS agreement_acceptances (
+  user_id TEXT NOT NULL,
+  agreement TEXT NOT NULL,
+  version TEXT NOT NULL,
+  accepted_at TEXT NOT NULL,
+  ip TEXT,
+  PRIMARY KEY (user_id, agreement, version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agreement_user
+  ON agreement_acceptances (user_id, version);
+
 -- 书架：小说与文章
 CREATE TABLE IF NOT EXISTS novels (
   id TEXT PRIMARY KEY,

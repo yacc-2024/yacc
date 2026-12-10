@@ -310,6 +310,14 @@ export function Login() {
       </form>
       )}
 
+      <p className="auth__legal">
+        注册即表示同意
+        <Link to="/legal/terms">《用户服务协议》</Link>
+        ，并已阅读
+        <Link to="/legal/privacy">《隐私政策》</Link>
+        。书架发布前还会单独确认原创协议和隐私政策。
+      </p>
+
       {mode === 'admin' ? (
         <p className="auth__switch">
           <button type="button" onClick={() => switchMode('login')}>

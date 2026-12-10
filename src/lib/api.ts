@@ -821,6 +821,21 @@ export const api = {
 
   me: () => call<{ user: SessionUser }>('/auth/me'),
 
+  agreementStatus: () =>
+    call<{
+      version: string
+      accepted: Record<string, boolean>
+      acceptedAt: Record<string, string>
+    }>('/me/agreements'),
+
+  acceptAgreements: (agreements: string[]) =>
+    call<{
+      version: string
+      accepted: Record<string, boolean>
+      acceptedAt: Record<string, string>
+    }>('/me/agreements', { method: 'POST', body: { agreements } }),
+
+
   logout: () => call<Record<string, never>>('/auth/logout', { method: 'POST' }),
 
   profile: (patch: {

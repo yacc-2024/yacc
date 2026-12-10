@@ -14,6 +14,7 @@ import { Spinner } from '../../components/PullToRefresh'
 import { RequireAuth } from '../../components/guards'
 import {
   api,
+  ApiError,
   type ShelfChapter,
   type ShelfDetail,
   type ShelfVisibility,
@@ -23,6 +24,15 @@ import { formatWords, statusText } from '../../lib/shelf'
 type EditingChapter = {
   mode: 'new' | 'edit'
   chapter?: ShelfChapter
+}
+
+type AgreementAction =
+  | { kind: 'novel' }
+  | { kind: 'chapter'; chapter: ShelfChapter }
+
+type AgreementState = {
+  accepted: Record<string, boolean>
+  version: string
 }
 
 export function WriteNovel() {
@@ -49,6 +59,11 @@ export function WriteNovel() {
   const [loadingChapter, setLoadingChapter] = useState(false)
   const [savingChapter, setSavingChapter] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [agreement, setAgreement] = useState<AgreementState | null>(null)
+  const [agreementOpen, setAgreementOpen] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const [agreementBusy, setAgreementBusy] = useState(false)
+  const [pendingAction, setPendingAction] = useState<AgreementAction | null>(null)
 
   const load = useCallback(async () => {
     if (mode !== 'online') {
@@ -56,10 +71,12 @@ export function WriteNovel() {
       return
     }
     try {
-      const [res, settings] = await Promise.all([
+      const [res, settings, agreements] = await Promise.all([
         api.shelfNovel(id),
         api.settings().catch(() => null),
+        api.agreementStatus().catch(() => null),
       ])
+      if (agreements) setAgreement(agreements)
       if (!res.owner) {
         setError('只能管理自己的作品')
         setData(null)
@@ -116,7 +133,22 @@ export function WriteNovel() {
     }
   }
 
-  const submitNovel = async () => {
+  const acceptedAgreements = Boolean(
+    agreement?.accepted.bookshelf_author && agreement?.accepted.privacy,
+  )
+
+  const askAgreement = (action: AgreementAction) => {
+    setPendingAction(action)
+    setAgreed(false)
+    setAgreementOpen(true)
+  }
+
+  const needAgreement = (err: unknown): boolean =>
+    err instanceof ApiError &&
+    err.status === 403 &&
+    (err.data as { code?: string } | null)?.code === 'need_agreement'
+
+  const doSubmitNovel = async () => {
     if (!data) return
     if (data.chapters.length === 0) {
       toast('至少写一章再提交', 'error')
@@ -136,7 +168,36 @@ export function WriteNovel() {
       toast(res.status === 'published' ? '已发布' : '已提交审核')
       await load()
     } catch (err) {
+      if (needAgreement(err)) {
+        askAgreement({ kind: 'novel' })
+        return
+      }
       toast(err instanceof Error ? err.message : '提交失败', 'error')
+    }
+  }
+
+  const submitNovel = async () => {
+    if (!acceptedAgreements) {
+      askAgreement({ kind: 'novel' })
+      return
+    }
+    await doSubmitNovel()
+  }
+
+  const acceptAndContinue = async () => {
+    setAgreementBusy(true)
+    try {
+      const res = await api.acceptAgreements(['bookshelf_author', 'privacy'])
+      setAgreement(res)
+      setAgreementOpen(false)
+      const action = pendingAction
+      setPendingAction(null)
+      if (action?.kind === 'novel') await doSubmitNovel()
+      else if (action?.kind === 'chapter') await doSubmitChapter(action.chapter)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '协议保存失败', 'error')
+    } finally {
+      setAgreementBusy(false)
     }
   }
 
@@ -213,14 +274,26 @@ export function WriteNovel() {
     }
   }
 
-  const submitChapter = async (chapter: ShelfChapter) => {
+  const doSubmitChapter = async (chapter: ShelfChapter) => {
     try {
       const res = await api.shelfSubmitChapter(id, chapter.id)
       toast(res.status === 'published' ? '章节已发布' : '章节已提交审核')
       await load()
     } catch (err) {
+      if (needAgreement(err)) {
+        askAgreement({ kind: 'chapter', chapter })
+        return
+      }
       toast(err instanceof Error ? err.message : '提交失败', 'error')
     }
+  }
+
+  const submitChapter = async (chapter: ShelfChapter) => {
+    if (!acceptedAgreements) {
+      askAgreement({ kind: 'chapter', chapter })
+      return
+    }
+    await doSubmitChapter(chapter)
   }
 
   const removeChapter = async (chapter: ShelfChapter) => {
@@ -320,6 +393,26 @@ export function WriteNovel() {
           <div className="shelf-note">
             <strong>审核意见</strong>
             <p>{novel.reviewNote}</p>
+          </div>
+        ) : null}
+
+        {!acceptedAgreements ? (
+          <div className="legal-gate">
+            <Icon name="info" size={16} />
+            <div>
+              <p className="legal-gate__title">发布前需要同意原创与隐私协议</p>
+              <p className="legal-gate__desc">
+                书架只接受原创内容。提交前请阅读
+                <Link to="/legal/bookshelf" target="_blank" rel="noreferrer">
+                  《书架创作者协议》
+                </Link>
+                和
+                <Link to="/legal/privacy" target="_blank" rel="noreferrer">
+                  《隐私政策》
+                </Link>
+                。
+              </p>
+            </div>
           </div>
         ) : null}
 
@@ -526,6 +619,59 @@ export function WriteNovel() {
               onChange={(e) => setChapterContent(e.target.value)}
             />
           )}
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={agreementOpen}
+        title="发布前请阅读并同意"
+        onClose={() => {
+          setAgreementOpen(false)
+          setPendingAction(null)
+        }}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => {
+                setAgreementOpen(false)
+                setPendingAction(null)
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={!agreed || agreementBusy}
+              onClick={() => void acceptAndContinue()}
+            >
+              {agreementBusy ? '保存中…' : '同意并继续发布'}
+            </button>
+          </>
+        }
+      >
+        <div className="agreement-confirm">
+          <p>
+            书架只接受原创或已获授权的内容，禁止盗用、抄袭、搬运网络内容。继续发布前，请确认：
+          </p>
+          <div className="agreement-confirm__links">
+            <Link to="/legal/bookshelf" target="_blank" rel="noreferrer">
+              《YACC 书架创作者协议》
+            </Link>
+            <Link to="/legal/privacy" target="_blank" rel="noreferrer">
+              《YACC 隐私政策》
+            </Link>
+          </div>
+          <label className="agreement-confirm__check">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+            />
+            我已阅读并同意以上协议，承诺作品为原创或已取得合法授权，不侵犯他人版权。
+          </label>
         </div>
       </Sheet>
     </RequireAuth>

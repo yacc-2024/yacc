@@ -8,6 +8,7 @@ import {
   verifyPassword,
 } from './crypto'
 import { validateContent } from '../src/data/validate'
+import { BOOKSHELF_REQUIRED_AGREEMENTS, LEGAL_DOCS, LEGAL_VERSION } from '../src/data/legal'
 import {
   allocateUid,
   describeSpec,
@@ -670,6 +671,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.14',
+    date: '2026-12-10',
+    items: [
+      '书架发布前必须同意《书架创作者协议》和《隐私政策》',
+      '新增《用户服务协议》《隐私政策》《书架创作者协议》《书架内容规范》',
+      '书架只接受原创或已获授权的内容，禁止盗用、抄袭和搬运网络内容',
+    ],
+  },
   {
     version: '1.1.13',
     date: '2026-12-10',
@@ -1419,6 +1429,76 @@ async function getSetting(db: DB, key: string, fallback: string): Promise<string
   return row?.value ?? fallback
 }
 
+/* ---------------- 协议同意 ---------------- */
+
+const AGREEMENT_KEYS = new Set<string>(LEGAL_DOCS.map((doc) => doc.key))
+
+async function acceptedAgreementRows(
+  db: DB,
+  userId: string,
+): Promise<Array<{ agreement: string; version: string; accepted_at: string }>> {
+  return db
+    .prepare(
+      'SELECT agreement, version, accepted_at FROM agreement_acceptances WHERE user_id = ? AND version = ?',
+    )
+    .bind(userId, LEGAL_VERSION)
+    .all<{ agreement: string; version: string; accepted_at: string }>()
+}
+
+async function agreementStatus(db: DB, userId: string) {
+  const rows = await acceptedAgreementRows(db, userId)
+  const accepted: Record<string, boolean> = {}
+  const acceptedAt: Record<string, string> = {}
+  for (const doc of LEGAL_DOCS) {
+    accepted[doc.key] = false
+  }
+  for (const row of rows) {
+    accepted[row.agreement] = true
+    acceptedAt[row.agreement] = row.accepted_at
+  }
+  return { version: LEGAL_VERSION, accepted, acceptedAt }
+}
+
+async function missingBookAgreements(db: DB, userId: string): Promise<string[]> {
+  const rows = await acceptedAgreementRows(db, userId)
+  const accepted = new Set(rows.map((row) => row.agreement))
+  return BOOKSHELF_REQUIRED_AGREEMENTS.filter((key) => !accepted.has(key))
+}
+
+async function recordAgreements(
+  db: DB,
+  userId: string,
+  keys: string[],
+  ip: string,
+): Promise<void> {
+  const at = nowIso()
+  for (const key of keys) {
+    if (!AGREEMENT_KEYS.has(key)) continue
+    await db
+      .prepare(
+        `INSERT INTO agreement_acceptances (user_id, agreement, version, accepted_at, ip)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, agreement, version) DO NOTHING`,
+      )
+      .bind(userId, key, LEGAL_VERSION, at, ip)
+      .run()
+  }
+}
+
+function bookAgreementDenied(missing: string[]) {
+  if (missing.length === 0) return null
+  return json(
+    {
+      ok: false,
+      error: '发布前需要阅读并同意《YACC 书架创作者协议》和《YACC 隐私政策》',
+      code: 'need_agreement',
+      agreements: missing,
+      version: LEGAL_VERSION,
+    },
+    403,
+  )
+}
+
 /* ---------------- 书架 ---------------- */
 
 const NOVEL_TITLE_MAX = 40
@@ -2098,6 +2178,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       // 注册的这台设备就是主设备，之后它登录不再需要别人批准
       if (primaryKey) await upsertAuthDevice(db, user.id, primaryKey, device, 'primary')
+      // 注册页已提示用户协议；隐私政策在书架发布前会单独确认
+      await recordAgreements(db, user.id, ['terms'], clientIp(request))
 
       if (keyRow) {
         await db
@@ -2626,6 +2708,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(user.id, uid, name, passwordHash, salt, 'superadmin', 1, nowIso(), primaryKey || null)
         .run()
       if (primaryKey) await upsertAuthDevice(db, user.id, primaryKey, device, 'primary')
+      await recordAgreements(db, user.id, ['terms'], clientIp(request))
 
       // 顺手生成第一批密钥，省得注册完还要再点一次
       const seed = await issueKeys(
@@ -2648,6 +2731,29 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     if (path === '/auth/me' && method === 'GET') {
       if (!me) return fail('未登录', 401)
       return ok({ user: me })
+    }
+
+    if (path === '/me/agreements' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      return ok(await agreementStatus(db, me.id))
+    }
+
+    if (path === '/me/agreements' && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const raw = Array.isArray(body.agreements)
+        ? body.agreements
+        : body.agreement
+          ? [body.agreement]
+          : []
+      const keys = raw
+        .filter((key): key is string => typeof key === 'string')
+        .map((key) => key.trim())
+        .filter((key) => AGREEMENT_KEYS.has(key))
+      if (keys.length === 0) return fail('请选择要同意的协议')
+      await recordAgreements(db, me.id, [...new Set(keys)], clientIp(request))
+      return ok(await agreementStatus(db, me.id))
     }
 
     if ((path === '/auth/profile' || path === '/auth/rename') && method === 'POST') {
@@ -4623,6 +4729,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<NovelRow>()
       if (!novel) return fail('作品不在了', 404)
       if (novel.author_id !== me.id) return fail('只能提交自己的作品', 403)
+      const missingAgreements = await missingBookAgreements(db, me.id)
+      const agreementDenied = bookAgreementDenied(missingAgreements)
+      if (agreementDenied) return agreementDenied
 
       const chapters = await db
         .prepare('SELECT id, content FROM novel_chapters WHERE novel_id = ? ORDER BY sort ASC')
@@ -4827,6 +4936,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<NovelRow>()
       if (!novel) return fail('作品不在了', 404)
       if (novel.author_id !== me.id) return fail('只能提交自己的作品', 403)
+      const missingAgreements = await missingBookAgreements(db, me.id)
+      const agreementDenied = bookAgreementDenied(missingAgreements)
+      if (agreementDenied) return agreementDenied
       const chapter = await db
         .prepare('SELECT * FROM novel_chapters WHERE id = ? AND novel_id = ?')
         .bind(chapterSubmit[2], novel.id)
@@ -5132,11 +5244,16 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (action === 'reject' && !note) return fail('驳回要写理由')
 
       const novel = await db
-        .prepare('SELECT id, status FROM novels WHERE id = ?')
+        .prepare('SELECT id, status, author_id FROM novels WHERE id = ?')
         .bind(reviewNovel[1])
-        .first<{ id: string; status: string }>()
+        .first<{ id: string; status: string; author_id: string }>()
       if (!novel) return fail('作品不在了', 404)
       if (novel.status !== 'pending') return fail('这本作品不在待审队列里', 400)
+      if (action === 'approve') {
+        const missingAgreements = await missingBookAgreements(db, novel.author_id)
+        const agreementDenied = bookAgreementDenied(missingAgreements)
+        if (agreementDenied) return agreementDenied
+      }
 
       const at = nowIso()
       if (action === 'approve') {
@@ -5182,11 +5299,20 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (action === 'reject' && !note) return fail('驳回要写理由')
 
       const chapter = await db
-        .prepare('SELECT id, status FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .prepare(
+          `SELECT c.id, c.status, n.author_id
+           FROM novel_chapters c JOIN novels n ON n.id = c.novel_id
+           WHERE c.id = ? AND c.novel_id = ?`,
+        )
         .bind(reviewChapter[2], reviewChapter[1])
-        .first<{ id: string; status: string }>()
+        .first<{ id: string; status: string; author_id: string }>()
       if (!chapter) return fail('章节不在了', 404)
       if (chapter.status !== 'pending') return fail('这一章不在待审队列里', 400)
+      if (action === 'approve') {
+        const missingAgreements = await missingBookAgreements(db, chapter.author_id)
+        const agreementDenied = bookAgreementDenied(missingAgreements)
+        if (agreementDenied) return agreementDenied
+      }
 
       const at = nowIso()
       if (action === 'approve') {

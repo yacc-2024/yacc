@@ -67,6 +67,8 @@ const ShelfFavorites = lazy(() =>
   import('./pages/shelf/MyWorks').then((m) => ({ default: m.ShelfFavorites })),
 )
 const WriteNovel = lazy(() => import('./pages/shelf/Write').then((m) => ({ default: m.WriteNovel })))
+const LegalPage = lazy(() => import('./pages/Legal').then((m) => ({ default: m.LegalPage })))
+const LegalIndex = lazy(() => import('./pages/Legal').then((m) => ({ default: m.LegalIndex })))
 const DeviceCheck = lazy(() =>
   import('./pages/DeviceCheck').then((m) => ({ default: m.DeviceCheck })),
 )
@@ -232,6 +234,8 @@ export function App() {
         <Route path="me/settings/appearance" element={<AppearanceSettings />} />
         <Route path="me/version" element={<Version />} />
         <Route path="device-check" element={<DeviceCheck />} />
+        <Route path="legal" element={<LegalIndex />} />
+        <Route path="legal/:slug" element={<LegalPage />} />
 
         <Route path="admin" element={<RequireAdmin><AdminIndex /></RequireAdmin>} />
         <Route path="admin/tasks" element={<RequireAdmin><TasksAdmin /></RequireAdmin>} />

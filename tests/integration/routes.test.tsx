@@ -19,6 +19,9 @@ const PUBLIC_ROUTES: Array<[string, RegExp]> = [
   ['/me', /yacc/],
   ['/me/version', /版本与更新日志/],
   ['/device-check', /显示适配/],
+  ['/legal', /协议与隐私/],
+  ['/legal/privacy', /隐私政策/],
+  ['/legal/bookshelf', /书架创作者协议/],
   ['/login', /yacc/],
 ]
 

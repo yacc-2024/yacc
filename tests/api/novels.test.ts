@@ -62,12 +62,22 @@ async function makeKey(token: string): Promise<string> {
   return res.body.data.keys[0]
 }
 
-async function registerVerified(name: string): Promise<string> {
+async function registerVerified(name: string, acceptAgreements = true): Promise<string> {
   const admin = await bootstrapAdminOnce()
   const key = await makeKey(admin)
   const res = await call('POST', '/auth/register', { name, password: 'abc123', key })
   expect(res.status).toBe(200)
-  return res.body.data.token
+  const token = res.body.data.token
+  if (acceptAgreements) {
+    const accepted = await call(
+      'POST',
+      '/me/agreements',
+      { agreements: ['bookshelf_author', 'privacy'] },
+      token,
+    )
+    expect(accepted.status).toBe(200)
+  }
+  return token
 }
 
 async function registerVisitor(name: string): Promise<string> {
@@ -391,6 +401,65 @@ describe('书架 · 章节管理', () => {
     expect(favorites.body.data.novels).toHaveLength(0)
     const progress = await call('GET', '/me/novels/progress', undefined, reader)
     expect(progress.body.data.items).toHaveLength(0)
+  })
+})
+
+describe('书架 · 原创协议', () => {
+  it('未同意创作者协议和隐私政策时不能发布', async () => {
+    const writer = await registerVerified('未同意协议的人', false)
+    const novelId = await createNovel(writer)
+    await addChapter(writer, novelId, '第一章', '原创正文')
+
+    const denied = await call('POST', `/novels/${novelId}/submit`, {}, writer)
+    expect(denied.status).toBe(403)
+    expect(denied.body.code).toBe('need_agreement')
+    expect(denied.body.agreements).toContain('bookshelf_author')
+    expect(denied.body.agreements).toContain('privacy')
+
+    const before = await call('GET', '/me/agreements', undefined, writer)
+    expect(before.body.data.accepted.bookshelf_author).toBe(false)
+
+    const accepted = await call(
+      'POST',
+      '/me/agreements',
+      { agreements: ['bookshelf_author', 'privacy'] },
+      writer,
+    )
+    expect(accepted.status).toBe(200)
+    expect(accepted.body.data.accepted.bookshelf_author).toBe(true)
+    expect(accepted.body.data.accepted.privacy).toBe(true)
+
+    const submitted = await call('POST', `/novels/${novelId}/submit`, {}, writer)
+    expect(submitted.status).toBe(200)
+  })
+
+  it('管理员审核通过前也会检查作者是否同意协议', async () => {
+    const admin = await bootstrapAdminOnce()
+    const writer = await registerVerified('未同意但先提交的人', false)
+    const novelId = await createNovel(writer)
+    await addChapter(writer, novelId, '第一章', '原创正文')
+
+    // 先同意后提交，再撤销无法做到；这里直接构造：提交后清掉同意记录
+    await call(
+      'POST',
+      '/me/agreements',
+      { agreements: ['bookshelf_author', 'privacy'] },
+      writer,
+    )
+    await call('POST', `/novels/${novelId}/submit`, {}, writer)
+    await env.db
+      .prepare('DELETE FROM agreement_acceptances WHERE user_id = (SELECT author_id FROM novels WHERE id = ?)')
+      .bind(novelId)
+      .run()
+
+    const approved = await call(
+      'POST',
+      `/admin/novels/${novelId}/review`,
+      { action: 'approve' },
+      admin,
+    )
+    expect(approved.status).toBe(403)
+    expect(approved.body.code).toBe('need_agreement')
   })
 })
 

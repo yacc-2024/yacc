@@ -101,6 +101,7 @@ export function Me() {
             <ListRow icon="edit" title="我的创作" to="/shelf/mine" />
             <ListRow icon="gear" title="账号设置" to="/me/settings" />
             <ListRow icon="info" title="版本与更新日志" to="/me/version" />
+            <ListRow icon="info" title="协议与隐私" to="/legal" />
           </div>
 
           {account.role === 'admin' || account.role === 'superadmin' ? (
