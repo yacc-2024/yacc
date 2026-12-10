@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（138 个）+ `tests/integration`（102 个），共 240 个 |
+| 测试 | Vitest：`tests/api`（138 个）+ `tests/integration`（103 个），共 241 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
@@ -35,6 +35,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 存储抽象层（D1 驱动，可换 R2/OSS） | ✅ | `server/storage.ts` |
 | 账号列表 LIMIT 500、密钥逐条/批量复制 | ✅ | `Online.tsx` |
 | 首屏优化（内容缓存、路由懒加载） | ✅ | `src/lib/api.ts`、`src/App.tsx` |
+| 大屏 / 希沃白板适配（视口修正、界面缩放、老设备性能模式、`/device-check`） | ✅ | `src/lib/display.ts`、`src/pages/DeviceCheck.tsx`、`docs/display-compat.md` |
 | 接口缓存与加载优化（GET 内存缓存 5 分钟＋本地持久缓存、后台静默刷新、并发合并、按路径失效、下拉刷新清缓存、首屏 health/content 并行、健康检查 5 分钟内复用；服务端关键查询并行化） | ✅ | `src/lib/api.ts`、`src/state/AppContext.tsx`、`server/app.ts` |
 | 液态玻璃底栏（网站） | ❌ 已回滚，勿再动 | 回滚点 tag `glass-stable-2` 是 Android 版本用 |
 

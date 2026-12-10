@@ -10,11 +10,13 @@ import './styles/components.css'
 import { initGlassBlur } from './lib/glass'
 import { initAccent } from './lib/accent'
 import { initAppearance } from './lib/appearance'
+import { initDisplay } from './lib/display'
 import { hideSplash } from './lib/splash'
 
 initGlassBlur()
 initAccent()
 initAppearance()
+initDisplay()
 
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 root.render(

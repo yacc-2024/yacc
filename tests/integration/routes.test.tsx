@@ -18,6 +18,7 @@ const PUBLIC_ROUTES: Array<[string, RegExp]> = [
   ['/watch/ep-1-1', /反对校园霸凌/],
   ['/me', /yacc/],
   ['/me/version', /版本与更新日志/],
+  ['/device-check', /显示适配/],
   ['/login', /yacc/],
 ]
 

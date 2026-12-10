@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, Avatar, ListRow, Segmented, useConfirm, Sheet } from '../components/ui'
 import { RequireAuth } from '../components/guards'
@@ -808,6 +808,16 @@ export function AppearanceSettings() {
               这是辅助说明文字。
             </p>
           </div>
+        </section>
+
+        <section className="section">
+          <h2 className="field__label">大屏 / 白板适配</h2>
+          <Link to="/device-check" className="btn btn--ghost btn--block">
+            显示检测与界面缩放
+          </Link>
+          <p className="field__hint" style={{ marginTop: 8 }}>
+            希沃白板等大屏如果缩在角落或字太小，可以在这里调整界面缩放和性能模式。
+          </p>
         </section>
       </div>
     </>

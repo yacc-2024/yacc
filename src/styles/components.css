@@ -6565,3 +6565,126 @@ html[data-motion="performance"] .ptr__spinner--busy {
 .device-hint p + p {
   margin-top: 6px;
 }
+
+/* ============================================================
+   大屏 / 希沃白板适配
+   ============================================================ */
+
+.device-info {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--bg-group);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* 大屏：内容不要挤在中间一小条，字和触控目标都放大一点 */
+html[data-bigscreen="1"] {
+  font-size: 18px;
+}
+
+html[data-bigscreen="1"] .container {
+  max-width: 920px;
+}
+
+html[data-bigscreen="1"] .app--desktop .container {
+  max-width: 1200px;
+}
+
+html[data-bigscreen="1"] .app--desktop {
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+
+html[data-bigscreen="1"] .sidenav {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+html[data-bigscreen="1"] .tabbar {
+  max-width: 620px;
+  height: calc(var(--tabbar-h) + 10px);
+}
+
+html[data-bigscreen="1"] .tabbar__item {
+  padding: 6px 14px;
+}
+
+html[data-bigscreen="1"] .post__text,
+html[data-bigscreen="1"] .reader__article {
+  font-size: 1.02rem;
+}
+
+/* 整个页面被手动/自动缩放时，避免横向出现两条滚动条 */
+html[data-screen-scale] body {
+  overflow-x: hidden;
+}
+
+/* 老设备 / 希沃性能模式：去掉最吃 GPU 的毛玻璃、阴影和动画 */
+html[data-legacy="1"] {
+  --glass-blur: 0px;
+}
+
+html[data-legacy="1"] *,
+html[data-legacy="1"] *::before,
+html[data-legacy="1"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0.001ms !important;
+}
+
+html[data-legacy="1"] .app::before {
+  display: none;
+}
+
+html[data-legacy="1"] .nav--glass,
+html[data-legacy="1"] .sidenav {
+  background: var(--card) !important;
+  border-bottom-color: var(--line);
+}
+
+html[data-legacy="1"] .tabbar {
+  background: var(--card) !important;
+  border-color: var(--line);
+}
+
+html[data-legacy="1"] .card,
+html[data-legacy="1"] .list,
+html[data-legacy="1"] .seg,
+html[data-legacy="1"] .chip,
+html[data-legacy="1"] .btn--ghost,
+html[data-legacy="1"] .input,
+html[data-legacy="1"] .textarea,
+html[data-legacy="1"] .auth__form,
+html[data-legacy="1"] .toast,
+html[data-legacy="1"] .member,
+html[data-legacy="1"] .figures {
+  background: var(--card) !important;
+}
+
+html[data-legacy="1"] .btn--primary {
+  background: var(--accent) !important;
+  color: #fff !important;
+}
+
+html[data-legacy="1"] .sheet {
+  background: var(--bg) !important;
+}
+
+html[data-legacy="1"] .sheet-mask {
+  background: var(--mask) !important;
+}
+
+html[data-legacy="1"] .nav,
+html[data-legacy="1"] .page,
+html[data-legacy="1"] .app {
+  background-color: var(--bg);
+}

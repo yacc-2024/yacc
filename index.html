@@ -2,7 +2,26 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no" />
+    <script>
+      // 希沃/教学一体机有时只给一个很窄的桌面视口，先把视口改成屏幕宽度。
+      // 如果浏览器不认，JS 还有一层缩放兜底。
+      (function () {
+        try {
+          var sw = screen.width || 0
+          if (sw >= 1600 && window.innerWidth < sw * 0.62) {
+            var meta = document.querySelector('meta[name="viewport"]')
+            if (meta) {
+              meta.setAttribute(
+                'content',
+                'width=' + sw + ', initial-scale=1, viewport-fit=cover, shrink-to-fit=no',
+              )
+              window.__yaccViewportFixed = true
+            }
+          }
+        } catch (e) {}
+      })()
+    </script>
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
