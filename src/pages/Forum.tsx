@@ -59,6 +59,7 @@ export function Forum() {
   }
 
   const follow = async (p: ForumPost) => {
+    if (p.mine) return
     if (!account) {
       toast('登录后才能关注', 'error')
       return

@@ -48,7 +48,7 @@ export function PostDetail() {
   }
 
   const follow = async () => {
-    if (!post) return
+    if (!post || post.mine) return
     if (!account) {
       toast('登录后才能关注', 'error')
       return

@@ -35,7 +35,7 @@ export function ForumCard({
             </span>
           </span>
         </Link>
-        {onFollow ? (
+        {onFollow && !post.mine ? (
           <button
             type="button"
             className={`follow-btn${post.following ? ' follow-btn--on' : ''}`}

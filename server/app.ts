@@ -695,6 +695,13 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.21',
+    date: '2026-12-11',
+    items: [
+      '自己的帖子不再显示「关注」按钮，避免出现关注自己的无效操作',
+    ],
+  },
+  {
     version: '1.1.20',
     date: '2026-12-11',
     items: [
