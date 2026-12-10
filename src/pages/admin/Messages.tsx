@@ -36,7 +36,7 @@ export function MessagesAdmin() {
   const [style, setStyle] = useState('normal')
   const [signature, setSignature] = useState('')
   const [targetType, setTargetType] = useState('all')
-  const [users, setUsers] = useState<{ id: string; name: string }[]>([])
+  const [users, setUsers] = useState<{ id: string; name: string; uid?: string }[]>([])
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
 
@@ -301,10 +301,13 @@ export function MessagesAdmin() {
                 setTargetType(e.target.value)
                 if (e.target.value === 'users' && users.length === 0) {
                   try {
-                    const res = await api.admin.users()
-                    setUsers(res.users.map((u) => ({ id: u.id, name: u.name })))
-                  } catch {
-                    toast('成员列表加载失败', 'error')
+                    const res = await api.adminMessageRecipients()
+                    setUsers(res.users)
+                  } catch (err) {
+                    toast(
+                      `成员列表加载失败：${err instanceof Error ? err.message : '请稍后重试'}`,
+                      'error',
+                    )
                   }
                 }
               }}
@@ -318,7 +321,10 @@ export function MessagesAdmin() {
               <div style={{ maxHeight: 220, overflowY: 'auto', marginTop: 8 }}>
                 {users.map((u) => (
                   <label key={u.id} className="between" style={{ padding: '6px 0' }}>
-                    <span className="t-caption">{u.name}</span>
+                    <span className="t-caption">
+                      {u.name}
+                      {u.uid ? <span className="t-tag faint"> {u.uid}</span> : null}
+                    </span>
                     <input
                       type="checkbox"
                       checked={picked.includes(u.id)}

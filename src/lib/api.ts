@@ -751,6 +751,10 @@ export const api = {
   /** 内容不是信封结构，单独处理 */
   /** 先返回本地缓存让界面立刻出现，同时在后台拉最新内容 */
   adminMessages: () => call<{ messages: AdminMessageRow[] }>('/admin/messages'),
+  adminMessageRecipients: () =>
+    call<{ users: Array<{ id: string; name: string; uid: string }> }>(
+      '/admin/message-recipients',
+    ),
   adminMessage: (id: string) =>
     call<AdminMessageDetail>(`/admin/messages/${id}`),
   adminCreateMessage: (body: unknown) =>

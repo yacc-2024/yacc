@@ -695,6 +695,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.19',
+    date: '2026-12-11',
+    items: [
+      '修复管理员发送系统消息时「自选成员」列表加载失败的问题',
+      '发送对象列表改用独立接口，没有查看账号权限的管理员也能正常选人',
+    ],
+  },
+  {
     version: '1.1.18',
     date: '2026-12-10',
     items: [
@@ -3869,6 +3877,21 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     }
 
     const isAdminUser = () => Boolean(me && (me.role === 'superadmin' || me.role === 'admin'))
+
+    // 系统消息选人：只需要昵称和编号，不要求「查看账号」权限
+    if (path === '/admin/message-recipients' && method === 'GET') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const rows = await db
+        .prepare('SELECT id, name, uid FROM users ORDER BY uid ASC LIMIT 500')
+        .all<{ id: string; name: string; uid: number | null }>()
+      return ok({
+        users: rows.map((u) => ({
+          id: u.id,
+          name: u.name,
+          uid: formatUid(u.uid),
+        })),
+      })
+    }
 
     if (path === '/admin/messages' && method === 'GET') {
       if (!isAdminUser()) return fail('没有权限', 403)

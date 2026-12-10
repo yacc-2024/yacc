@@ -1735,6 +1735,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.19')
     expect(versions).toContain('1.1.18')
     expect(versions).toContain('1.1.17')
     expect(versions).toContain('1.1.16')
@@ -2269,6 +2270,25 @@ describe('管理员可改时限（v1.1）', () => {
 })
 
 describe('系统消息', () => {
+  it('没有查看账号权限的管理员也能加载发送对象', async () => {
+    const superToken = await bootstrapAdmin()
+    const keyRes = await call(
+      'POST',
+      '/admin/keys',
+      { kind: 'admin', perms: ['content'], count: 1, expiresInDays: 30 },
+      superToken,
+    )
+    const sub = await registerWithKey(keyRes.body.data.keys[0], '发消息管理员')
+    const subToken = sub.body.data.token
+
+    const recipients = await call('GET', '/admin/message-recipients', undefined, subToken)
+    expect(recipients.status).toBe(200)
+    expect(recipients.body.data.users.length).toBeGreaterThan(0)
+
+    // 完整账号列表仍然需要 users:view
+    expect((await call('GET', '/admin/users', undefined, subToken)).status).toBe(403)
+  })
+
   it('管理员发布、用户收到并提交，7 天内可改', async () => {
     const token = await bootstrapAdmin()
     const key = await makeKey(token, 'visitor')
