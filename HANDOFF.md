@@ -39,7 +39,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 书架原创协议（用户协议 / 隐私政策 / 创作者协议 / 内容规范、发布前同意、同意记录） | ✅ | `docs/legal/`、`src/pages/Legal.tsx`、`server/app.ts` `/me/agreements` |
 | 举报与处罚（帖子/评论/书架/用户举报，管理端警告、限制互动、暂停发布、冻结与解除） | ✅ | `src/components/ReportButton.tsx`、`src/pages/admin/Reports.tsx`、`/reports`、`/admin/reports*` |
 | 书架 Word 导入（.docx 解析、按标题拆章、导入预览调整；图片不导入） | ✅ | `src/lib/docx.ts`、`src/pages/shelf/Write.tsx`、`public/vendor/mammoth.browser.min.js` |
-| 书架自定义封面（上传裁剪压缩、恢复默认、全站显示） | ✅ | `server/app.ts` `/novels/:id/cover`、`src/components/ShelfCover.tsx`、`src/lib/imageFile.ts` |
+| 书架自定义封面（上传、双指缩放/单指拖动裁剪、压缩、恢复默认、全站显示；头像裁剪同样支持双指缩放） | ✅ | `server/app.ts` `/novels/:id/cover`、`src/components/ImageCropper.tsx`、`src/components/ShelfCover.tsx` |
 | 接口缓存与加载优化（GET 内存缓存 5 分钟＋本地持久缓存、后台静默刷新、并发合并、按路径失效、下拉刷新清缓存、首屏 health/content 并行、健康检查 5 分钟内复用；服务端关键查询并行化） | ✅ | `src/lib/api.ts`、`src/state/AppContext.tsx`、`server/app.ts` |
 | 液态玻璃底栏（网站） | ❌ 已回滚，勿再动 | 回滚点 tag `glass-stable-2` 是 Android 版本用 |
 

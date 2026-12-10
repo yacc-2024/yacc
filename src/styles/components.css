@@ -7055,3 +7055,35 @@ html[data-legacy="1"] .app {
 .shelf-write-head__cover-wrap .linklike {
   line-height: 1.4;
 }
+
+/* 通用裁剪：方形头像 / 3:4 封面 */
+.cropper__ring--square {
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+}
+
+.cropper--cover {
+  border-radius: var(--r-sm);
+}
+
+.cropper__error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+  color: #fff;
+  font-size: var(--fs-caption);
+}
+
+.cropper__controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.cropper__controls .range {
+  flex: 1;
+}

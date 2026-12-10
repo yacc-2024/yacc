@@ -695,6 +695,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.18',
+    date: '2026-12-10',
+    items: [
+      '封面上传支持双指开合缩放、单指拖动和重置，裁剪更自由',
+      '头像上传也改成同样的双指缩放与拖动方式',
+      '封面会自动压缩到合适大小，确认后再上传',
+    ],
+  },
+  {
     version: '1.1.17',
     date: '2026-12-10',
     items: [

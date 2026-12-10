@@ -21,7 +21,7 @@ import {
 } from '../../lib/api'
 import { formatWords, novelCoverUrl, statusText } from '../../lib/shelf'
 import { parseDocx, type DocxChapter } from '../../lib/docx'
-import { fileToCoverDataUrl } from '../../lib/imageFile'
+import { ImageCropper } from '../../components/ImageCropper'
 
 type EditingChapter = {
   mode: 'new' | 'edit'
@@ -77,6 +77,7 @@ export function WriteNovel() {
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const coverInputRef = useRef<HTMLInputElement | null>(null)
   const [coverBusy, setCoverBusy] = useState(false)
+  const [coverCropFile, setCoverCropFile] = useState<File | null>(null)
 
   const load = useCallback(async () => {
     if (mode !== 'online') {
@@ -119,16 +120,28 @@ export function WriteNovel() {
 
   const wordCount = useMemo(() => chapterContent.replace(/\s+/g, '').length, [chapterContent])
 
-  const uploadCover = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const pickCover = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    if (!file.type.startsWith('image/')) {
+      toast('请选择图片文件', 'error')
+      return
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      toast('图片超过 12MB，换一张小一点的', 'error')
+      return
+    }
+    setCoverCropFile(file)
+  }
+
+  const saveCover = async (dataUrl: string) => {
+    setCoverCropFile(null)
     setCoverBusy(true)
     try {
-      const dataUrl = await fileToCoverDataUrl(file)
       const content = dataUrl.split(',')[1] ?? ''
       await api.uploadNovelCover(id, {
-        name: file.name,
+        name: 'cover.jpg',
         mime: 'image/jpeg',
         content,
       })
@@ -514,7 +527,7 @@ export function WriteNovel() {
               type="file"
               accept="image/jpeg,image/png,image/webp"
               hidden
-              onChange={(e) => void uploadCover(e)}
+              onChange={pickCover}
             />
           </div>
           <div className="grow">
@@ -928,6 +941,18 @@ export function WriteNovel() {
           ))}
         </div>
       </Sheet>
+
+      <ImageCropper
+        file={coverCropFile}
+        title="调整封面"
+        aspect={3 / 4}
+        viewWidth={240}
+        outputWidth={720}
+        maxBytes={900_000}
+        focusY={0.45}
+        onCancel={() => setCoverCropFile(null)}
+        onConfirm={(dataUrl) => void saveCover(dataUrl)}
+      />
     </RequireAuth>
   )
 }
