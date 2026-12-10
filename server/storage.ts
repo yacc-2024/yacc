@@ -18,7 +18,10 @@ export interface Storage {
 
 interface D1Like {
   prepare(sql: string): {
-    bind(...args: unknown[]): { run(): Promise<unknown>; first<T = unknown>(): Promise<T> }
+    bind(...args: unknown[]): {
+      run(): Promise<unknown>
+      first<T = unknown>(): Promise<T | null>
+    }
   }
 }
 

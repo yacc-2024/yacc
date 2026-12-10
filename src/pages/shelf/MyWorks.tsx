@@ -18,7 +18,7 @@ import {
   type ShelfNovel,
   type ShelfVisibility,
 } from '../../lib/api'
-import { formatWords, statusText } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, statusText } from '../../lib/shelf'
 
 export function MyWorks() {
   const { account, mode, toast } = useApp()
@@ -161,7 +161,11 @@ export function MyWorks() {
               <div key={novel.id} className="shelf-work">
                 <Link to={`/shelf/write/${novel.id}`} className="shelf-work__main">
                   <span className="shelf-work__cover">
-                    <ShelfCover title={novel.title} seed={novel.coverSeed} />
+                    <ShelfCover
+                      title={novel.title}
+                      seed={novel.coverSeed}
+                      src={novelCoverUrl(novel.id, novel.hasCover, novel.coverVersion)}
+                    />
                   </span>
                   <span className="grow">
                     <span className="shelf-work__title clamp-1">{novel.title}</span>

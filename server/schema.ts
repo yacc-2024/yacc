@@ -351,6 +351,7 @@ CREATE TABLE IF NOT EXISTS novels (
   title TEXT NOT NULL,
   intro TEXT NOT NULL DEFAULT '',
   cover_seed TEXT,
+  cover_key TEXT,
   tags TEXT NOT NULL DEFAULT '[]',
   visibility TEXT NOT NULL DEFAULT 'public',
   status TEXT NOT NULL DEFAULT 'draft',

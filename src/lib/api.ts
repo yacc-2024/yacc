@@ -471,6 +471,8 @@ export interface ShelfNovel {
   title: string
   intro: string
   coverSeed: string | null
+  hasCover: boolean
+  coverVersion: string | null
   tags: string[]
   visibility: ShelfVisibility
   status: ShelfStatus
@@ -553,6 +555,8 @@ export interface ShelfContinueItem {
   novelId: string
   novelTitle: string
   coverSeed: string | null
+  hasCover: boolean
+  coverVersion: string | null
   tags: string[]
   author: string
   avatar: string | null
@@ -1302,6 +1306,12 @@ export const api = {
 
   shelfDeleteNovel: (id: string) =>
     call<Record<string, never>>(`/novels/${id}`, { method: 'DELETE' }),
+
+  uploadNovelCover: (id: string, input: { name: string; mime: string; content: string }) =>
+    call<{ hasCover: boolean }>(`/novels/${id}/cover`, { method: 'POST', body: input }),
+
+  removeNovelCover: (id: string) =>
+    call<{ hasCover: boolean }>(`/novels/${id}/cover`, { method: 'DELETE' }),
 
   shelfSubmitNovel: (id: string) =>
     call<{ status: ShelfStatus }>(`/novels/${id}/submit`, { method: 'POST' }),

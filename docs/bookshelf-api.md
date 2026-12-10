@@ -71,6 +71,8 @@
   "title": "夏日来信",
   "intro": "简介",
   "coverSeed": "夏日来信",
+  "hasCover": false,
+  "coverVersion": null,
   "tags": ["校园"],
   "visibility": "public",
   "status": "published",
@@ -131,7 +133,33 @@
 
 ### DELETE /novels/:id
 
-作者或管理员删除，连带清理章节、评论、点赞、收藏、进度。
+作者或管理员删除，连带清理章节、评论、点赞、收藏、进度和自定义封面。
+
+### POST /novels/:id/cover
+
+作者上传自定义封面。请求体：
+
+```json
+{ "name": "cover.png", "mime": "image/png", "content": "base64..." }
+```
+
+只支持 `image/jpeg` / `image/png` / `image/webp`，原图解码后不超过 1MB。返回 `{ "hasCover": true }`。
+
+### DELETE /novels/:id/cover
+
+恢复成按书名生成的 SVG 封面。
+
+### GET /novel-covers/:id
+
+公开读取自定义封面图片（带缓存头）。没有上传过时返回 404。
+
+作品列表和详情里的 `hasCover` / `coverVersion` 用来拼接图片地址：
+
+```
+/api/novel-covers/{id}?v={coverVersion}
+```
+
+没有 `hasCover` 时由前端用 `coverSeed` 和书名生成 SVG，不需要存储。
 
 ### POST /novels/:id/submit
 

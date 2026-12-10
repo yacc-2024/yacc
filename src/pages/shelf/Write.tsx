@@ -19,8 +19,9 @@ import {
   type ShelfDetail,
   type ShelfVisibility,
 } from '../../lib/api'
-import { formatWords, statusText } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, statusText } from '../../lib/shelf'
 import { parseDocx, type DocxChapter } from '../../lib/docx'
+import { fileToCoverDataUrl } from '../../lib/imageFile'
 
 type EditingChapter = {
   mode: 'new' | 'edit'
@@ -74,6 +75,8 @@ export function WriteNovel() {
   const [importSaving, setImportSaving] = useState(false)
   const [importDone, setImportDone] = useState(0)
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const coverInputRef = useRef<HTMLInputElement | null>(null)
+  const [coverBusy, setCoverBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (mode !== 'online') {
@@ -115,6 +118,41 @@ export function WriteNovel() {
   }, [load])
 
   const wordCount = useMemo(() => chapterContent.replace(/\s+/g, '').length, [chapterContent])
+
+  const uploadCover = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setCoverBusy(true)
+    try {
+      const dataUrl = await fileToCoverDataUrl(file)
+      const content = dataUrl.split(',')[1] ?? ''
+      await api.uploadNovelCover(id, {
+        name: file.name,
+        mime: 'image/jpeg',
+        content,
+      })
+      toast('封面已更新')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '封面上传失败', 'error')
+    } finally {
+      setCoverBusy(false)
+    }
+  }
+
+  const removeCover = async () => {
+    setCoverBusy(true)
+    try {
+      await api.removeNovelCover(id)
+      toast('已恢复自动封面')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '操作失败', 'error')
+    } finally {
+      setCoverBusy(false)
+    }
+  }
 
   const saveMeta = async () => {
     if (!title.trim()) {
@@ -445,8 +483,39 @@ export function WriteNovel() {
 
       <div className="page__body">
         <div className="shelf-write-head">
-          <div className="shelf-write-head__cover">
-            <ShelfCover title={novel.title} seed={novel.coverSeed} />
+          <div className="shelf-write-head__cover-wrap">
+            <div className="shelf-write-head__cover">
+              <ShelfCover
+                title={novel.title}
+                seed={novel.coverSeed}
+                src={novelCoverUrl(novel.id, novel.hasCover, novel.coverVersion)}
+              />
+            </div>
+            <button
+              type="button"
+              className="linklike"
+              disabled={coverBusy}
+              onClick={() => coverInputRef.current?.click()}
+            >
+              {coverBusy ? '处理中…' : novel.hasCover ? '更换封面' : '上传封面'}
+            </button>
+            {novel.hasCover ? (
+              <button
+                type="button"
+                className="linklike faint"
+                disabled={coverBusy}
+                onClick={() => void removeCover()}
+              >
+                恢复默认
+              </button>
+            ) : null}
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              hidden
+              onChange={(e) => void uploadCover(e)}
+            />
           </div>
           <div className="grow">
             <p className="shelf-write-head__title">{novel.title}</p>

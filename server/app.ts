@@ -9,6 +9,7 @@ import {
 } from './crypto'
 import { validateContent } from '../src/data/validate'
 import { BOOKSHELF_REQUIRED_AGREEMENTS, LEGAL_DOCS, LEGAL_VERSION } from '../src/data/legal'
+import { pickStorage } from './storage'
 import {
   allocateUid,
   describeSpec,
@@ -200,7 +201,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-11'
+const SCHEMA_VERSION = '2026-12-11b'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -273,6 +274,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE users ADD COLUMN interaction_until TEXT',
         'ALTER TABLE users ADD COLUMN publish_until TEXT',
         'ALTER TABLE users ADD COLUMN frozen_until TEXT',
+        'ALTER TABLE novels ADD COLUMN cover_key TEXT',
         "ALTER TABLE auth_devices ADD COLUMN mode TEXT NOT NULL DEFAULT 'concurrent'",
         'ALTER TABLE auth_devices ADD COLUMN last_seen_at TEXT',
       ]) {
@@ -692,6 +694,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.17',
+    date: '2026-12-10',
+    items: [
+      '书架支持自定义封面：上传 JPG/PNG/WebP，自动裁成 3:4 并压缩',
+      '可以恢复成按书名自动生成的封面',
+      '自定义封面会同步显示在书架、详情、继续阅读和审核列表',
+    ],
+  },
   {
     version: '1.1.16',
     date: '2026-12-10',
@@ -1638,6 +1649,7 @@ interface NovelRow {
   title: string
   intro: string
   cover_seed: string | null
+  cover_key: string | null
   tags: string
   visibility: string
   status: string
@@ -1662,6 +1674,8 @@ function shapeNovel(row: NovelRow) {
     title: row.title,
     intro: row.intro,
     coverSeed: row.cover_seed ?? null,
+    hasCover: Boolean(row.cover_key),
+    coverVersion: row.cover_key ? row.updated_at : null,
     tags: parseTags(row.tags),
     visibility: row.visibility,
     status: row.status,
@@ -4584,6 +4598,24 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     /* ---------- 书架 ---------- */
 
+    // 自定义封面图片（公开）
+    const coverOne = /^\/novel-covers\/([a-z0-9]+)$/.exec(path)
+    if (coverOne && method === 'GET') {
+      const row = await db
+        .prepare('SELECT cover_key FROM novels WHERE id = ?')
+        .bind(coverOne[1])
+        .first<{ cover_key: string | null }>()
+      if (!row?.cover_key) return fail('没有自定义封面', 404)
+      const file = await pickStorage(db).get(row.cover_key)
+      if (!file) return fail('封面不在了', 404)
+      return new Response(file.data as unknown as BodyInit, {
+        headers: {
+          'content-type': file.mime,
+          'cache-control': 'public, max-age=604800',
+        },
+      })
+    }
+
     // 作品列表：只出已发布，且按 visibility 过滤
     if (path === '/novels' && method === 'GET') {
       const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
@@ -4713,7 +4745,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .prepare(
           `SELECT p.novel_id, p.chapter_id, p.percent, p.updated_at,
                   n.title AS novel_title, n.visibility, n.status, n.author_id,
-                  n.cover_seed, n.tags, n.word_count, n.upload_mode, n.created_at,
+                  n.cover_seed, n.cover_key, n.tags, n.word_count, n.upload_mode, n.created_at,
                   n.updated_at AS novel_updated_at, n.published_at,
                   c.title AS chapter_title, c.sort AS chapter_sort,
                   u.name AS author, u.avatar, u.uid
@@ -4738,6 +4770,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           novelId: r.novel_id,
           novelTitle: r.novel_title,
           coverSeed: (r.cover_seed as string | null) ?? null,
+          hasCover: Boolean(r.cover_key),
+          coverVersion: r.cover_key ? String(r.novel_updated_at ?? '') : null,
           tags: parseTags((r.tags as string | null) ?? null),
           author: r.author,
           avatar: (r.avatar as string | null) ?? null,
@@ -4824,6 +4858,47 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       })
     }
 
+    const coverUpload = /^\/novels\/([a-z0-9]+)\/cover$/.exec(path)
+    if (coverUpload && (method === 'POST' || method === 'DELETE')) {
+      if (!me) return fail('未登录', 401)
+      const novel = await db
+        .prepare('SELECT author_id, cover_key FROM novels WHERE id = ?')
+        .bind(coverUpload[1])
+        .first<{ author_id: string; cover_key: string | null }>()
+      if (!novel) return fail('作品不在了', 404)
+      if (novel.author_id !== me.id) return fail('只能改自己的作品封面', 403)
+      const storage = pickStorage(db)
+      const key = `novel-cover:${coverUpload[1]}`
+
+      if (method === 'DELETE') {
+        if (novel.cover_key) await storage.delete(novel.cover_key)
+        await db
+          .prepare('UPDATE novels SET cover_key = NULL, updated_at = ? WHERE id = ?')
+          .bind(nowIso(), coverUpload[1])
+          .run()
+        return ok({ hasCover: false })
+      }
+
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const mime = String(body.mime ?? '').toLowerCase()
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+        return fail('封面只支持 JPG、PNG 或 WebP')
+      }
+      const content = String(body.content ?? '')
+      if (!content) return fail('封面内容为空')
+      const raw = Buffer.from(content, 'base64')
+      if (raw.length === 0) return fail('封面内容为空')
+      if (raw.length > 1_000_000) return fail('封面超过 1MB')
+      const name = String(body.name ?? 'cover').slice(0, 80)
+      await storage.put({ key, data: raw, mime, name })
+      await db
+        .prepare('UPDATE novels SET cover_key = ?, updated_at = ? WHERE id = ?')
+        .bind(key, nowIso(), coverUpload[1])
+        .run()
+      return ok({ hasCover: true })
+    }
+
     // 修改作品信息
     if (novelOne && method === 'PUT') {
       if (!me) return fail('未登录', 401)
@@ -4882,13 +4957,14 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     if (novelOne && method === 'DELETE') {
       if (!me) return fail('未登录', 401)
       const row = await db
-        .prepare('SELECT author_id FROM novels WHERE id = ?')
+        .prepare('SELECT author_id, cover_key FROM novels WHERE id = ?')
         .bind(novelOne[1])
-        .first<{ author_id: string }>()
+        .first<{ author_id: string; cover_key: string | null }>()
       if (!row) return fail('作品不在了', 404)
       if (row.author_id !== me.id && me.role !== 'admin' && me.role !== 'superadmin') {
         return fail('只能删自己的作品', 403)
       }
+      if (row.cover_key) await pickStorage(db).delete(row.cover_key)
       await db
         .prepare(
           'DELETE FROM chapter_comments WHERE chapter_id IN (SELECT id FROM novel_chapters WHERE novel_id = ?)',

@@ -158,6 +158,60 @@ describe('书架 · 创作权限', () => {
   })
 })
 
+describe('书架 · 自定义封面', () => {
+  it('作者可以上传、读取和删除封面', async () => {
+    const writer = await registerVerified('封面作者')
+    const novelId = await createNovel(writer)
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
+
+    const uploaded = await call(
+      'POST',
+      `/novels/${novelId}/cover`,
+      { name: 'cover.png', mime: 'image/png', content: png },
+      writer,
+    )
+    expect(uploaded.status).toBe(200)
+    expect(uploaded.body.data.hasCover).toBe(true)
+
+    const detail = await call('GET', `/novels/${novelId}`, undefined, writer)
+    expect(detail.status).toBe(200)
+    expect(detail.body.data.novel.hasCover).toBe(true)
+    expect(detail.body.data.novel.coverVersion).toBeTruthy()
+
+    const image = await handleApi(
+      new Request(`http://localhost/api/novel-covers/${novelId}`),
+      env,
+    )
+    expect(image.status).toBe(200)
+    expect(image.headers.get('content-type')).toBe('image/png')
+
+    const removed = await call(
+      'DELETE',
+      `/novels/${novelId}/cover`,
+      undefined,
+      writer,
+    )
+    expect(removed.status).toBe(200)
+    expect(removed.body.data.hasCover).toBe(false)
+    expect(
+      (await handleApi(new Request(`http://localhost/api/novel-covers/${novelId}`), env)).status,
+    ).toBe(404)
+  })
+
+  it('别人不能改封面', async () => {
+    const writer = await registerVerified('封面作者')
+    const other = await registerVerified('另一个人')
+    const novelId = await createNovel(writer)
+    const res = await call(
+      'POST',
+      `/novels/${novelId}/cover`,
+      { name: 'x.png', mime: 'image/png', content: 'aGVsbG8=' },
+      other,
+    )
+    expect(res.status).toBe(403)
+  })
+})
+
 describe('书架 · 发布与阅读', () => {
   it('关闭审核时整本发布，公开作品游客可读', async () => {
     const admin = await bootstrapAdminOnce()

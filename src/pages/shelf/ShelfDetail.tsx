@@ -7,7 +7,7 @@ import { ShelfCover } from '../../components/ShelfCover'
 import { ReportButton } from '../../components/ReportButton'
 import { Spinner } from '../../components/PullToRefresh'
 import { api, type ShelfDetail as ShelfDetailData } from '../../lib/api'
-import { formatWords, percentOf, statusText } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, percentOf, statusText } from '../../lib/shelf'
 
 export function ShelfDetail() {
   const { id = '' } = useParams()
@@ -145,7 +145,11 @@ export function ShelfDetail() {
       <div className="page__body shelf-detail">
         <div className="shelf-hero">
           <div className="shelf-hero__cover">
-            <ShelfCover title={novel.title} seed={novel.coverSeed} />
+            <ShelfCover
+              title={novel.title}
+              seed={novel.coverSeed}
+              src={novelCoverUrl(novel.id, novel.hasCover, novel.coverVersion)}
+            />
           </div>
           <div className="shelf-hero__info">
             <h1 className="shelf-hero__title">{novel.title}</h1>

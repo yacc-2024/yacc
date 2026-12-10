@@ -7036,3 +7036,22 @@ html[data-legacy="1"] .app {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.shelf-write-head__cover-wrap {
+  width: 74px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+}
+
+.shelf-write-head__cover-wrap .shelf-write-head__cover {
+  width: 58px;
+  height: 78px;
+}
+
+.shelf-write-head__cover-wrap .linklike {
+  line-height: 1.4;
+}

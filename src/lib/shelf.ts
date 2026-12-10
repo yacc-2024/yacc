@@ -79,3 +79,15 @@ export function formatWords(count: number): string {
 export function percentOf(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)))
 }
+
+
+/** 自定义封面地址；没有上传过就返回 null，让 ShelfCover 用书名生成 */
+export function novelCoverUrl(
+  id: string,
+  hasCover: boolean | undefined,
+  coverVersion: string | null | undefined,
+): string | null {
+  if (!hasCover) return null
+  const version = coverVersion ? encodeURIComponent(coverVersion) : ''
+  return `/api/novel-covers/${id}${version ? `?v=${version}` : ''}`
+}

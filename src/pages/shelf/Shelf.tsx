@@ -7,7 +7,7 @@ import { ShelfCover } from '../../components/ShelfCover'
 import { ContentSwitch } from '../../components/ContentSwitch'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type ShelfNovel, type ShelfContinueItem } from '../../lib/api'
-import { formatWords, percentOf } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, percentOf } from '../../lib/shelf'
 
 type Sort = 'latest' | 'hot' | 'updated'
 
@@ -17,7 +17,11 @@ export function NovelCard({ novel }: { novel: ShelfNovel }) {
   return (
     <Link to={`/shelf/${novel.id}`} className="shelf-card">
       <span className="shelf-card__cover">
-        <ShelfCover title={novel.title} seed={novel.coverSeed} />
+        <ShelfCover
+          title={novel.title}
+          seed={novel.coverSeed}
+          src={novelCoverUrl(novel.id, novel.hasCover, novel.coverVersion)}
+        />
         {novel.visibility === 'verified' ? (
           <span className="shelf-card__lock" title="仅认证成员可读">
             <Icon name="lock" size={12} />
@@ -44,7 +48,11 @@ function ContinueCard({ item }: { item: ShelfContinueItem }) {
   return (
     <Link to={`/shelf/${item.novelId}/read/${item.chapterId}`} className="shelf-continue">
       <span className="shelf-continue__cover">
-        <ShelfCover title={item.novelTitle} seed={item.coverSeed} />
+        <ShelfCover
+          title={item.novelTitle}
+          seed={item.coverSeed}
+          src={novelCoverUrl(item.novelId, item.hasCover, item.coverVersion)}
+        />
       </span>
       <span className="grow">
         <span className="shelf-continue__title clamp-1">{item.novelTitle}</span>

@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 const PALETTES: Array<[string, string, string]> = [
   ['#9db8ae', '#4d6b63', '#2f4740'],
@@ -31,13 +31,33 @@ function titleLines(title: string): string[] {
 export function ShelfCover({
   title,
   seed,
+  src,
   className = '',
 }: {
   title: string
   seed?: string | null
+  src?: string | null
   className?: string
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+
+  if (src && !failed) {
+    return (
+      <img
+        className={`shelf-cover ${className}`.trim()}
+        src={src}
+        alt={`《${title}》封面`}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    )
+  }
+
   const h = hashOf(`${seed ?? ''}|${title}`)
   const [light, mid, dark] = PALETTES[h % PALETTES.length]
   const lines = titleLines(title)

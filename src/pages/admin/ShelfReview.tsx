@@ -11,7 +11,7 @@ import { Icon } from '../../components/Icon'
 import { ShelfCover } from '../../components/ShelfCover'
 import { Spinner } from '../../components/PullToRefresh'
 import { api, type ShelfChapter, type ShelfNovel } from '../../lib/api'
-import { formatWords, statusText } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, statusText } from '../../lib/shelf'
 
 type Kind = 'book' | 'chapter'
 
@@ -199,7 +199,11 @@ export function ShelfReview() {
             {novels.map((novel) => (
               <div key={novel.id} className="shelf-review">
                 <span className="shelf-review__cover">
-                  <ShelfCover title={novel.title} seed={novel.coverSeed} />
+                  <ShelfCover
+                    title={novel.title}
+                    seed={novel.coverSeed}
+                    src={novelCoverUrl(novel.id, novel.hasCover, novel.coverVersion)}
+                  />
                 </span>
                 <div className="grow">
                   <p className="shelf-review__title">{novel.title}</p>
