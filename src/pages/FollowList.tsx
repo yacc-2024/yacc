@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { NavBar, Avatar, EmptyState } from '../components/ui'
 import { Spinner, usePageRefresh } from '../components/PullToRefresh'
 import { api } from '../lib/api'
+import { MutualBadge } from '../components/MutualBadge'
 import { formatDate } from '../lib/format'
 
 type Person = {
@@ -10,6 +11,7 @@ type Person = {
   name: string
   avatar: string | null
   avatarFrame: string | null
+  mutual: boolean
   since: string
 }
 
@@ -60,6 +62,7 @@ export function FollowList({ kind }: { kind: 'following' | 'followers' }) {
                 <span className="grow">
                   <span className="list__title" style={{ display: 'block' }}>
                     {p.name}
+                    {p.mutual ? <MutualBadge /> : null}
                   </span>
                   <span className="list__sub">ID {p.uid} · {formatDate(p.since)}</span>
                 </span>

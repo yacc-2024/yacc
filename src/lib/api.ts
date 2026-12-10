@@ -130,6 +130,7 @@ export interface ForumPost {
   comments?: number
   liked: boolean
   following: boolean
+  mutual: boolean
   mine: boolean
   pinned?: boolean
   images: string[]
@@ -144,6 +145,7 @@ export interface CommentItem {
   avatarFrame?: string | null
   uid: string
   mine: boolean
+  mutual: boolean
   pinned: boolean
   likes: number
   liked: boolean
@@ -549,6 +551,7 @@ export interface ShelfComment {
   avatarFrame: string | null
   uid: string
   mine: boolean
+  mutual: boolean
 }
 
 export interface ShelfContinueItem {
@@ -1021,7 +1024,10 @@ export const api = {
     call<{ liked: boolean; likes: number }>(`/posts/${id}/like`, { method: 'POST' }),
 
   follow: (userId: string, action: 'follow' | 'unfollow') =>
-    call<{ following: boolean }>(`/follows/${userId}`, { method: 'POST', body: { action } }),
+    call<{ following: boolean; mutual: boolean }>(`/follows/${userId}`, {
+      method: 'POST',
+      body: { action },
+    }),
 
   followList: (uid: string, kind: 'following' | 'followers') =>
     call<{
@@ -1031,6 +1037,7 @@ export const api = {
         name: string
         avatar: string | null
         avatarFrame: string | null
+        mutual: boolean
         since: string
       }>
     }>(`/users/${uid}/${kind}`, { persistTtl: 10 * 60_000 }),

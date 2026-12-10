@@ -7,6 +7,7 @@ import { Comments } from '../components/Comments'
 import { api, type ForumPost } from '../lib/api'
 import { relativeTime } from '../lib/format'
 import { PostBadges } from '../components/PostBadges'
+import { MutualBadge } from '../components/MutualBadge'
 import { ReportButton } from '../components/ReportButton'
 
 export function PostDetail() {
@@ -55,7 +56,7 @@ export function PostDetail() {
     }
     try {
       const res = await api.follow(post.authorId, post.following ? 'unfollow' : 'follow')
-      setPost({ ...post, following: res.following })
+      setPost({ ...post, following: res.following, mutual: res.mutual })
       toast(res.following ? `已关注 ${post.author}` : '已取消关注')
     } catch (err) {
       toast(err instanceof Error ? err.message : '操作失败', 'error')
@@ -100,6 +101,7 @@ export function PostDetail() {
                     <span className="post__name-row">
                       <span className="post__name">{post.author}</span>
                       <PostBadges post={post} />
+                      {post.mutual ? <MutualBadge /> : null}
                     </span>
                   </span>
                 </Link>
@@ -113,7 +115,7 @@ export function PostDetail() {
                     className={`follow-btn${post.following ? ' follow-btn--on' : ''}`}
                     onClick={() => void follow()}
                   >
-                    {post.following ? '已关注' : '关注'}
+                    {post.mutual ? '互相关注' : post.following ? '已关注' : '关注'}
                   </button>
                 )}
               </header>

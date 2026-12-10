@@ -8,6 +8,7 @@ import { useConfirm } from './ui'
 import { relativeTime } from '../lib/format'
 import { formatUid } from '../lib/uid'
 import { ReportButton } from './ReportButton'
+import { MutualBadge } from './MutualBadge'
 import { usePolling } from '../hooks/usePolling'
 
 const MAX = 200
@@ -180,6 +181,7 @@ export function Comments({
             avatar: account.avatar ?? null,
             uid: formatUid(account.uid),
             mine: true,
+            mutual: false,
             pinned: false,
             likes: 0,
             liked: false,
@@ -267,6 +269,7 @@ export function Comments({
         <Link to={`/u/${c.uid}`} className="comment__who reply__who">
           <Avatar name={c.author} src={c.avatar} size={32} frame={c.avatarFrame} />
           <span className="comment__author">{c.author}</span>
+          {c.mutual ? <MutualBadge /> : null}
         </Link>
         {c.replyToName ? <span className="reply__to">回复 @{c.replyToName}</span> : null}
         <span className="grow" />
@@ -385,6 +388,7 @@ export function Comments({
                   <Link to={`/u/${c.uid}`} className="comment__who" aria-label={`查看 ${c.author} 的主页`}>
                     <Avatar name={c.author} src={c.avatar} size={32} frame={c.avatarFrame} />
                     <span className="comment__author">{c.author}</span>
+                    {c.mutual ? <MutualBadge /> : null}
                   </Link>
                   <span className="comment__time">{relativeTime(c.createdAt)}</span>
                 </div>

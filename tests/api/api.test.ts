@@ -1695,6 +1695,41 @@ describe('论坛与关注（v1.6.0）', () => {
     expect(after.body.data.user.followers).toBe(0)
   })
 
+  it('互相关注后帖子、评论和关注列表都会带互关状态', async () => {
+    const adminToken = await bootstrapAdmin()
+    const a = await makeUser(adminToken, '互关甲')
+    const b = await makeUser(adminToken, '互关乙')
+    await call('POST', `/follows/${b.id}`, { action: 'follow' }, a.token)
+    await call('POST', `/follows/${a.id}`, { action: 'follow' }, b.token)
+
+    const post = await call('POST', '/posts', { body: '互关测试帖' }, b.token)
+    const list = await call('GET', '/posts', undefined, a.token)
+    const item = list.body.data.posts.find((p: { id: string }) => p.id === post.body.data.id)
+    expect(item.mutual).toBe(true)
+    expect(item.following).toBe(true)
+
+    const detail = await call('GET', `/posts/${post.body.data.id}`, undefined, a.token)
+    expect(detail.body.data.post.mutual).toBe(true)
+
+    await call('POST', '/admin/settings', { moderation: 'off' }, adminToken)
+    await call(
+      'POST',
+      '/comments',
+      { targetType: 'post', targetId: post.body.data.id, body: '互关评论' },
+      b.token,
+    )
+    const comments = await call(
+      'GET',
+      `/comments?targetType=post&targetId=${post.body.data.id}`,
+      undefined,
+      a.token,
+    )
+    expect(comments.body.data.comments[0].mutual).toBe(true)
+
+    const following = await call('GET', `/users/${a.uid}/following`, undefined, a.token)
+    expect(following.body.data.list[0].mutual).toBe(true)
+  })
+
   it('帖子下面可以评论', async () => {
     const adminToken = await bootstrapAdmin()
     const a = await makeUser(adminToken, '楼主')
@@ -1737,6 +1772,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.22')
     expect(versions).toContain('1.1.21')
     expect(versions).toContain('1.1.20')
     expect(versions).toContain('1.1.18')

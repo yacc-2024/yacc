@@ -695,6 +695,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.22',
+    date: '2026-12-11',
+    items: [
+      '互相关注后，用户名旁会显示「互关」标志',
+      '帖子、评论、关注和粉丝列表、个人主页都能看到互关标志',
+      '互相关注时，关注按钮会显示「互相关注」',
+    ],
+  },
+  {
     version: '1.1.21',
     date: '2026-12-11',
     items: [
@@ -1533,6 +1542,23 @@ function restrictionLabel(value: string | null | undefined): string {
   return value.slice(0, 10)
 }
 
+/** 和我互相关注的人：我关注了对方，对方也关注了我 */
+async function mutualFollowSet(db: DB, meId: string | null | undefined): Promise<Set<string>> {
+  if (!meId) return new Set()
+  const [outgoing, incoming] = await Promise.all([
+    db
+      .prepare('SELECT followee_id AS id FROM follows WHERE follower_id = ?')
+      .bind(meId)
+      .all<{ id: string }>(),
+    db
+      .prepare('SELECT follower_id AS id FROM follows WHERE followee_id = ?')
+      .bind(meId)
+      .all<{ id: string }>(),
+  ])
+  const followed = new Set(outgoing.map((row) => row.id))
+  return new Set(incoming.map((row) => row.id).filter((id) => followed.has(id)))
+}
+
 /** 限制互动：发帖、评论、点赞、关注、书架互动都会被拦下 */
 function interactionDenied(me: User): Response | null {
   if (!restrictionActive(me.interactionUntil)) return null
@@ -2117,24 +2143,40 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (kind === 'followers' && !privacy.showFollowers) {
         return ok({ list: [], hidden: true })
       }
+      const viewer = await currentUser(db, request)
       const rows =
         kind === 'following'
           ? await db
               .prepare(
-                `SELECT u.uid, u.name, u.avatar, u.avatar_frame, f.created_at
+                `SELECT u.id AS user_id, u.uid, u.name, u.avatar, u.avatar_frame, f.created_at
                  FROM follows f JOIN users u ON u.id = f.followee_id
                  WHERE f.follower_id = ? ORDER BY f.created_at DESC LIMIT 200`,
               )
               .bind(target.id)
-              .all<{ uid: number | null; name: string; avatar: string | null; avatar_frame: string | null; created_at: string }>()
+              .all<{
+                user_id: string
+                uid: number | null
+                name: string
+                avatar: string | null
+                avatar_frame: string | null
+                created_at: string
+              }>()
           : await db
               .prepare(
-                `SELECT u.uid, u.name, u.avatar, u.avatar_frame, f.created_at
+                `SELECT u.id AS user_id, u.uid, u.name, u.avatar, u.avatar_frame, f.created_at
                  FROM follows f JOIN users u ON u.id = f.follower_id
                  WHERE f.followee_id = ? ORDER BY f.created_at DESC LIMIT 200`,
               )
               .bind(target.id)
-              .all<{ uid: number | null; name: string; avatar: string | null; avatar_frame: string | null; created_at: string }>()
+              .all<{
+                user_id: string
+                uid: number | null
+                name: string
+                avatar: string | null
+                avatar_frame: string | null
+                created_at: string
+              }>()
+      const mutualSet = viewer ? await mutualFollowSet(db, viewer.id) : new Set<string>()
       return ok({
         hidden: false,
         list: rows.map((r) => ({
@@ -2142,6 +2184,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           name: r.name,
           avatar: r.avatar ?? null,
           avatarFrame: r.avatar_frame ?? null,
+          mutual: mutualSet.has(r.user_id),
           since: r.created_at,
         })),
       })
@@ -3296,7 +3339,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .all<Record<string, unknown>>()
 
       const ids = rows.map((r) => String(r.id))
-      const [images, liked, followed] = await Promise.all([
+      const [images, liked, followed, mutualSet] = await Promise.all([
         ids.length
           ? db
               .prepare(
@@ -3317,6 +3360,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
               .bind(me.id)
               .all<{ followee_id: string }>()
           : Promise.resolve([]),
+        me ? mutualFollowSet(db, me.id) : Promise.resolve(new Set<string>()),
       ])
       const imageMap = new Map<string, string[]>()
       for (const img of images) {
@@ -3355,6 +3399,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           pinned: r.pinned === 1,
           liked: likedSet.has(String(r.id)),
           following: followedSet.has(String(r.user_id)),
+          mutual: !me || me.id !== r.user_id ? mutualSet.has(String(r.user_id)) : false,
           mine: me?.id === r.user_id,
           images: imageMap.get(String(r.id)) ?? [],
         })),
@@ -3415,7 +3460,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<Record<string, unknown>>()
       if (!row) return fail('帖子不在了', 404)
 
-      const [, images, likes, liked, following] = await Promise.all([
+      const [, images, likes, liked, following, followsMe] = await Promise.all([
         !me || me.id !== row.user_id
           ? db.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').bind(row.id).run()
           : Promise.resolve(),
@@ -3437,6 +3482,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           ? db
               .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
               .bind(me.id, row.user_id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+        me
+          ? db
+              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+              .bind(row.user_id, me.id)
               .first<{ x: number }>()
           : Promise.resolve(null),
       ])
@@ -3466,6 +3517,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           likes: Number(likes?.n ?? 0),
           liked: Boolean(liked),
           following: Boolean(following),
+          mutual: Boolean(following && followsMe),
           mine: me?.id === row.user_id,
           images: images.map((i) => i.id),
         },
@@ -3578,7 +3630,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           .prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?')
           .bind(me.id, targetId)
           .run()
-        return ok({ following: false })
+        return ok({ following: false, mutual: false })
       }
 
       await db
@@ -3595,7 +3647,11 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(randomHex(8), targetId, me.name, '关注了你，去打个招呼吧', nowIso())
         .run()
-      return ok({ following: true })
+      const followsMe = await db
+        .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+        .bind(targetId, me.id)
+        .first<{ x: number }>()
+      return ok({ following: true, mutual: Boolean(followsMe) })
     }
 
     /* ---------- 评论 ---------- */
@@ -3650,6 +3706,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             .all<{ target_id: string }>()
         : []
       const likedSet = new Set(mineLikes.map((r) => r.target_id))
+      const mutualSet = me ? await mutualFollowSet(db, me.id) : new Set<string>()
 
       const shape = (r: (typeof rows)[number]) => ({
         id: r.id,
@@ -3660,6 +3717,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         avatarFrame: (r.avatar_frame as string | null) ?? null,
         uid: formatUid(r.uid),
         mine: me?.id === r.user_id,
+        mutual: mutualSet.has(r.user_id),
         pinned: r.pinned === 1,
         likes: likeMap.get(r.id) ?? 0,
         liked: likedSet.has(r.id),
@@ -5563,6 +5621,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             avatar_frame: string | null
             uid: number | null
           }>()
+        const mutualSet = me ? await mutualFollowSet(db, me.id) : new Set<string>()
         return ok({
           comments: rows.map((c) => ({
             id: c.id,
@@ -5573,6 +5632,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             avatarFrame: c.avatar_frame ?? null,
             uid: formatUid(c.uid),
             mine: me?.id === c.user_id,
+            mutual: mutualSet.has(c.user_id),
           })),
         })
       }

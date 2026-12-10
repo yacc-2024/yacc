@@ -3,6 +3,7 @@ import { Avatar } from './ui'
 import { Icon } from './Icon'
 import { relativeTime } from '../lib/format'
 import { PostBadges } from './PostBadges'
+import { MutualBadge } from './MutualBadge'
 import type { ForumPost } from '../lib/api'
 
 /** 论坛帖子卡片：主页和列表页共用 */
@@ -32,6 +33,7 @@ export function ForumCard({
             <span className="post__name-row">
               <span className="post__name">{post.author}</span>
               <PostBadges post={post} />
+              {post.mutual ? <MutualBadge /> : null}
             </span>
           </span>
         </Link>
@@ -41,7 +43,7 @@ export function ForumCard({
             className={`follow-btn${post.following ? ' follow-btn--on' : ''}`}
             onClick={onFollow}
           >
-            {post.following ? '已关注' : '关注'}
+            {post.mutual ? '互相关注' : post.following ? '已关注' : '关注'}
           </button>
         ) : null}
       </header>

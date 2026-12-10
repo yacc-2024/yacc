@@ -4,6 +4,7 @@ import { useApp } from '../state/AppContext'
 import { NavBar, Avatar, EmptyState, Sheet, useConfirm } from '../components/ui'
 import { TitleBadges } from '../components/Badge'
 import { ReportButton } from '../components/ReportButton'
+import { MutualBadge } from '../components/MutualBadge'
 import { PartnerMark } from '../components/PartnerMark'
 import { Spinner, usePageRefresh } from '../components/PullToRefresh'
 import { EpisodeRow } from '../components/media'
@@ -225,6 +226,7 @@ export function UserProfile() {
             <div className="dy-info">
               <p className={`dy-name${user.isSponsor ? ' sponsor-name' : ''}`}>
                 {user.name}
+                {!user.isMe && user.isFollowing && user.followsMe ? <MutualBadge /> : null}
                 <span className="dy-uid-inline t-num">ID {user.uid}</span>
               </p>
               <span className="title-row" style={{ marginTop: 8 }}>

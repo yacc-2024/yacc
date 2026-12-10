@@ -18,6 +18,7 @@ function post(overrides: Partial<ForumPost> = {}): ForumPost {
     likes: 0,
     liked: false,
     following: false,
+    mutual: false,
     mine: false,
     images: [],
     ...overrides,
@@ -41,5 +42,15 @@ describe('论坛帖子卡片', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('关注')).toBeTruthy()
+  })
+
+  it('互相关注时显示互关标志和互相关注按钮', () => {
+    render(
+      <MemoryRouter>
+        <ForumCard post={post({ mutual: true, following: true })} onFollow={vi.fn()} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('互关')).toBeTruthy()
+    expect(screen.getByText('互相关注')).toBeTruthy()
   })
 })

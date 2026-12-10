@@ -22,6 +22,7 @@ function makePost(patch: Partial<ForumPost> = {}): ForumPost {
     likes: 0,
     liked: false,
     following: false,
+    mutual: false,
     mine: false,
     images: [],
     ...patch,

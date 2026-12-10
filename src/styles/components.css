@@ -7087,3 +7087,28 @@ html[data-legacy="1"] .app {
 .cropper__controls .range {
   flex: 1;
 }
+
+/* 互相关注标志（参考抖音的朋友标签） */
+.mutual-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(254, 44, 85, 0.18);
+  background: rgba(254, 44, 85, 0.08);
+  color: #fe2c55;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+
+:root[data-theme='dark'] .mutual-badge {
+  border-color: rgba(255, 104, 132, 0.25);
+  background: rgba(255, 104, 132, 0.12);
+  color: #ff8ba0;
+}

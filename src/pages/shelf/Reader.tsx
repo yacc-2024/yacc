@@ -14,6 +14,7 @@ import { Icon } from '../../components/Icon'
 import { EmptyState, Segmented, Sheet, Avatar } from '../../components/ui'
 import { Slider } from '../../components/Slider'
 import { ReportButton } from '../../components/ReportButton'
+import { MutualBadge } from '../../components/MutualBadge'
 import { Spinner } from '../../components/PullToRefresh'
 import {
   api,
@@ -576,6 +577,7 @@ export function Reader() {
                 <div className="grow">
                   <div className="reader-comment__head">
                     <span>{c.author}</span>
+                    {c.mutual ? <MutualBadge /> : null}
                     <span className="t-tag faint">{relativeDay(c.createdAt)}</span>
                   </div>
                   <p className="reader-comment__body">{c.body}</p>

@@ -67,7 +67,11 @@ export function Forum() {
     try {
       const res = await api.follow(p.authorId, p.following ? 'unfollow' : 'follow')
       setPosts((prev) =>
-        prev.map((x) => (x.authorId === p.authorId ? { ...x, following: res.following } : x)),
+        prev.map((x) =>
+          x.authorId === p.authorId
+            ? { ...x, following: res.following, mutual: res.mutual }
+            : x,
+        ),
       )
       toast(res.following ? `已关注 ${p.author}` : '已取消关注')
     } catch (err) {
