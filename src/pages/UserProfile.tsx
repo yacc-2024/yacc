@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, Avatar, EmptyState, Sheet, useConfirm } from '../components/ui'
 import { TitleBadges } from '../components/Badge'
+import { ReportButton } from '../components/ReportButton'
 import { PartnerMark } from '../components/PartnerMark'
 import { Spinner, usePageRefresh } from '../components/PullToRefresh'
 import { EpisodeRow } from '../components/media'
@@ -195,6 +196,11 @@ export function UserProfile() {
                         ? '已关注'
                         : '关注'}
                   </button>
+                ) : null}
+                {!user.isMe ? (
+                  <div style={{ textAlign: 'center', marginTop: 8 }}>
+                    <ReportButton targetType="user" targetId={user.userId} label="举报用户" />
+                  </div>
                 ) : null}
               </div>
             </div>

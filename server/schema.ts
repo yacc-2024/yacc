@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS users (
   title_styles TEXT,
   member_id TEXT,
   primary_device_id TEXT,
+  warnings INTEGER NOT NULL DEFAULT 0,
+  last_warning_at TEXT,
+  interaction_until TEXT,
+  publish_until TEXT,
+  frozen_until TEXT,
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'visitor',
@@ -286,6 +291,45 @@ CREATE TABLE IF NOT EXISTS file_blobs (
   content TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- 举报
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  target_author_id TEXT,
+  target_label TEXT,
+  reason TEXT NOT NULL,
+  detail TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  handled_by TEXT,
+  handled_at TEXT,
+  action TEXT,
+  note TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_reports_target ON reports (target_type, target_id);
+
+-- 处罚记录（警告 / 限制互动 / 暂停发布 / 冻结）
+CREATE TABLE IF NOT EXISTS user_penalties (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  reason TEXT,
+  note TEXT,
+  report_id TEXT,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  lifted_at TEXT,
+  lifted_by TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_penalties_user ON user_penalties (user_id, created_at);
 
 -- 协议同意记录（用户 / 协议 / 版本）
 CREATE TABLE IF NOT EXISTS agreement_acceptances (

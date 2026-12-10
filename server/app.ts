@@ -44,6 +44,7 @@ export type AdminPerm =
   | 'keys:issue'
   | 'keys:revoke'
   | 'comments:review'
+  | 'reports:review'
 
 export interface User {
   id: string
@@ -93,6 +94,11 @@ export interface User {
   verified: boolean
   /** 分管理员的权限；总管理员恒为全部 */
   perms: AdminPerm[]
+  /** 警告次数与处罚到期时间 */
+  warnings: number
+  interactionUntil: string | null
+  publishUntil: string | null
+  frozenUntil: string | null
 }
 
 interface UserRow {
@@ -122,6 +128,11 @@ interface UserRow {
   skin_svip_until: string | null
   member_id: string | null
   primary_device_id: string | null
+  warnings: number | null
+  last_warning_at: string | null
+  interaction_until: string | null
+  publish_until: string | null
+  frozen_until: string | null
   perms: string | null
   password_hash: string
   salt: string
@@ -189,7 +200,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-10'
+const SCHEMA_VERSION = '2026-12-11'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -257,6 +268,11 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
         'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
         'ALTER TABLE users ADD COLUMN primary_device_id TEXT',
+        'ALTER TABLE users ADD COLUMN warnings INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE users ADD COLUMN last_warning_at TEXT',
+        'ALTER TABLE users ADD COLUMN interaction_until TEXT',
+        'ALTER TABLE users ADD COLUMN publish_until TEXT',
+        'ALTER TABLE users ADD COLUMN frozen_until TEXT',
         "ALTER TABLE auth_devices ADD COLUMN mode TEXT NOT NULL DEFAULT 'concurrent'",
         'ALTER TABLE auth_devices ADD COLUMN last_seen_at TEXT',
       ]) {
@@ -366,6 +382,10 @@ function toUser(row: UserRow): User {
           : 'visitor',
     verified: row.verified === 1,
     perms: parsePerms(row.perms),
+    warnings: Number(row.warnings ?? 0),
+    interactionUntil: row.interaction_until ?? null,
+    publishUntil: row.publish_until ?? null,
+    frozenUntil: row.frozen_until ?? null,
   }
 }
 
@@ -384,6 +404,7 @@ const ALL_PERMS: AdminPerm[] = [
   'users:edit',
   'users:delete',
   'users:uid',
+  'reports:review',
   'keys:issue',
   'keys:revoke',
   'comments:review',
@@ -399,7 +420,7 @@ const LEGACY_MAP: Record<string, AdminPerm[]> = {
     'content:changelog',
     'content:publish',
   ],
-  users: ['users:view', 'users:edit', 'users:delete', 'users:uid'],
+  users: ['users:view', 'users:edit', 'users:delete', 'users:uid', 'reports:review'],
   keys: ['keys:issue', 'keys:revoke'],
   comments: ['comments:review'],
 }
@@ -671,6 +692,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.15',
+    date: '2026-12-10',
+    items: [
+      '帖子、评论、书架作品和章节、用户主页新增举报入口',
+      '管理端新增举报与处罚：警告、限制互动、暂停发布、冻结账号，可以解除',
+      '处罚会通知用户，并立即限制对应操作；冻结账号会退出所有设备',
+    ],
+  },
   {
     version: '1.1.14',
     date: '2026-12-10',
@@ -1416,7 +1446,41 @@ async function currentUser(db: DB, request: Request): Promise<User | null> {
     )
     .bind(tokenHash, nowIso())
     .first<UserRow>()
-  return row ? toUser(row) : null
+  if (!row) return null
+  // 冻结账号不能继续使用旧会话
+  if (row.frozen_until && row.frozen_until > nowIso()) return null
+  return toUser(row)
+}
+
+function restrictionActive(value: string | null | undefined): boolean {
+  return Boolean(value && value > nowIso())
+}
+
+function restrictionLabel(value: string | null | undefined): string {
+  if (!value) return ''
+  if (value.startsWith('9999')) return '长期'
+  return value.slice(0, 10)
+}
+
+/** 限制互动：发帖、评论、点赞、关注、书架互动都会被拦下 */
+function interactionDenied(me: User): Response | null {
+  if (!restrictionActive(me.interactionUntil)) return null
+  return fail(`你的互动功能已被限制至 ${restrictionLabel(me.interactionUntil)}`, 403)
+}
+
+/** 暂停发布：可以继续写草稿，但不能提交发布 */
+function publishDenied(me: User): Response | null {
+  if (!restrictionActive(me.publishUntil)) return null
+  return fail(`你的发布功能已被暂停至 ${restrictionLabel(me.publishUntil)}`, 403)
+}
+
+async function publishDeniedForUser(db: DB, userId: string): Promise<Response | null> {
+  const row = await db
+    .prepare('SELECT publish_until FROM users WHERE id = ?')
+    .bind(userId)
+    .first<{ publish_until: string | null }>()
+  if (!restrictionActive(row?.publish_until)) return null
+  return fail(`作者的发布功能已被暂停至 ${restrictionLabel(row?.publish_until)}`, 403)
 }
 
 /* ---------------- 设置 ---------------- */
@@ -1640,6 +1704,156 @@ function shapeChapter(
 
 const NOVEL_CHAPTER_SELECT = `id, novel_id, title, sort, word_count, status, review_note,
   created_at, updated_at`
+
+/* ---------------- 举报与处罚 ---------------- */
+
+const REPORT_TARGETS = new Set([
+  'novel',
+  'chapter',
+  'post',
+  'comment',
+  'chapter_comment',
+  'user',
+])
+
+const PERMANENT_UNTIL = '9999-12-31T23:59:59.999Z'
+
+type PenaltyKind = 'warning' | 'interaction' | 'publish' | 'freeze'
+
+async function resolveReportTarget(
+  db: DB,
+  targetType: string,
+  targetId: string,
+): Promise<{ authorId: string; label: string } | null> {
+  if (targetType === 'novel') {
+    const row = await db
+      .prepare('SELECT author_id, title FROM novels WHERE id = ?')
+      .bind(targetId)
+      .first<{ author_id: string; title: string }>()
+    return row ? { authorId: row.author_id, label: `《${row.title}》` } : null
+  }
+  if (targetType === 'chapter') {
+    const row = await db
+      .prepare(
+        `SELECT n.author_id, n.title AS novel_title, c.title
+         FROM novel_chapters c JOIN novels n ON n.id = c.novel_id WHERE c.id = ?`,
+      )
+      .bind(targetId)
+      .first<{ author_id: string; novel_title: string; title: string }>()
+    return row ? { authorId: row.author_id, label: `《${row.novel_title}》· ${row.title}` } : null
+  }
+  if (targetType === 'post') {
+    const row = await db
+      .prepare('SELECT user_id, body FROM posts WHERE id = ?')
+      .bind(targetId)
+      .first<{ user_id: string; body: string }>()
+    return row
+      ? { authorId: row.user_id, label: `帖子：${row.body.replace(/\s+/g, ' ').slice(0, 50)}` }
+      : null
+  }
+  if (targetType === 'comment') {
+    const row = await db
+      .prepare('SELECT user_id, body FROM comments WHERE id = ?')
+      .bind(targetId)
+      .first<{ user_id: string; body: string }>()
+    return row
+      ? { authorId: row.user_id, label: `评论：${row.body.replace(/\s+/g, ' ').slice(0, 50)}` }
+      : null
+  }
+  if (targetType === 'chapter_comment') {
+    const row = await db
+      .prepare('SELECT user_id, body FROM chapter_comments WHERE id = ?')
+      .bind(targetId)
+      .first<{ user_id: string; body: string }>()
+    return row
+      ? { authorId: row.user_id, label: `章节评论：${row.body.replace(/\s+/g, ' ').slice(0, 50)}` }
+      : null
+  }
+  if (targetType === 'user') {
+    const row = await db
+      .prepare('SELECT id, name FROM users WHERE id = ?')
+      .bind(targetId)
+      .first<{ id: string; name: string }>()
+    return row ? { authorId: row.id, label: `用户：${row.name}` } : null
+  }
+  return null
+}
+
+function penaltyText(kind: PenaltyKind, until: string | null, note: string): string {
+  const label = restrictionLabel(until)
+  if (kind === 'warning') return `你收到一次警告：${note}`
+  if (kind === 'interaction') return `你的互动功能已被限制至 ${label}：${note}`
+  if (kind === 'publish') return `你的发布功能已被暂停至 ${label}：${note}`
+  return `你的账号已被冻结至 ${label}：${note}`
+}
+
+async function applyPenalty(
+  db: DB,
+  input: {
+    userId: string
+    kind: PenaltyKind
+    days: number
+    note: string
+    reason?: string
+    reportId?: string
+    actorId: string
+  },
+): Promise<Response | null> {
+  const target = await db
+    .prepare('SELECT id, role, name, frozen_until FROM users WHERE id = ?')
+    .bind(input.userId)
+    .first<{ id: string; role: string; name: string; frozen_until: string | null }>()
+  if (!target) return fail('找不到这个账号', 404)
+
+  const days = Math.max(0, Math.min(3650, Math.floor(input.days || 0)))
+  const until =
+    input.kind === 'warning' ? null : days <= 0 ? PERMANENT_UNTIL : new Date(Date.now() + days * 86400_000).toISOString()
+  const at = nowIso()
+
+  if (input.kind === 'warning') {
+    await db
+      .prepare('UPDATE users SET warnings = warnings + 1, last_warning_at = ? WHERE id = ?')
+      .bind(at, target.id)
+      .run()
+  } else if (input.kind === 'interaction') {
+    await db.prepare('UPDATE users SET interaction_until = ? WHERE id = ?').bind(until, target.id).run()
+  } else if (input.kind === 'publish') {
+    await db.prepare('UPDATE users SET publish_until = ? WHERE id = ?').bind(until, target.id).run()
+  } else {
+    await db.prepare('UPDATE users SET frozen_until = ? WHERE id = ?').bind(until, target.id).run()
+    await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id).run()
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO user_penalties
+         (id, user_id, kind, reason, note, report_id, starts_at, ends_at, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      randomHex(8),
+      target.id,
+      input.kind,
+      input.reason?.slice(0, 120) ?? '',
+      input.note.slice(0, 500),
+      input.reportId ?? null,
+      at,
+      until,
+      input.actorId,
+      at,
+    )
+    .run()
+
+  await db
+    .prepare(
+      `INSERT INTO notifications (id, user_id, type, actor_name, body, category, created_at)
+       VALUES (?, ?, 'penalty', '系统', ?, 'system', ?)`,
+    )
+    .bind(randomHex(8), target.id, penaltyText(input.kind, until, input.note), at)
+    .run()
+
+  return null
+}
 
 /* ---------------- 主路由 ---------------- */
 
@@ -2154,6 +2368,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         role,
         verified: verified === 1,
         perms: isAdminSignup ? adminPerms : [],
+        warnings: 0,
+        interactionUntil: null,
+        publishUntil: null,
+        frozenUntil: null,
       }
 
       await db
@@ -2226,6 +2444,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!row) return fail('没有这个账号', 401)
       const passed = await verifyPassword(password, row.salt, row.password_hash)
       if (!passed) return fail('密码不对，再试一次', 401)
+      if (restrictionActive(row.frozen_until)) {
+        return fail(`这个账号已被冻结至 ${restrictionLabel(row.frozen_until)}，如有疑问请联系管理员`, 403)
+      }
 
       const device = typeof body.device === 'string' ? body.device.slice(0, 40) : ''
       const deviceId = typeof body.deviceId === 'string' ? body.deviceId.slice(0, 40) : ''
@@ -2700,6 +2921,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         role: 'superadmin',
         verified: true,
         perms: ALL_PERMS,
+        warnings: 0,
+        interactionUntil: null,
+        publishUntil: null,
+        frozenUntil: null,
       }
       await db
         .prepare(
@@ -2754,6 +2979,43 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (keys.length === 0) return fail('请选择要同意的协议')
       await recordAgreements(db, me.id, [...new Set(keys)], clientIp(request))
       return ok(await agreementStatus(db, me.id))
+    }
+
+    if (path === '/reports' && method === 'POST') {
+      if (!me) return fail('登录后才能举报', 401)
+      if (tooFast(`report:${me.id}`, 5, 60_000)) return fail('请勿频繁提交举报', 429)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const targetType = String(body.targetType ?? '')
+      const targetId = String(body.targetId ?? '').trim()
+      if (!REPORT_TARGETS.has(targetType) || !targetId) return fail('参数不对')
+      const reason = String(body.reason ?? '').trim().slice(0, 40)
+      const detail = String(body.detail ?? '').trim().slice(0, 800)
+      if (!reason) return fail('请选择举报原因')
+
+      const target = await resolveReportTarget(db, targetType, targetId)
+      if (!target) return fail('举报的内容不在了', 404)
+      if (target.authorId === me.id) return fail('不能举报自己发布的内容')
+
+      const existing = await db
+        .prepare(
+          "SELECT id FROM reports WHERE reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'pending' LIMIT 1",
+        )
+        .bind(me.id, targetType, targetId)
+        .first<{ id: string }>()
+      if (existing) return fail('你已经举报过这条内容了，请等待管理员处理', 409)
+
+      const id = randomHex(8)
+      await db
+        .prepare(
+          `INSERT INTO reports
+             (id, reporter_id, target_type, target_id, target_author_id, target_label,
+              reason, detail, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+        )
+        .bind(id, me.id, targetType, targetId, target.authorId, target.label, reason, detail, nowIso())
+        .run()
+      return ok({ id })
     }
 
     if ((path === '/auth/profile' || path === '/auth/rename') && method === 'POST') {
@@ -3029,6 +3291,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     if (path === '/posts' && method === 'POST') {
       if (!me) return fail('登录后才能发帖', 401)
       if (!me.verified) return fail('需要认证后才能发帖', 403)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       if (tooFast(`post:${me.id}`, 5, 86_400_000)) {
         return fail('今天发的有点多了，明天再来', 429)
       }
@@ -3223,6 +3487,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const followOne = /^\/follows\/([a-z0-9]+)$/.exec(path)
     if (followOne && method === 'POST') {
       if (!me) return fail('登录后才能关注', 401)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       const targetId = followOne[1]
       if (targetId === me.id) return fail('不能关注自己', 400)
       const target = await db
@@ -3354,6 +3620,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
       if (!me) return fail('登录后才能评论', 401)
       if (!me.verified) return fail('需要学校认证才能评论', 403)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
       const targetType = String(body.targetType ?? '')
@@ -3463,6 +3731,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const likeComment = /^\/comments\/([a-z0-9]+)\/like$/.exec(path)
     if (likeComment && method === 'POST') {
       if (!me) return fail('登录后才能点赞', 401)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       if (tooFast(`clike:${me.id}`, 20, 20_000)) return fail('请勿频繁点击', 429)
       const id = likeComment[1]
       const exists = await db
@@ -4063,6 +4333,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     if (path === '/reactions/toggle' && method === 'POST') {
       if (!me) return fail('登录后才能点赞', 401)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       if (tooFast(`like:${me.id}`, 12, 20_000)) {
         return fail('请勿频繁点击', 429)
       }
@@ -4729,6 +5001,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<NovelRow>()
       if (!novel) return fail('作品不在了', 404)
       if (novel.author_id !== me.id) return fail('只能提交自己的作品', 403)
+      const suspended = publishDenied(me)
+      if (suspended) return suspended
       const missingAgreements = await missingBookAgreements(db, me.id)
       const agreementDenied = bookAgreementDenied(missingAgreements)
       if (agreementDenied) return agreementDenied
@@ -4936,6 +5210,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<NovelRow>()
       if (!novel) return fail('作品不在了', 404)
       if (novel.author_id !== me.id) return fail('只能提交自己的作品', 403)
+      const suspended = publishDenied(me)
+      if (suspended) return suspended
       const missingAgreements = await missingBookAgreements(db, me.id)
       const agreementDenied = bookAgreementDenied(missingAgreements)
       if (agreementDenied) return agreementDenied
@@ -4991,6 +5267,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     if (novelLike && method === 'POST') {
       if (!me) return fail('登录后才能点赞', 401)
       if (!canWriteBooks(me)) return fail('需要认证后才能点赞', 403)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       if (tooFast(`nlike:${me.id}`, 20, 20_000)) return fail('请勿频繁点击', 429)
       const novel = await db
         .prepare('SELECT * FROM novels WHERE id = ?')
@@ -5026,6 +5304,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     if (novelFavorite && method === 'POST') {
       if (!me) return fail('登录后才能收藏', 401)
       if (!canWriteBooks(me)) return fail('需要认证后才能收藏', 403)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       if (tooFast(`nfav:${me.id}`, 30, 20_000)) return fail('请勿频繁点击', 429)
       const novel = await db
         .prepare('SELECT * FROM novels WHERE id = ?')
@@ -5145,6 +5425,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       if (!me) return fail('登录后才能评论', 401)
       if (!canWriteBooks(me)) return fail('需要认证后才能评论', 403)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
       if (tooFast(`ncomment:${me.id}`, 5, 60_000)) return fail('请勿频繁点击', 429)
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
@@ -5172,6 +5454,223 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const need = (perm: AdminPerm) => {
       if (can(me, perm)) return null
       return fail('没有这个权限', 403)
+    }
+
+    // 举报队列
+    if (path === '/admin/reports' && method === 'GET') {
+      const denied = need('reports:review')
+      if (denied) return denied
+      const status = url.searchParams.get('status') ?? 'pending'
+      const rows = await db
+        .prepare(
+          `SELECT r.*, reporter.name AS reporter_name,
+                  author.name AS author_name, author.uid AS author_uid,
+                  author.warnings AS author_warnings,
+                  author.interaction_until AS author_interaction_until,
+                  author.publish_until AS author_publish_until,
+                  author.frozen_until AS author_frozen_until,
+                  target_chapter.novel_id AS chapter_novel_id
+           FROM reports r
+           LEFT JOIN users reporter ON reporter.id = r.reporter_id
+           LEFT JOIN users author ON author.id = r.target_author_id
+           LEFT JOIN novel_chapters target_chapter
+             ON r.target_type = 'chapter' AND target_chapter.id = r.target_id
+           WHERE (? = 'all' OR r.status = ?)
+           ORDER BY r.created_at DESC LIMIT 200`,
+        )
+        .bind(status, status)
+        .all<Record<string, unknown>>()
+      return ok({
+        reports: rows.map((r) => ({
+          id: r.id,
+          reporterId: r.reporter_id,
+          reporter: r.reporter_name ?? '已注销账号',
+          targetType: r.target_type,
+          targetId: r.target_id,
+          targetAuthorId: r.target_author_id,
+          targetLabel: r.target_label ?? '',
+          reason: r.reason,
+          detail: r.detail ?? '',
+          status: r.status,
+          createdAt: r.created_at,
+          handledAt: r.handled_at ?? null,
+          action: r.action ?? null,
+          note: r.note ?? null,
+          author: r.author_name ?? null,
+          authorUid: r.author_uid == null ? '' : formatUid(r.author_uid as number),
+          authorWarnings: Number(r.author_warnings ?? 0),
+          authorInteractionUntil: r.author_interaction_until ?? null,
+          authorPublishUntil: r.author_publish_until ?? null,
+          authorFrozenUntil: r.author_frozen_until ?? null,
+          chapterNovelId: r.chapter_novel_id ?? null,
+        })),
+      })
+    }
+
+    const reviewReport = /^\/admin\/reports\/([a-z0-9]+)$/.exec(path)
+    if (reviewReport && method === 'POST') {
+      const denied = need('reports:review')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const action = String(body.action ?? '')
+      if (!['dismiss', 'warn', 'restrict', 'suspend', 'freeze'].includes(action)) {
+        return fail('参数不对')
+      }
+      const report = await db
+        .prepare('SELECT * FROM reports WHERE id = ?')
+        .bind(reviewReport[1])
+        .first<{
+          id: string
+          target_author_id: string | null
+          reason: string
+          status: string
+        }>()
+      if (!report) return fail('举报记录不在了', 404)
+      if (report.status !== 'pending') return fail('这条举报已经处理过了', 409)
+
+      const note = String(body.note ?? '').trim().slice(0, 500) || report.reason
+      const at = nowIso()
+      if (action === 'dismiss') {
+        await db
+          .prepare(
+            "UPDATE reports SET status = 'dismissed', handled_by = ?, handled_at = ?, action = 'dismiss', note = ? WHERE id = ?",
+          )
+          .bind(me!.id, at, note, report.id)
+          .run()
+        return ok({ status: 'dismissed' })
+      }
+
+      if (!report.target_author_id) return fail('找不到被举报内容的作者', 404)
+      const target = await db
+        .prepare('SELECT id, role, name FROM users WHERE id = ?')
+        .bind(report.target_author_id)
+        .first<{ id: string; role: string; name: string }>()
+      if (!target) return fail('被举报的作者不在了', 404)
+      if (target.role === 'superadmin') return fail('不能处罚总管理员', 403)
+      if (target.role === 'admin' && me!.role !== 'superadmin') {
+        return fail('只有总管理员能处罚管理员', 403)
+      }
+      if (target.id === me!.id) return fail('不能处罚自己', 403)
+
+      const kind: PenaltyKind =
+        action === 'warn'
+          ? 'warning'
+          : action === 'restrict'
+            ? 'interaction'
+            : action === 'suspend'
+              ? 'publish'
+              : 'freeze'
+      const days = Math.max(0, Math.min(3650, Number(body.days ?? 7) || 0))
+      const applied = await applyPenalty(db, {
+        userId: target.id,
+        kind,
+        days,
+        note,
+        reason: report.reason,
+        reportId: report.id,
+        actorId: me!.id,
+      })
+      if (applied) return applied
+
+      await db
+        .prepare(
+          "UPDATE reports SET status = 'handled', handled_by = ?, handled_at = ?, action = ?, note = ? WHERE id = ?",
+        )
+        .bind(me!.id, at, kind, note, report.id)
+        .run()
+      return ok({ status: 'handled', kind })
+    }
+
+    // 手动处罚 / 解除
+    const manualPenalty = /^\/admin\/users\/([a-z0-9]+)\/penalty$/.exec(path)
+    if (manualPenalty && method === 'POST') {
+      const denied = need('reports:review')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const kind = String(body.kind ?? '') as PenaltyKind
+      if (!['warning', 'interaction', 'publish', 'freeze'].includes(kind)) return fail('参数不对')
+      const target = await db
+        .prepare('SELECT id, role FROM users WHERE id = ?')
+        .bind(manualPenalty[1])
+        .first<{ id: string; role: string }>()
+      if (!target) return fail('找不到这个账号', 404)
+      if (target.role === 'superadmin') return fail('不能处罚总管理员', 403)
+      if (target.role === 'admin' && me!.role !== 'superadmin') {
+        return fail('只有总管理员能处罚管理员', 403)
+      }
+      if (target.id === me!.id) return fail('不能处罚自己', 403)
+      const note = String(body.note ?? '').trim().slice(0, 500)
+      if (!note) return fail('请填写处罚理由')
+      const days = Math.max(0, Math.min(3650, Number(body.days ?? 7) || 0))
+      const applied = await applyPenalty(db, {
+        userId: target.id,
+        kind,
+        days,
+        note,
+        reason: String(body.reason ?? '').slice(0, 120),
+        actorId: me!.id,
+      })
+      if (applied) return applied
+      return ok({ kind })
+    }
+
+    const liftPenalty = /^\/admin\/users\/([a-z0-9]+)\/penalty\/lift$/.exec(path)
+    if (liftPenalty && method === 'POST') {
+      const denied = need('reports:review')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const kind = String(body.kind ?? '')
+      const column =
+        kind === 'interaction'
+          ? 'interaction_until'
+          : kind === 'publish'
+            ? 'publish_until'
+            : kind === 'freeze'
+              ? 'frozen_until'
+              : ''
+      if (!column) return fail('警告不能解除，其他处罚请选择正确类型')
+      await db.prepare(`UPDATE users SET ${column} = NULL WHERE id = ?`).bind(liftPenalty[1]).run()
+      await db
+        .prepare(
+          `UPDATE user_penalties SET lifted_at = ?, lifted_by = ?
+           WHERE user_id = ? AND kind = ? AND lifted_at IS NULL
+             AND id = (SELECT id FROM user_penalties WHERE user_id = ? AND kind = ?
+                       ORDER BY created_at DESC LIMIT 1)`,
+        )
+        .bind(nowIso(), me!.id, liftPenalty[1], kind, liftPenalty[1], kind)
+        .run()
+      return ok({ kind })
+    }
+
+    const penaltyHistory = /^\/admin\/users\/([a-z0-9]+)\/penalties$/.exec(path)
+    if (penaltyHistory && method === 'GET') {
+      const denied = need('reports:review')
+      if (denied) return denied
+      const rows = await db
+        .prepare(
+          `SELECT p.*, u.name AS actor_name
+           FROM user_penalties p LEFT JOIN users u ON u.id = p.created_by
+           WHERE p.user_id = ? ORDER BY p.created_at DESC LIMIT 100`,
+        )
+        .bind(penaltyHistory[1])
+        .all<Record<string, unknown>>()
+      return ok({
+        penalties: rows.map((p) => ({
+          id: p.id,
+          kind: p.kind,
+          reason: p.reason ?? '',
+          note: p.note ?? '',
+          reportId: p.report_id ?? null,
+          startsAt: p.starts_at,
+          endsAt: p.ends_at ?? null,
+          createdAt: p.created_at,
+          liftedAt: p.lifted_at ?? null,
+          actor: p.actor_name ?? '',
+        })),
+      })
     }
 
     // 书架审核队列
@@ -5250,6 +5749,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!novel) return fail('作品不在了', 404)
       if (novel.status !== 'pending') return fail('这本作品不在待审队列里', 400)
       if (action === 'approve') {
+        const suspended = await publishDeniedForUser(db, novel.author_id)
+        if (suspended) return suspended
         const missingAgreements = await missingBookAgreements(db, novel.author_id)
         const agreementDenied = bookAgreementDenied(missingAgreements)
         if (agreementDenied) return agreementDenied
@@ -5309,6 +5810,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!chapter) return fail('章节不在了', 404)
       if (chapter.status !== 'pending') return fail('这一章不在待审队列里', 400)
       if (action === 'approve') {
+        const suspended = await publishDeniedForUser(db, chapter.author_id)
+        if (suspended) return suspended
         const missingAgreements = await missingBookAgreements(db, chapter.author_id)
         const agreementDenied = bookAgreementDenied(missingAgreements)
         if (agreementDenied) return agreementDenied
@@ -5592,6 +6095,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           `SELECT u.id, u.uid, u.name, u.avatar, u.title, u.titles, u.shown_titles, u.role, u.verified, u.created_at,
                   u.badge_style, u.title_styles, u.avatar_frame, u.avatar_frame_until,
                   u.plates, u.title_expires, u.plate_expires, u.sponsor_until, u.member_id,
+                  u.warnings, u.interaction_until, u.publish_until, u.frozen_until,
                   IFNULL(s.points, 0) AS points, IFNULL(s.member_points, 0) AS member_points,
                   k.code AS key_code
            FROM users u
@@ -5642,6 +6146,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           ),
           memberId: (r.member_id as string | null) ?? null,
           keyCode: (r.key_code as string | null) ?? null,
+          warnings: Number(r.warnings ?? 0),
+          interactionUntil: (r.interaction_until as string | null) ?? null,
+          publishUntil: (r.publish_until as string | null) ?? null,
+          frozenUntil: (r.frozen_until as string | null) ?? null,
           createdAt: r.created_at,
         })),
       })

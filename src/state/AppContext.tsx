@@ -74,6 +74,10 @@ export interface SessionUser {
   role: 'superadmin' | 'admin' | 'member' | 'visitor'
   verified: boolean
   perms?: string[]
+  warnings?: number
+  interactionUntil?: string | null
+  publishUntil?: string | null
+  frozenUntil?: string | null
 }
 
 export interface ToastItem {

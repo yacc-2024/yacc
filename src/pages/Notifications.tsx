@@ -33,6 +33,7 @@ function noticeIcon(type: string): IconName {
   if (type === 'follow') return 'users'
   if (type === 'like') return 'heart'
   if (type === 'title' || type === 'reward') return 'coin'
+  if (type === 'penalty' || type === 'warning') return 'info'
   return 'message'
 }
 
@@ -259,9 +260,11 @@ export function Notifications() {
                             ? ' 赞了你'
                             : entry.notice.type === 'title'
                               ? ' 给了你新称号'
-                              : entry.notice.category === 'system'
-                                ? ' 发来一条系统通知'
-                                : ' 回复了你'}
+                              : entry.notice.type === 'penalty'
+                                ? ' 发来一条处罚通知'
+                                : entry.notice.category === 'system'
+                                  ? ' 发来一条系统通知'
+                                  : ' 回复了你'}
                       </span>
                       {!entry.notice.read ? <span className="msg-unread">未读</span> : null}
                     </span>

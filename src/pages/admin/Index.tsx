@@ -108,6 +108,14 @@ export function AdminIndex() {
           ) : null}
           <p className="form-section">账号与审核</p>
 
+          {can('reports:review') ? (
+            <ListRow
+              icon="info"
+              title="举报与处罚"
+              sub="处理举报、警告、限制互动、暂停发布、冻结账号"
+              to="/admin/reports"
+            />
+          ) : null}
           {can('content:publish') ? (
             <ListRow
               icon="book"

@@ -152,7 +152,7 @@ export interface CommentItem {
   replies?: CommentItem[]
 }
 
-export type AdminPerm = 'content' | 'users' | 'keys' | 'comments'
+export type AdminPerm = 'content' | 'users' | 'keys' | 'comments' | 'reports:review'
 
 export interface SessionUser {
   id: string
@@ -564,6 +564,53 @@ export interface ShelfContinueItem {
   updatedAt: string
 }
 
+/* ---------------- 举报与处罚 ---------------- */
+
+export type ReportTargetType =
+  | 'novel'
+  | 'chapter'
+  | 'post'
+  | 'comment'
+  | 'chapter_comment'
+  | 'user'
+
+export interface ReportItem {
+  id: string
+  reporterId: string
+  reporter: string
+  targetType: ReportTargetType
+  targetId: string
+  targetAuthorId: string | null
+  targetLabel: string
+  reason: string
+  detail: string
+  status: 'pending' | 'handled' | 'dismissed'
+  createdAt: string
+  handledAt: string | null
+  action: string | null
+  note: string | null
+  author: string | null
+  authorUid: string
+  authorWarnings: number
+  authorInteractionUntil: string | null
+  authorPublishUntil: string | null
+  authorFrozenUntil: string | null
+  chapterNovelId?: string | null
+}
+
+export interface PenaltyItem {
+  id: string
+  kind: 'warning' | 'interaction' | 'publish' | 'freeze'
+  reason: string
+  note: string
+  reportId: string | null
+  startsAt: string
+  endsAt: string | null
+  createdAt: string
+  liftedAt: string | null
+  actor: string
+}
+
 /* ---------------- 系统消息 ---------------- */
 
 export interface MessageField {
@@ -820,6 +867,13 @@ export const api = {
     }),
 
   me: () => call<{ user: SessionUser }>('/auth/me'),
+
+  report: (input: {
+    targetType: 'novel' | 'chapter' | 'post' | 'comment' | 'chapter_comment' | 'user'
+    targetId: string
+    reason: string
+    detail?: string
+  }) => call<{ id: string }>('/reports', { method: 'POST', body: input }),
 
   agreementStatus: () =>
     call<{
@@ -1365,6 +1419,38 @@ export const api = {
     ),
 
   admin: {
+    reports: (status = 'pending') =>
+      call<{ reports: ReportItem[] }>(`/admin/reports?status=${encodeURIComponent(status)}`),
+
+    reviewReport: (
+      id: string,
+      action: 'dismiss' | 'warn' | 'restrict' | 'suspend' | 'freeze',
+      payload: { days?: number; note?: string } = {},
+    ) =>
+      call<Record<string, unknown>>(`/admin/reports/${id}`, {
+        method: 'POST',
+        body: { action, ...payload },
+      }),
+
+    penalizeUser: (
+      userId: string,
+      kind: 'warning' | 'interaction' | 'publish' | 'freeze',
+      payload: { days?: number; note: string; reason?: string },
+    ) =>
+      call<Record<string, unknown>>(`/admin/users/${userId}/penalty`, {
+        method: 'POST',
+        body: { kind, ...payload },
+      }),
+
+    liftPenalty: (userId: string, kind: 'interaction' | 'publish' | 'freeze') =>
+      call<Record<string, unknown>>(`/admin/users/${userId}/penalty/lift`, {
+        method: 'POST',
+        body: { kind },
+      }),
+
+    penalties: (userId: string) =>
+      call<{ penalties: PenaltyItem[] }>(`/admin/users/${userId}/penalties`),
+
     tasks: () =>
       call<{
         tasks: Array<{
@@ -1509,6 +1595,10 @@ export const api = {
           titleStyles: Record<string, string>
           memberId: string | null
           keyCode: string | null
+          warnings?: number
+          interactionUntil?: string | null
+          publishUntil?: string | null
+          frozenUntil?: string | null
           createdAt: string
         }>
       }>('/admin/users'),

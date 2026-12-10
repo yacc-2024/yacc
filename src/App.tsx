@@ -72,6 +72,9 @@ const LegalIndex = lazy(() => import('./pages/Legal').then((m) => ({ default: m.
 const DeviceCheck = lazy(() =>
   import('./pages/DeviceCheck').then((m) => ({ default: m.DeviceCheck })),
 )
+const ReportsAdmin = lazy(() =>
+  import('./pages/admin/Reports').then((m) => ({ default: m.ReportsAdmin })),
+)
 const ShelfReview = lazy(() =>
   import('./pages/admin/ShelfReview').then((m) => ({ default: m.ShelfReview })),
 )
@@ -255,6 +258,7 @@ export function App() {
           element={<RequireAdmin><MembersAdmin /></RequireAdmin>}
         />
         <Route path="admin/works" element={<RequireAdmin><WorksAdmin /></RequireAdmin>} />
+        <Route path="admin/reports" element={<RequireAdmin><ReportsAdmin /></RequireAdmin>} />
         <Route
           path="admin/shelf"
           element={<RequireAdmin><ShelfReview /></RequireAdmin>}

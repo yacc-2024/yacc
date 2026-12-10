@@ -7,6 +7,7 @@ import { Comments } from '../components/Comments'
 import { api, type ForumPost } from '../lib/api'
 import { relativeTime } from '../lib/format'
 import { PostBadges } from '../components/PostBadges'
+import { ReportButton } from '../components/ReportButton'
 
 export function PostDetail() {
   const { id } = useParams()
@@ -147,6 +148,13 @@ export function PostDetail() {
                   <Icon name="share" size={15} />
                   分享
                 </span>
+                <ReportButton
+                  targetType="post"
+                  targetId={post.id}
+                  authorId={post.authorId}
+                  className="act"
+                  label="举报"
+                />
               </footer>
             </article>
 

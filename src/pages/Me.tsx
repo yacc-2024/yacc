@@ -87,6 +87,26 @@ export function Me() {
             </Link>
           </div>
 
+          {(() => {
+            const until = (value?: string | null) =>
+              value ? (value.startsWith('9999') ? '长期' : value.slice(0, 10)) : ''
+            const notes: string[] = []
+            if ((account.warnings ?? 0) > 0) notes.push(`已收到 ${account.warnings} 次警告`)
+            if (account.interactionUntil) notes.push(`互动限制至 ${until(account.interactionUntil)}`)
+            if (account.publishUntil) notes.push(`暂停发布至 ${until(account.publishUntil)}`)
+            if (account.frozenUntil) notes.push(`账号冻结至 ${until(account.frozenUntil)}`)
+            if (notes.length === 0) return null
+            return (
+              <div className="account-penalty">
+                <Icon name="info" size={16} />
+                <div>
+                  <p className="account-penalty__title">账号状态提醒</p>
+                  <p className="account-penalty__desc">{notes.join(' · ')}</p>
+                </div>
+              </div>
+            )
+          })()}
+
           <div className="list">
             <ListRow
               icon="bell"

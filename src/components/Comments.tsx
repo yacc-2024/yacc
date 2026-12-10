@@ -7,6 +7,7 @@ import { Avatar } from './ui'
 import { useConfirm } from './ui'
 import { relativeTime } from '../lib/format'
 import { formatUid } from '../lib/uid'
+import { ReportButton } from './ReportButton'
 import { usePolling } from '../hooks/usePolling'
 
 const MAX = 200
@@ -285,6 +286,9 @@ export function Comments({
         <button type="button" className="act" onClick={() => setReplyTo({ id: c.id, name: c.author })}>
           回复
         </button>
+        {!c.mine ? (
+          <ReportButton targetType="comment" targetId={c.id} className="act faint" label="举报" />
+        ) : null}
         {c.mine || isAdmin ? (
           <button type="button" className="act faint" onClick={() => void remove(c.id)}>
             删除
@@ -408,6 +412,14 @@ export function Comments({
                     <button type="button" className="act faint" onClick={() => void pin(c)}>
                       {c.pinned ? '取消置顶' : '置顶'}
                     </button>
+                  ) : null}
+                  {!c.mine ? (
+                    <ReportButton
+                      targetType="comment"
+                      targetId={c.id}
+                      className="act faint"
+                      label="举报"
+                    />
                   ) : null}
                   {c.mine || isAdmin ? (
                     <button type="button" className="act faint" onClick={() => void remove(c.id)}>

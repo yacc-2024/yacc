@@ -1498,6 +1498,134 @@ describe('主设备与登录授权（v2.0）', () => {
   })
 })
 
+describe('举报与处罚（v2.1）', () => {
+  it('用户可以举报，管理员可以查看并发出警告', async () => {
+    const admin = await bootstrapAdmin()
+    const a = await registerWithKey(await makeKey(admin, 'visitor'), '举报人')
+    const b = await registerWithKey(await makeKey(admin, 'visitor'), '被举报人')
+
+    const report = await call(
+      'POST',
+      '/reports',
+      {
+        targetType: 'user',
+        targetId: b.body.data.user.id,
+        reason: '人身攻击',
+        detail: '在评论区多次辱骂他人',
+      },
+      a.body.data.token,
+    )
+    expect(report.status).toBe(200)
+
+    const duplicate = await call(
+      'POST',
+      '/reports',
+      { targetType: 'user', targetId: b.body.data.user.id, reason: '人身攻击' },
+      a.body.data.token,
+    )
+    expect(duplicate.status).toBe(409)
+
+    const queue = await call('GET', '/admin/reports?status=pending', undefined, admin)
+    expect(queue.status).toBe(200)
+    const item = queue.body.data.reports.find(
+      (r: { targetId: string }) => r.targetId === b.body.data.user.id,
+    )
+    expect(item).toBeTruthy()
+    expect(item.reason).toBe('人身攻击')
+
+    const handled = await call(
+      'POST',
+      `/admin/reports/${item.id}`,
+      { action: 'warn', note: '请在评论区注意言辞' },
+      admin,
+    )
+    expect(handled.status).toBe(200)
+
+    const me = await call('GET', '/auth/me', undefined, b.body.data.token)
+    expect(me.body.data.user.warnings).toBe(1)
+  })
+
+  it('限制互动、解除、冻结账号都会实际生效', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await registerWithKey(await makeKey(admin, 'visitor'), '被限制的人')
+    const token = user.body.data.token
+    const userId = user.body.data.user.id
+
+    const limited = await call(
+      'POST',
+      `/admin/users/${userId}/penalty`,
+      { kind: 'interaction', days: 1, note: '刷评论' },
+      admin,
+    )
+    expect(limited.status).toBe(200)
+
+    const blocked = await call('POST', '/posts', { body: '试试还能不能发' }, token)
+    expect(blocked.status).toBe(403)
+    expect(blocked.body.error).toContain('互动')
+
+    const lifted = await call(
+      'POST',
+      `/admin/users/${userId}/penalty/lift`,
+      { kind: 'interaction' },
+      admin,
+    )
+    expect(lifted.status).toBe(200)
+    expect((await call('POST', '/posts', { body: '解除后可以发了' }, token)).status).toBe(200)
+
+    const frozen = await call(
+      'POST',
+      `/admin/users/${userId}/penalty`,
+      { kind: 'freeze', days: 1, note: '严重违规' },
+      admin,
+    )
+    expect(frozen.status).toBe(200)
+    expect((await call('GET', '/auth/me', undefined, token)).status).toBe(401)
+    const login = await call('POST', '/auth/login', {
+      name: '被限制的人',
+      password: 'abc123',
+      device: '测试设备',
+      deviceId: 'dev-penalty',
+    })
+    expect(login.status).toBe(403)
+    expect(login.body.error).toContain('冻结')
+  })
+
+  it('暂停发布后不能提交书架章节，解除后恢复', async () => {
+    const admin = await bootstrapAdmin()
+    const writer = await registerWithKey(await makeKey(admin, 'member'), '被暂停的作者')
+    const token = writer.body.data.token
+    const userId = writer.body.data.user.id
+
+    await call(
+      'POST',
+      '/me/agreements',
+      { agreements: ['bookshelf_author', 'privacy'] },
+      token,
+    )
+    const novel = await call('POST', '/novels', { title: '暂停测试' }, token)
+    const novelId = novel.body.data.id
+    await call('POST', `/novels/${novelId}/chapters`, { title: '第一章', content: '正文' }, token)
+
+    await call(
+      'POST',
+      `/admin/users/${userId}/penalty`,
+      { kind: 'publish', days: 1, note: '暂停发布' },
+      admin,
+    )
+    const denied = await call('POST', `/novels/${novelId}/submit`, {}, token)
+    expect(denied.status).toBe(403)
+    expect(denied.body.error).toContain('发布')
+
+    await call(
+      'POST',
+      `/admin/users/${userId}/penalty/lift`,
+      { kind: 'publish' },
+      admin,
+    )
+    expect((await call('POST', `/novels/${novelId}/submit`, {}, token)).status).toBe(200)
+  })
+})
+
 describe('论坛与关注（v1.6.0）', () => {
   async function makeUser(adminToken: string, name: string) {
     const key = await makeKey(adminToken, 'visitor')
@@ -1607,6 +1735,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.15')
     expect(versions).toContain('1.1.14')
     expect(versions).toContain('1.1.13')
     expect(versions).toContain('1.1.12')

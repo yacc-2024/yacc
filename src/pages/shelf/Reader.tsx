@@ -13,6 +13,7 @@ import { useApp } from '../../state/AppContext'
 import { Icon } from '../../components/Icon'
 import { EmptyState, Segmented, Sheet, Avatar } from '../../components/ui'
 import { Slider } from '../../components/Slider'
+import { ReportButton } from '../../components/ReportButton'
 import { Spinner } from '../../components/PullToRefresh'
 import {
   api,
@@ -443,6 +444,13 @@ export function Reader() {
         <button type="button" className="reader__tool" onClick={() => setSettingsOpen(true)}>
           <Icon name="gear" size={17} /> 阅读设置
         </button>
+        <ReportButton
+          targetType="chapter"
+          targetId={chapter.chapter.id}
+          authorId={chapter.novel.authorId}
+          className="reader__tool"
+          label="举报"
+        />
       </div>
 
       <footer className="reader__foot">
@@ -571,6 +579,14 @@ export function Reader() {
                     <span className="t-tag faint">{relativeDay(c.createdAt)}</span>
                   </div>
                   <p className="reader-comment__body">{c.body}</p>
+                  {!c.mine ? (
+                    <ReportButton
+                      targetType="chapter_comment"
+                      targetId={c.id}
+                      className="linklike"
+                      label="举报"
+                    />
+                  ) : null}
                 </div>
               </div>
             ))

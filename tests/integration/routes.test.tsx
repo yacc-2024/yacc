@@ -46,6 +46,7 @@ const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/admin/members', /成员管理/],
   ['/admin/works', /作品管理/],
   ['/admin/messages', /系统消息/],
+  ['/admin/reports', /举报与处罚/],
   ['/admin/shelf', /书架审核/],
   ['/admin/data', /数据管理/],
   ['/shelf/mine', /我的创作/],

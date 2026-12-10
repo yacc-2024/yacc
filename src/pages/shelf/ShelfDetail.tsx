@@ -4,6 +4,7 @@ import { useApp } from '../../state/AppContext'
 import { NavBar, EmptyState, Avatar } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import { ShelfCover } from '../../components/ShelfCover'
+import { ReportButton } from '../../components/ReportButton'
 import { Spinner } from '../../components/PullToRefresh'
 import { api, type ShelfDetail as ShelfDetailData } from '../../lib/api'
 import { formatWords, percentOf, statusText } from '../../lib/shelf'
@@ -268,6 +269,15 @@ export function ShelfDetail() {
             </div>
           )}
         </section>
+
+        <div className="report-row">
+          <ReportButton
+            targetType="novel"
+            targetId={novel.id}
+            authorId={novel.authorId}
+            label="举报这本作品"
+          />
+        </div>
       </div>
     </>
   )

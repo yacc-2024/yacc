@@ -23,6 +23,7 @@ export const PERM_GROUPS: PermGroup[] = [
       ['users:edit', '编辑资料'],
       ['users:delete', '删除账号'],
       ['users:uid', '修改编号'],
+      ['reports:review', '举报与处罚'],
     ],
   },
   {
