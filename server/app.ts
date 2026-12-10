@@ -698,17 +698,9 @@ const CHANGELOG_CANON = [
     version: '1.1.20',
     date: '2026-12-11',
     items: [
-      '修复按「学校认证 / 剧组认证」发送系统消息时收件人为空、成员收不到的问题',
-      '系统消息会按账号编号段正确投递，并在消息中心「系统」中显示',
+      '修复部分系统消息收件人为空、成员收不到的问题',
+      '系统消息会正常出现在消息中心「系统」，未读角标也会计数',
       '消息中心改为实时刷新，不再先显示本地旧缓存',
-    ],
-  },
-  {
-    version: '1.1.19',
-    date: '2026-12-11',
-    items: [
-      '修复管理员发送系统消息时「自选成员」列表加载失败的问题',
-      '发送对象列表改用独立接口，没有查看账号权限的管理员也能正常选人',
     ],
   },
   {
@@ -726,7 +718,7 @@ const CHANGELOG_CANON = [
     items: [
       '书架支持自定义封面：上传 JPG/PNG/WebP，自动裁成 3:4 并压缩',
       '可以恢复成按书名自动生成的封面',
-      '自定义封面会同步显示在书架、详情、继续阅读和审核列表',
+      '自定义封面会同步显示在书架、详情和继续阅读',
     ],
   },
   {
@@ -743,7 +735,7 @@ const CHANGELOG_CANON = [
     date: '2026-12-10',
     items: [
       '帖子、评论、书架作品和章节、用户主页新增举报入口',
-      '管理端新增举报与处罚：警告、限制互动、暂停发布、冻结账号，可以解除',
+      '举报后会收到处理结果，违规账号可能被警告、限制互动、暂停发布或冻结',
       '处罚会通知用户，并立即限制对应操作；冻结账号会退出所有设备',
     ],
   },
@@ -1100,8 +1092,11 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
         '1.1.2': '1.1.1',
         '1.1.1': '1.1.0',
       }
+      // 1.1.19 是管理员后台修复，公开日志不保留
+      const HIDDEN_VERSIONS = new Set(['1.1.19'])
+      const ADMIN_WORDS = /管理员|管理端|后台管理/
       for (const entry of Array.isArray(doc.changelog) ? doc.changelog : []) {
-        if (LEGACY.has(entry.version)) continue
+        if (LEGACY.has(entry.version) || HIDDEN_VERSIONS.has(entry.version)) continue
         const version = RENUMBER[entry.version] ?? entry.version
         const prev = byVersion.get(version)
         if (!prev) {
@@ -1132,6 +1127,29 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
         }
         return 0
       })
+      // 公开日志只写用户能操作到的变化；管理端、警告处罚后台等一律不出现
+      for (const entry of byVersion.values()) {
+        if (entry.version === '1.1.15') {
+          entry.items = entry.items.map((item) =>
+            item.includes('管理端')
+              ? '举报后会收到处理结果，违规账号可能被警告、限制互动、暂停发布或冻结'
+              : item,
+          )
+        }
+        if (entry.version === '1.1.17') {
+          entry.items = entry.items.map((item) =>
+            item.includes('审核列表')
+              ? '自定义封面会同步显示在书架、详情和继续阅读'
+              : item,
+          )
+        }
+        if (entry.version === '1.0.0') {
+          entry.items = entry.items.filter(
+            (item) => !/管理员|导出内容包|完整备份/.test(item),
+          )
+        }
+        entry.items = entry.items.filter((item) => !ADMIN_WORDS.test(item))
+      }
       // 只有内容真的变了才写入新版本，避免每次冷启动都产生一条
       if (JSON.stringify(doc.changelog) !== originalJson) {
         await db

@@ -1730,13 +1730,14 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     await ensureChangelogSeed(env.db)
 
     const res = await call('GET', '/content')
-    const changelog = (res.body as { changelog: Array<{ version: string }> }).changelog
+    const changelog = (res.body as {
+      changelog: Array<{ version: string; items: string[] }>
+    }).changelog
     const versions = changelog.map((c) => c.version)
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
     expect(versions).toContain('1.1.20')
-    expect(versions).toContain('1.1.19')
     expect(versions).toContain('1.1.18')
     expect(versions).toContain('1.1.17')
     expect(versions).toContain('1.1.16')
@@ -1748,6 +1749,12 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.1.10')
     expect(versions).toContain('1.1.9')
     expect(versions).toContain('1.1.8')
+    expect(versions).not.toContain('1.1.19')
+    for (const entry of changelog) {
+      for (const item of entry.items) {
+        expect(item).not.toMatch(/管理员|管理端|后台管理|审核列表/)
+      }
+    }
   })
 
   it('同一版本出现多次时只保留一条', async () => {

@@ -92,6 +92,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 - 后台入口权限：`users:edit`（系统消息）、`content:publish`（内容/商品/任务）
 - 登录设备：注册设备是主设备；新设备需要已有设备批准，批准时选同时登录/单机登录；授权过即记住；主设备可移除设备、可转让，不能删自己
 - 书架发布前必须同意 `bookshelf_author` + `privacy`（当前版本 `2026-12-10`）；服务端在提交和管理员审核时都会检查，别只在前端加勾选
+- 公开更新日志只写用户能操作到的变化；`ensureChangelogSeed` 会删掉 `1.1.19` 并过滤「管理员 / 管理端 / 后台管理 / 审核列表」等后台改动，新增日志不要写管理端功能
 - 设备身份用浏览器本地 `deviceId`，不用 IP；老数据用 `name:设备名` 兜底；说明见 `docs/login-devices.md`
 - 管理员账号：`yacc-admin`（超级管理员，密码由 `ensureSuperadmin` 管理）
 
