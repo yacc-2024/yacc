@@ -698,6 +698,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.27',
+    date: '2026-12-11',
+    items: [
+      '输入 @ 会弹出成员选择器，显示头像、昵称和 ID',
+      '选中成员后自动插入 @昵称，并提醒对方',
+      '选择器支持按昵称或 ID 搜索',
+    ],
+  },
+  {
     version: '1.1.26',
     date: '2026-12-11',
     items: [
@@ -3566,6 +3575,48 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const MAX_IMAGE_CHARS = 220_000
 
     // 帖子列表
+    // @ 成员选择器：只返回公开资料，登录后可用
+    if (path === '/mention-users' && method === 'GET') {
+      if (!me) return fail('登录后才能 @ 成员', 401)
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 20)
+      const rows = q
+        ? await db
+            .prepare(
+              `SELECT uid, name, avatar, role, verified FROM users
+               WHERE name LIKE ? COLLATE NOCASE OR CAST(uid AS TEXT) LIKE ?
+               ORDER BY uid ASC LIMIT 20`,
+            )
+            .bind(`%${q}%`, `%${q}%`)
+            .all<{
+              uid: number | null
+              name: string
+              avatar: string | null
+              role: string
+              verified: number
+            }>()
+        : await db
+            .prepare(
+              `SELECT uid, name, avatar, role, verified FROM users
+               ORDER BY uid ASC LIMIT 20`,
+            )
+            .all<{
+              uid: number | null
+              name: string
+              avatar: string | null
+              role: string
+              verified: number
+            }>()
+      return ok({
+        users: rows.map((row) => ({
+          uid: formatUid(row.uid),
+          name: row.name,
+          avatar: row.avatar ?? null,
+          label: shortBadge(row.role, row.uid),
+          verified: row.verified === 1,
+        })),
+      })
+    }
+
     if (path === '/posts' && method === 'GET') {
       const limit = Math.min(30, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)

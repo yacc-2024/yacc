@@ -899,6 +899,17 @@ export const api = {
 
   me: () => call<{ user: SessionUser }>('/auth/me'),
 
+  mentionUsers: (query: string) =>
+    call<{
+      users: Array<{
+        uid: string
+        name: string
+        avatar: string | null
+        label: string
+        verified: boolean
+      }>
+    }>(`/mention-users?q=${encodeURIComponent(query)}`, { ttl: 30_000 }),
+
   report: (input: {
     targetType: 'novel' | 'chapter' | 'post' | 'comment' | 'chapter_comment' | 'user'
     targetId: string

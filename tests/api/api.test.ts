@@ -1696,6 +1696,23 @@ describe('论坛与关注（v1.6.0）', () => {
     expect(after.body.data.user.followers).toBe(0)
   })
 
+  it('成员选择器可以搜索账号，未登录不能使用', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await makeUser(admin, '选择器成员')
+    const search = await call(
+      'GET',
+      `/mention-users?q=${encodeURIComponent('选择器')}`,
+      undefined,
+      user.token,
+    )
+    expect(search.status).toBe(200)
+    expect(search.body.data.users[0]).toMatchObject({
+      name: '选择器成员',
+      uid: user.uid.toString().padStart(5, '0'),
+    })
+    expect((await call('GET', '/mention-users?q=选择器')).status).toBe(401)
+  })
+
   it('@ 昵称会通知对方，并在帖子/评论里返回可跳转的账号', async () => {
     const adminToken = await bootstrapAdmin()
     const a = await makeUser(adminToken, '艾特甲')
@@ -1802,6 +1819,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.27')
     expect(versions).toContain('1.1.26')
     expect(versions).toContain('1.1.25')
     expect(versions).toContain('1.1.24')

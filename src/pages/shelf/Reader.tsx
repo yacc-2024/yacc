@@ -16,6 +16,7 @@ import { Slider } from '../../components/Slider'
 import { ReportButton } from '../../components/ReportButton'
 import { MutualBadge } from '../../components/MutualBadge'
 import { RichText } from '../../components/RichText'
+import { MentionField } from '../../components/MentionField'
 import { Spinner } from '../../components/PullToRefresh'
 import {
   api,
@@ -597,13 +598,13 @@ export function Reader() {
             ))
           )}
           <div className="reader-comment__form">
-            <textarea
+            <MentionField
               className="textarea"
               rows={3}
               value={commentText}
-              placeholder={account ? '说说这一章… 用 @昵称 可以提醒对方' : '登录后才能评论'}
+              placeholder={account ? '说说这一章… 输入 @ 可以选择要提醒的成员' : '登录后才能评论'}
               disabled={!account}
-              onChange={(e) => setCommentText(e.target.value)}
+              onChange={setCommentText}
             />
             <button
               type="button"

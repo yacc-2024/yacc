@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar } from '../components/ui'
+import { MentionField } from '../components/MentionField'
 import { api } from '../lib/api'
 import { fileToDataUrl } from '../lib/imageFile'
 
@@ -65,14 +66,15 @@ export function NewPost() {
     <>
       <NavBar title="发帖" back />
       <div className="page__body">
-        <textarea
+        <MentionField
           className="composer__input"
           style={{ minHeight: 160, marginTop: 12 }}
           maxLength={MAX}
           value={body}
-          placeholder="说点什么… 用 @昵称 可以提醒对方"
-          aria-label="帖子内容"
-          onChange={(e) => setBody(e.target.value)}
+          placeholder="说点什么… 输入 @ 可以选择要提醒的成员"
+          ariaLabel="帖子内容"
+          rows={8}
+          onChange={setBody}
         />
 
         <div className="row gap-2" style={{ marginTop: 12, flexWrap: 'wrap' }}>

@@ -10,6 +10,7 @@ import { formatUid } from '../lib/uid'
 import { ReportButton } from './ReportButton'
 import { MutualBadge } from './MutualBadge'
 import { RichText } from './RichText'
+import { MentionField } from './MentionField'
 import { usePolling } from '../hooks/usePolling'
 
 const MAX = 200
@@ -303,16 +304,15 @@ export function Comments({
       </div>
       {replyTo?.id === c.id ? (
         <div className="reply__composer">
-          <input
+          <MentionField
             className="composer__input"
             maxLength={MAX}
             value={body}
             placeholder={`回复 @${c.author}，也可以再 @ 别人`}
-            aria-label="写回复"
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void send(c.id)
-            }}
+            ariaLabel="写回复"
+            singleLine
+            onChange={setBody}
+            onEnter={() => void send(c.id)}
           />
           <button
             type="button"
@@ -343,13 +343,13 @@ export function Comments({
         <div className="composer">
           <Avatar name={account.name} src={account.avatar} size={32} frame={account.avatarFrame} />
           <div className="grow">
-            <textarea
+            <MentionField
               className="composer__input"
               maxLength={MAX}
               value={body}
-              placeholder="说点什么… 用 @昵称 可以提醒对方"
-              aria-label="写评论"
-              onChange={(e) => setBody(e.target.value)}
+              placeholder="说点什么… 输入 @ 可以选择要提醒的成员"
+              ariaLabel="写评论"
+              onChange={setBody}
               rows={2}
             />
             <div className="between" style={{ marginTop: 8 }}>
@@ -461,16 +461,15 @@ export function Comments({
 
                 {replyTo?.id === c.id ? (
                   <div className="reply__composer">
-                    <input
+                    <MentionField
                       className="composer__input"
                       maxLength={MAX}
                       value={body}
                       placeholder={`回复 @${c.author}，也可以再 @ 别人`}
-                      aria-label="写回复"
-                      onChange={(e) => setBody(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void send(c.id)
-                      }}
+                      ariaLabel="写回复"
+                      singleLine
+                      onChange={setBody}
+                      onEnter={() => void send(c.id)}
                     />
                     <button
                       type="button"
