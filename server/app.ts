@@ -201,7 +201,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-11b'
+const SCHEMA_VERSION = '2026-12-11c'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -260,6 +260,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE system_messages ADD COLUMN target_ids TEXT',
         "ALTER TABLE system_messages ADD COLUMN style TEXT NOT NULL DEFAULT 'normal'",
         'ALTER TABLE system_messages ADD COLUMN signature TEXT',
+        "ALTER TABLE notifications ADD COLUMN category TEXT NOT NULL DEFAULT 'social'",
         'ALTER TABLE users ADD COLUMN skin_svip_until TEXT',
         'ALTER TABLE user_stats ADD COLUMN member_points INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE user_stats ADD COLUMN daily_kinds TEXT',
@@ -696,6 +697,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.25',
+    date: '2026-12-11',
+    items: [
+      '修复部分系统消息收不到、消息中心不显示的问题',
+      '消息中心会实时刷新，社交消息和系统消息都能在「全部」里看到',
+      '历史漏发的系统消息会自动补投，不需要重新发送',
+    ],
+  },
   {
     version: '1.1.24',
     date: '2026-12-11',
@@ -4064,6 +4074,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     if (path === '/admin/messages' && method === 'GET') {
       if (!isAdminUser()) return fail('没有权限', 403)
+      // 打开档案时顺手修复历史上“已发送但收件人为空”的消息
+      await repairSystemMessageTargets(db)
       const rows = await db
         .prepare(
           `SELECT m.id, m.title, m.status, m.target_type, m.created_at, m.sent_at, m.withdrawn_at,
@@ -4179,7 +4191,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const title = String(body?.title ?? '').trim().slice(0, 60)
       const text = String(body?.body ?? '').trim().slice(0, 5000)
       if (!title || !text) return fail('标题和内容不能为空')
-      const id = `msg_${Date.now().toString(36)}`
+      const id = `msg_${Date.now().toString(36)}_${randomHex(4)}`
       const ids = Array.isArray(body?.targetIds) ? body!.targetIds : []
       await db
         .prepare(
@@ -4201,6 +4213,22 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .run()
       return ok({ id })
+    }
+
+    const adminMsgDelete = /^\/admin\/messages\/([A-Za-z0-9_]+)$/.exec(path)
+    if (adminMsgDelete && method === 'DELETE') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const row = await db
+        .prepare('SELECT id, status FROM system_messages WHERE id = ?')
+        .bind(adminMsgDelete[1])
+        .first<{ id: string; status: string }>()
+      if (!row) return fail('消息不在了', 404)
+      if (row.status !== 'withdrawn') return fail('请先撤回这条消息，再删除档案')
+      await db.prepare('DELETE FROM system_message_files WHERE message_id = ?').bind(row.id).run()
+      await db.prepare('DELETE FROM system_message_responses WHERE message_id = ?').bind(row.id).run()
+      await db.prepare('DELETE FROM system_message_targets WHERE message_id = ?').bind(row.id).run()
+      await db.prepare('DELETE FROM system_messages WHERE id = ?').bind(row.id).run()
+      return ok()
     }
 
     const adminMsg = path.match(/^\/admin\/messages\/([A-Za-z0-9_]+)(\/send|\/withdraw)?$/)

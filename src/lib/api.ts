@@ -766,6 +766,8 @@ export const api = {
     call<{ sent: number }>(`/admin/messages/${id}/send`, { method: 'POST' }),
   adminWithdrawMessage: (id: string) =>
     call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
+  adminDeleteMessage: (id: string) =>
+    call<Record<string, never>>(`/admin/messages/${id}`, { method: 'DELETE' }),
   meMessages: (fresh = false) =>
     call<{ messages: MeMessage[]; unread: number }>(
       '/me/messages',

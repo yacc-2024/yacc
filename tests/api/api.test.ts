@@ -1773,6 +1773,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.25')
     expect(versions).toContain('1.1.24')
     expect(versions).toContain('1.1.23')
     expect(versions).toContain('1.1.22')
@@ -2374,6 +2375,57 @@ describe('系统消息', () => {
     expect(schoolInbox.body.data.messages.map((m: { id: string }) => m.id)).toContain(mid)
     const crewInbox = await call('GET', '/me/messages', undefined, crew.body.data.token)
     expect(crewInbox.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(mid)
+  })
+
+  it('全体成员和自选成员都能实际收到', async () => {
+    const admin = await bootstrapAdmin()
+    const a = await registerWithKey(await makeKey(admin, 'visitor'), '全体收件人')
+    const b = await registerWithKey(await makeKey(admin, 'visitor'), '自选收件人')
+
+    const all = await call(
+      'POST',
+      '/admin/messages',
+      { title: '全体通知', body: '全体都能看到', targetType: 'all' },
+      admin,
+    )
+    expect((await call('POST', `/admin/messages/${all.body.data.id}/send`, undefined, admin)).status).toBe(200)
+    const allInbox = await call('GET', '/me/messages', undefined, a.body.data.token)
+    expect(allInbox.body.data.messages.map((m: { id: string }) => m.id)).toContain(all.body.data.id)
+
+    const one = await call(
+      'POST',
+      '/admin/messages',
+      { title: '自选通知', body: '只有自选的人看到', targetType: 'users', targetIds: [b.body.data.user.id] },
+      admin,
+    )
+    expect((await call('POST', `/admin/messages/${one.body.data.id}/send`, undefined, admin)).status).toBe(200)
+    const bInbox = await call('GET', '/me/messages', undefined, b.body.data.token)
+    expect(bInbox.body.data.messages.map((m: { id: string }) => m.id)).toContain(one.body.data.id)
+    const aInbox = await call('GET', '/me/messages', undefined, a.body.data.token)
+    expect(aInbox.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(one.body.data.id)
+  })
+
+  it('撤回后可以删除档案，收件人和回复一起清理', async () => {
+    const admin = await bootstrapAdmin()
+    const member = await registerWithKey(await makeKey(admin, 'visitor'), '档案成员')
+    const created = await call(
+      'POST',
+      '/admin/messages',
+      { title: '待删档案', body: '撤回后删除', targetType: 'all' },
+      admin,
+    )
+    const id = created.body.data.id
+    await call('POST', `/admin/messages/${id}/send`, undefined, admin)
+
+    // 未撤回不能直接删
+    expect((await call('DELETE', `/admin/messages/${id}`, undefined, admin)).status).toBe(400)
+    await call('POST', `/admin/messages/${id}/withdraw`, undefined, admin)
+    expect((await call('DELETE', `/admin/messages/${id}`, undefined, admin)).status).toBe(200)
+
+    const inbox = await call('GET', '/me/messages', undefined, member.body.data.token)
+    expect(inbox.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(id)
+    const list = await call('GET', '/admin/messages', undefined, admin)
+    expect(list.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(id)
   })
 
   it('没有查看账号权限的管理员也能加载发送对象', async () => {

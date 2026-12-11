@@ -58,12 +58,17 @@ export function Notifications() {
       return
     }
     try {
-      // 消息中心要实时：不能先拿本地旧缓存，尤其是系统消息
-      const [n, m] = await Promise.all([api.notificationsUncached(), api.meMessages(true)])
-      setNotices(n.notifications ?? [])
-      setMessages(m.messages ?? [])
-    } catch {
-      /* 网络不好时保留旧内容 */
+      // 消息中心要实时：不能先拿本地旧缓存，尤其是系统消息。
+      // 两类消息分开请求，一边接口出问题时不至于把另一边也一起吞掉。
+      const [n, m] = await Promise.allSettled([
+        api.notificationsUncached(),
+        api.meMessages(true),
+      ])
+      if (n.status === 'fulfilled') setNotices(n.value.notifications ?? [])
+      if (m.status === 'fulfilled') setMessages(m.value.messages ?? [])
+      if (n.status === 'rejected' && m.status === 'rejected') {
+        // 两边都失败时保留旧内容，不覆盖成空
+      }
     } finally {
       setLoading(false)
     }

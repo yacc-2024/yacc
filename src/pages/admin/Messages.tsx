@@ -108,6 +108,25 @@ export function MessagesAdmin() {
     }
   }
 
+  const removeArchive = async () => {
+    if (!detail) return
+    const ok = await confirm({
+      title: '删除这条消息档案？',
+      message: '消息、收件记录和已封存回复会全部删除，无法恢复。',
+      confirmText: '删除档案',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      await api.adminDeleteMessage(detail.message.id)
+      toast('档案已删除')
+      closeDetail()
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除失败', 'error')
+    }
+  }
+
   const openDetail = async (id: string) => {
     const seq = ++detailSeq.current
     setDetailLoading(true)
@@ -428,6 +447,15 @@ export function MessagesAdmin() {
               {detail.message.status === 'sent' ? (
                 <button type="button" className="btn btn--danger" onClick={() => void withdraw()}>
                   撤回
+                </button>
+              ) : null}
+              {detail.message.status === 'withdrawn' ? (
+                <button
+                  type="button"
+                  className="btn btn--danger"
+                  onClick={() => void removeArchive()}
+                >
+                  删除档案
                 </button>
               ) : null}
             </>
