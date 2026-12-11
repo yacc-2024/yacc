@@ -34,6 +34,7 @@ function noticeIcon(type: string): IconName {
   if (type === 'like') return 'heart'
   if (type === 'title' || type === 'reward') return 'coin'
   if (type === 'penalty' || type === 'warning') return 'info'
+  if (type === 'mention') return 'at'
   return 'message'
 }
 
@@ -107,6 +108,7 @@ export function Notifications() {
     }
     if (notice.targetType && notice.targetId) {
       if (notice.targetType === 'post') navigate(`/forum/${notice.targetId}`)
+      else if (notice.targetType === 'novel') navigate(`/shelf/${notice.targetId}`)
       else if (notice.targetType === 'comment') navigate('/forum')
       else navigate(`/watch/${notice.targetId}`)
     }
@@ -268,7 +270,9 @@ export function Notifications() {
                               ? ' 给了你新称号'
                               : entry.notice.type === 'penalty'
                                 ? ' 发来一条处罚通知'
-                                : entry.notice.category === 'system'
+                                : entry.notice.type === 'mention'
+                                  ? ' 在内容里 @ 了你'
+                                  : entry.notice.category === 'system'
                                   ? ' 发来一条系统通知'
                                   : ' 回复了你'}
                       </span>

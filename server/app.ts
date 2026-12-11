@@ -698,6 +698,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.26',
+    date: '2026-12-11',
+    items: [
+      '帖子、评论和章节评论支持 @ 昵称，被 @ 的人会收到消息提醒',
+      '@ 昵称会以强调色显示，点击直接进入对方主页',
+      '在帖子和评论里用 @昵称 就能提醒对方来看',
+    ],
+  },
+  {
     version: '1.1.25',
     date: '2026-12-11',
     items: [
@@ -1695,6 +1704,91 @@ function restrictionLabel(value: string | null | undefined): string {
   if (!value) return ''
   if (value.startsWith('9999')) return '长期'
   return value.slice(0, 10)
+}
+
+const MENTION_RE =
+  /(^|[^\w@])@([^\s@，。！？、,.!?：:；;（）()【】\[\]“”"'《》<>]{2,12})/g
+
+/** 从一段文字里提取 @ 的昵称（去重，最多 20 个） */
+function extractMentionNames(text: string): string[] {
+  const names: string[] = []
+  const seen = new Set<string>()
+  MENTION_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = MENTION_RE.exec(text)) && names.length < 20) {
+    const name = match[2]
+    if (!seen.has(name)) {
+      seen.add(name)
+      names.push(name)
+    }
+  }
+  return names
+}
+
+/** 一次查询把一批文字里的 @ 昵称映射到用户 */
+async function mentionProfiles(
+  db: DB,
+  texts: string[],
+): Promise<Map<string, { name: string; uid: string }>> {
+  const names = [...new Set(texts.flatMap(extractMentionNames))].slice(0, 50)
+  if (names.length === 0) return new Map()
+  const rows = await db
+    .prepare(
+      `SELECT name, uid FROM users WHERE name IN (${names.map(() => '?').join(',')})`,
+    )
+    .bind(...names)
+    .all<{ name: string; uid: number | null }>()
+  return new Map(rows.map((row) => [row.name, { name: row.name, uid: formatUid(row.uid) }]))
+}
+
+function mentionsOf(
+  text: string,
+  profiles: Map<string, { name: string; uid: string }>,
+): Array<{ name: string; uid: string }> {
+  return extractMentionNames(text)
+    .map((name) => profiles.get(name))
+    .filter((item): item is { name: string; uid: string } => Boolean(item))
+}
+
+/** 给被 @ 的人发通知；同一条内容里重复 @ 只提醒一次 */
+async function notifyMentions(
+  db: DB,
+  input: {
+    text: string
+    actorId: string
+    actorName: string
+    targetType: string
+    targetId: string
+  },
+): Promise<void> {
+  const names = extractMentionNames(input.text).slice(0, 5)
+  if (names.length === 0) return
+  const rows = await db
+    .prepare(
+      `SELECT id, name FROM users WHERE name IN (${names.map(() => '?').join(',')})`,
+    )
+    .bind(...names)
+    .all<{ id: string; name: string }>()
+  const excerpt = input.text.replace(/\s+/g, ' ').trim().slice(0, 100)
+  for (const row of rows) {
+    if (row.id === input.actorId) continue
+    await db
+      .prepare(
+        `INSERT INTO notifications
+           (id, user_id, type, target_type, target_id, actor_name, body, category, created_at)
+         VALUES (?, ?, 'mention', ?, ?, ?, ?, 'social', ?)`,
+      )
+      .bind(
+        randomHex(8),
+        row.id,
+        input.targetType,
+        input.targetId,
+        input.actorName,
+        excerpt,
+        nowIso(),
+      )
+      .run()
+  }
 }
 
 /** 和我互相关注的人：我关注了对方，对方也关注了我 */
@@ -3525,6 +3619,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
       const likedSet = new Set(liked.map((l) => l.post_id))
       const followedSet = new Set(followed.map((f) => f.followee_id))
+      const mentionMap = await mentionProfiles(db, rows.map((r) => String(r.body ?? '')))
 
       return ok({
         posts: rows.map((r) => ({
@@ -3556,6 +3651,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           following: followedSet.has(String(r.user_id)),
           mutual: !me || me.id !== r.user_id ? mutualSet.has(String(r.user_id)) : false,
           mine: me?.id === r.user_id,
+          mentions: mentionsOf(String(r.body ?? ''), mentionMap),
           images: imageMap.get(String(r.id)) ?? [],
         })),
       })
@@ -3597,6 +3693,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           .run()
       }
       await awardPoints(db, me.id, 'post')
+      await notifyMentions(db, {
+        text,
+        actorId: me.id,
+        actorName: me.name,
+        targetType: 'post',
+        targetId: id,
+      })
       return ok({ id })
     }
 
@@ -3647,6 +3750,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           : Promise.resolve(null),
       ])
 
+      const mentionMap = await mentionProfiles(db, [String(row.body ?? '')])
       return ok({
         post: {
           id: row.id,
@@ -3674,6 +3778,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           following: Boolean(following),
           mutual: Boolean(following && followsMe),
           mine: me?.id === row.user_id,
+          mentions: mentionsOf(String(row.body ?? ''), mentionMap),
           images: images.map((i) => i.id),
         },
       })
@@ -3862,6 +3967,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         : []
       const likedSet = new Set(mineLikes.map((r) => r.target_id))
       const mutualSet = me ? await mutualFollowSet(db, me.id) : new Set<string>()
+      const mentionMap = await mentionProfiles(db, rows.map((r) => r.body))
 
       const shape = (r: (typeof rows)[number]) => ({
         id: r.id,
@@ -3873,6 +3979,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         uid: formatUid(r.uid),
         mine: me?.id === r.user_id,
         mutual: mutualSet.has(r.user_id),
+        mentions: mentionsOf(r.body, mentionMap),
         pinned: r.pinned === 1,
         likes: likeMap.get(r.id) ?? 0,
         liked: likedSet.has(r.id),
@@ -3956,6 +4063,15 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(id, targetType, targetId, me.id, text, status, rootId, replyTo?.name ?? null, nowIso())
         .run()
       await awardPoints(db, me.id, 'comment')
+      if (status === 'published') {
+        await notifyMentions(db, {
+          text,
+          actorId: me.id,
+          actorName: me.name,
+          targetType,
+          targetId,
+        })
+      }
 
       // 回复通知：通知被回复的人（不通知自己）
       if (replyTo && replyTo.user_id !== me.id) {
@@ -5819,6 +5935,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             uid: number | null
           }>()
         const mutualSet = me ? await mutualFollowSet(db, me.id) : new Set<string>()
+        const mentionMap = await mentionProfiles(db, rows.map((c) => c.body))
         return ok({
           comments: rows.map((c) => ({
             id: c.id,
@@ -5830,6 +5947,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             uid: formatUid(c.uid),
             mine: me?.id === c.user_id,
             mutual: mutualSet.has(c.user_id),
+            mentions: mentionsOf(c.body, mentionMap),
           })),
         })
       }
@@ -5851,6 +5969,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(id, chapter.id, me.id, text, nowIso())
         .run()
+      await notifyMentions(db, {
+        text,
+        actorId: me.id,
+        actorName: me.name,
+        targetType: 'novel',
+        targetId: novel.id,
+      })
       return ok({ id })
     }
 
@@ -6491,10 +6616,34 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         return ok()
       }
       if (!['published', 'hidden', 'pending'].includes(status)) return fail('参数不对')
+      const comment = await db
+        .prepare(
+          `SELECT c.body, c.user_id, c.target_type, c.target_id, c.status, u.name AS author
+           FROM comments c JOIN users u ON u.id = c.user_id WHERE c.id = ?`,
+        )
+        .bind(moderate[1])
+        .first<{
+          body: string
+          user_id: string
+          target_type: string
+          target_id: string
+          status: string
+          author: string
+        }>()
+      if (!comment) return fail('评论不在了', 404)
       await db
         .prepare('UPDATE comments SET status = ? WHERE id = ?')
         .bind(status, moderate[1])
         .run()
+      if (status === 'published' && comment.status !== 'published') {
+        await notifyMentions(db, {
+          text: comment.body,
+          actorId: comment.user_id,
+          actorName: comment.author,
+          targetType: comment.target_type,
+          targetId: comment.target_id,
+        })
+      }
       return ok()
     }
 

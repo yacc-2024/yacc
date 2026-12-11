@@ -9,6 +9,7 @@ import { relativeTime } from '../lib/format'
 import { formatUid } from '../lib/uid'
 import { ReportButton } from './ReportButton'
 import { MutualBadge } from './MutualBadge'
+import { RichText } from './RichText'
 import { usePolling } from '../hooks/usePolling'
 
 const MAX = 200
@@ -275,7 +276,9 @@ export function Comments({
         <span className="grow" />
         <span className="comment__time">{relativeTime(c.createdAt)}</span>
       </div>
-      <p className="reply__body">{c.body}</p>
+      <p className="reply__body">
+        <RichText text={c.body} mentions={c.mentions} />
+      </p>
       <div className="comment__actions">
         <button
           type="button"
@@ -304,7 +307,7 @@ export function Comments({
             className="composer__input"
             maxLength={MAX}
             value={body}
-            placeholder={`回复 @${c.author}`}
+            placeholder={`回复 @${c.author}，也可以再 @ 别人`}
             aria-label="写回复"
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
@@ -344,7 +347,7 @@ export function Comments({
               className="composer__input"
               maxLength={MAX}
               value={body}
-              placeholder="说点什么…"
+              placeholder="说点什么… 用 @昵称 可以提醒对方"
               aria-label="写评论"
               onChange={(e) => setBody(e.target.value)}
               rows={2}
@@ -393,7 +396,9 @@ export function Comments({
                   <span className="comment__time">{relativeTime(c.createdAt)}</span>
                 </div>
 
-                <p className="comment__body">{c.body}</p>
+                <p className="comment__body">
+                  <RichText text={c.body} mentions={c.mentions} />
+                </p>
 
                 <div className="comment__actions">
                   <button
@@ -460,7 +465,7 @@ export function Comments({
                       className="composer__input"
                       maxLength={MAX}
                       value={body}
-                      placeholder={`回复 @${c.author}`}
+                      placeholder={`回复 @${c.author}，也可以再 @ 别人`}
                       aria-label="写回复"
                       onChange={(e) => setBody(e.target.value)}
                       onKeyDown={(e) => {

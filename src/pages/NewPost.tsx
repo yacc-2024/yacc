@@ -70,7 +70,7 @@ export function NewPost() {
           style={{ minHeight: 160, marginTop: 12 }}
           maxLength={MAX}
           value={body}
-          placeholder="说点什么…"
+          placeholder="说点什么… 用 @昵称 可以提醒对方"
           aria-label="帖子内容"
           onChange={(e) => setBody(e.target.value)}
         />

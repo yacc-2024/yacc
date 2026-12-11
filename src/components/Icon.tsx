@@ -30,6 +30,7 @@ export type IconName =
   | 'lock'
   | 'message'
   | 'coin'
+  | 'at'
 
 interface Props extends SVGProps<SVGSVGElement> {
   name: IconName
@@ -175,6 +176,12 @@ const paths: Record<IconName, JSX.Element> = {
     <>
       <rect x="5" y="10.4" width="14" height="9.4" rx="2.6" />
       <path d="M8.4 10.4V7.8a3.6 3.6 0 0 1 7.2 0v2.6" />
+    </>
+  ),
+  at: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
     </>
   ),
 }

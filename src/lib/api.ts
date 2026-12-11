@@ -108,6 +108,11 @@ export class ApiError extends Error {
   }
 }
 
+export interface MentionRef {
+  name: string
+  uid: string
+}
+
 export interface ForumPost {
   id: string
   body: string
@@ -132,6 +137,7 @@ export interface ForumPost {
   following: boolean
   mutual: boolean
   mine: boolean
+  mentions?: MentionRef[]
   pinned?: boolean
   images: string[]
 }
@@ -146,6 +152,7 @@ export interface CommentItem {
   uid: string
   mine: boolean
   mutual: boolean
+  mentions?: MentionRef[]
   pinned: boolean
   likes: number
   liked: boolean
@@ -552,6 +559,7 @@ export interface ShelfComment {
   uid: string
   mine: boolean
   mutual: boolean
+  mentions?: MentionRef[]
 }
 
 export interface ShelfContinueItem {

@@ -15,6 +15,7 @@ import { EmptyState, Segmented, Sheet, Avatar } from '../../components/ui'
 import { Slider } from '../../components/Slider'
 import { ReportButton } from '../../components/ReportButton'
 import { MutualBadge } from '../../components/MutualBadge'
+import { RichText } from '../../components/RichText'
 import { Spinner } from '../../components/PullToRefresh'
 import {
   api,
@@ -580,7 +581,9 @@ export function Reader() {
                     {c.mutual ? <MutualBadge /> : null}
                     <span className="t-tag faint">{relativeDay(c.createdAt)}</span>
                   </div>
-                  <p className="reader-comment__body">{c.body}</p>
+                  <p className="reader-comment__body">
+                    <RichText text={c.body} mentions={c.mentions} />
+                  </p>
                   {!c.mine ? (
                     <ReportButton
                       targetType="chapter_comment"
@@ -598,7 +601,7 @@ export function Reader() {
               className="textarea"
               rows={3}
               value={commentText}
-              placeholder={account ? '说说这一章…' : '登录后才能评论'}
+              placeholder={account ? '说说这一章… 用 @昵称 可以提醒对方' : '登录后才能评论'}
               disabled={!account}
               onChange={(e) => setCommentText(e.target.value)}
             />

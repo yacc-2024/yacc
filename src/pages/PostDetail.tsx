@@ -8,6 +8,7 @@ import { api, type ForumPost } from '../lib/api'
 import { relativeTime } from '../lib/format'
 import { PostBadges } from '../components/PostBadges'
 import { MutualBadge } from '../components/MutualBadge'
+import { RichText } from '../components/RichText'
 import { ReportButton } from '../components/ReportButton'
 
 export function PostDetail() {
@@ -126,7 +127,7 @@ export function PostDetail() {
               </p>
 
               <p className="post__text" style={{ marginTop: 10 }}>
-                {post.body}
+                <RichText text={post.body} mentions={post.mentions} />
               </p>
 
               {post.images.length > 0 ? (
