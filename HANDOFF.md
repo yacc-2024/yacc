@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（151 个）+ `tests/integration`（107 个），共 258 个 |
+| 测试 | Vitest：`tests/api`（152 个）+ `tests/integration`（107 个），共 259 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
@@ -31,7 +31,7 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 | 管理员后台（内容、成员、作品、数据、账号、评论、更新日志） | ✅ | `src/pages/admin/` |
 | 积分、等级、商城、任务、头像框、铭牌、称号 | ✅ | `POINT_RULES`、`/admin/*` |
 | 合作伙伴（原赞助）主页皮肤、年份区间 | ✅ | `src/pages/Sponsors.tsx` |
-| 消息中心（社交 / 系统两栏，系统消息已读未读、查看与回复、7 天可改；回复连同原消息封存为档案，可随时调取；多字段/提示词/必填、四种样式、落款、多人发送） | ✅ | `src/pages/Notifications.tsx`、`src/pages/admin/Messages.tsx`、`/admin/messages*`、`/me/messages*` |
+| 消息中心（社交 / 系统两栏，系统消息已读未读、查看与回复、7 天可改；回复连同原消息封存为档案，可随时调取；多字段/提示词/必填、四种样式、落款、多人发送；批量发送草稿/撤回/删除已撤回档案） | ✅ | `src/pages/Notifications.tsx`、`src/pages/admin/Messages.tsx`、`/admin/messages*`、`/me/messages*` |
 | 存储抽象层（D1 驱动，可换 R2/OSS） | ✅ | `server/storage.ts` |
 | 账号列表 LIMIT 500、密钥逐条/批量复制 | ✅ | `Online.tsx` |
 | 首屏优化（内容缓存、路由懒加载） | ✅ | `src/lib/api.ts`、`src/App.tsx` |

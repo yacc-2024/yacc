@@ -768,6 +768,11 @@ export const api = {
     call<unknown>(`/admin/messages/${id}/withdraw`, { method: 'POST' }),
   adminDeleteMessage: (id: string) =>
     call<Record<string, never>>(`/admin/messages/${id}`, { method: 'DELETE' }),
+  adminBatchMessages: (action: 'send' | 'withdraw' | 'delete', ids: string[]) =>
+    call<{ done: number; failed: number; errors: string[] }>('/admin/messages/batch', {
+      method: 'POST',
+      body: { action, ids },
+    }),
   meMessages: (fresh = false) =>
     call<{ messages: MeMessage[]; unread: number }>(
       '/me/messages',

@@ -2405,6 +2405,54 @@ describe('系统消息', () => {
     expect(aInbox.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(one.body.data.id)
   })
 
+  it('可以批量发送草稿、撤回和删除档案', async () => {
+    const admin = await bootstrapAdmin()
+    const member = await registerWithKey(await makeKey(admin, 'visitor'), '批量成员')
+    const ids: string[] = []
+    for (const title of ['批量一', '批量二']) {
+      const created = await call(
+        'POST',
+        '/admin/messages',
+        { title, body: title, targetType: 'all' },
+        admin,
+      )
+      ids.push(created.body.data.id)
+    }
+
+    const sent = await call(
+      'POST',
+      '/admin/messages/batch',
+      { action: 'send', ids },
+      admin,
+    )
+    expect(sent.body.data).toEqual({ done: 2, failed: 0, errors: [] })
+
+    const inbox = await call('GET', '/me/messages', undefined, member.body.data.token)
+    for (const id of ids) {
+      expect(inbox.body.data.messages.map((m: { id: string }) => m.id)).toContain(id)
+    }
+
+    const withdrawn = await call(
+      'POST',
+      '/admin/messages/batch',
+      { action: 'withdraw', ids },
+      admin,
+    )
+    expect(withdrawn.body.data.done).toBe(2)
+
+    const deleted = await call(
+      'POST',
+      '/admin/messages/batch',
+      { action: 'delete', ids },
+      admin,
+    )
+    expect(deleted.body.data.done).toBe(2)
+    const list = await call('GET', '/admin/messages', undefined, admin)
+    for (const id of ids) {
+      expect(list.body.data.messages.map((m: { id: string }) => m.id)).not.toContain(id)
+    }
+  })
+
   it('撤回后可以删除档案，收件人和回复一起清理', async () => {
     const admin = await bootstrapAdmin()
     const member = await registerWithKey(await makeKey(admin, 'visitor'), '档案成员')

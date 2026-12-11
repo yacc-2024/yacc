@@ -7125,3 +7125,47 @@ html[data-legacy="1"] .app {
 .me-section-title--first {
   margin-top: 0;
 }
+
+/* 系统消息批量操作 */
+.msg-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  background: var(--bg-group);
+  border: 1px solid var(--line);
+}
+
+.msg-batch-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+
+.msg-admin-row {
+  padding-left: 4px;
+}
+
+.msg-admin-row__main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: var(--text);
+}
+
+.msg-admin-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}

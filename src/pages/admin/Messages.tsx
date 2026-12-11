@@ -39,11 +39,15 @@ export function MessagesAdmin() {
   const [users, setUsers] = useState<{ id: string; name: string; uid?: string }[]>([])
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const [batchBusy, setBatchBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const res = await api.adminMessages()
-      setRows(res?.messages ?? [])
+      const next = res?.messages ?? []
+      setRows(next)
+      setSelected((prev) => prev.filter((id) => next.some((row) => row.id === id)))
     } catch (err) {
       toast(err instanceof Error ? err.message : '加载失败', 'error')
     } finally {
@@ -124,6 +128,67 @@ export function MessagesAdmin() {
       await load()
     } catch (err) {
       toast(err instanceof Error ? err.message : '删除失败', 'error')
+    }
+  }
+
+  const selectedRows = rows.filter((row) => selected.includes(row.id))
+  const selectedStatuses = new Set(selectedRows.map((row) => row.status))
+
+  const toggleAll = () => {
+    setSelected((prev) => (prev.length === rows.length ? [] : rows.map((row) => row.id)))
+  }
+
+  const runBatch = async (action: 'send' | 'withdraw' | 'delete') => {
+    if (selected.length === 0) {
+      toast('先选择要操作的消息', 'error')
+      return
+    }
+    const ids =
+      action === 'send'
+        ? selectedRows.filter((row) => row.status === 'draft').map((row) => row.id)
+        : action === 'withdraw'
+          ? selectedRows.filter((row) => row.status === 'sent').map((row) => row.id)
+          : selectedRows.map((row) => row.id)
+    if (ids.length === 0) {
+      toast(action === 'send' ? '没有选中的草稿' : '没有可撤回的消息', 'error')
+      return
+    }
+    if (action === 'delete') {
+      if (!selectedRows.every((row) => row.status === 'withdrawn')) {
+        toast('只能批量删除已撤回的消息', 'error')
+        return
+      }
+      const ok = await confirm({
+        title: `删除 ${selected.length} 条消息档案？`,
+        message: '消息、收件记录和已封存回复会全部删除，无法恢复。',
+        confirmText: '批量删除',
+        danger: true,
+      })
+      if (!ok) return
+    }
+    if (action === 'withdraw') {
+      const ok = await confirm({
+        title: `撤回 ${selected.length} 条消息？`,
+        message: '撤回后成员将看不到这些消息，档案仍会保留。',
+        confirmText: '批量撤回',
+      })
+      if (!ok) return
+    }
+    setBatchBusy(true)
+    try {
+      const res = await api.adminBatchMessages(action, ids)
+      toast(
+        res.failed > 0
+          ? `完成 ${res.done} 条，失败 ${res.failed} 条${res.errors[0] ? `：${res.errors[0]}` : ''}`
+          : `已完成 ${res.done} 条`,
+        res.failed > 0 ? 'error' : undefined,
+      )
+      setSelected([])
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '批量操作失败', 'error')
+    } finally {
+      setBatchBusy(false)
     }
   }
 
@@ -404,33 +469,90 @@ export function MessagesAdmin() {
             </button>
           </div>
         ) : (
-          <div className="msg-admin-list">
-            {rows.map((row) => (
+          <>
+            <div className="msg-batch-bar">
+              <label className="msg-batch-check">
+                <input
+                  type="checkbox"
+                  checked={rows.length > 0 && selected.length === rows.length}
+                  onChange={toggleAll}
+                />
+                全选
+              </label>
+              <span className="t-tag faint">已选 {selected.length} 条</span>
+              <span className="grow" />
               <button
-                key={row.id}
                 type="button"
-                className="msg-admin-row"
-                onClick={() => void openDetail(row.id)}
+                className="btn btn--ghost btn--sm"
+                disabled={batchBusy || selectedStatuses.size === 0 || !selectedStatuses.has('draft')}
+                onClick={() => void runBatch('send')}
               >
-                <span className="msg-row__icon">
-                  <Icon name="bell" size={17} />
-                </span>
-                <span className="grow">
-                  <span className="msg-row__head">
-                    <span className="msg-row__title clamp-1">{row.title}</span>
-                    <span className={`msg-status msg-status--${row.status}`}>
-                      {statusText(row.status)}
-                    </span>
-                  </span>
-                  <span className="msg-row__meta">
-                    收件 {row.total} · 已读 {row.readCount} · 已回复 {row.submitted} ·{' '}
-                    {formatDateTime(row.sentAt ?? row.createdAt)}
-                  </span>
-                </span>
-                <Icon name="chevron-right" size={16} />
+                发送草稿
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={batchBusy || !selectedStatuses.has('sent')}
+                onClick={() => void runBatch('withdraw')}
+              >
+                撤回
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger btn--sm"
+                disabled={
+                  batchBusy ||
+                  selected.length === 0 ||
+                  !selectedRows.every((row) => row.status === 'withdrawn')
+                }
+                onClick={() => void runBatch('delete')}
+              >
+                删除档案
+              </button>
+            </div>
+
+            <div className="msg-admin-list">
+              {rows.map((row) => (
+                <div key={row.id} className="msg-admin-row">
+                  <input
+                    type="checkbox"
+                    className="msg-admin-check"
+                    aria-label={`选择 ${row.title}`}
+                    checked={selected.includes(row.id)}
+                    onChange={(e) =>
+                      setSelected((prev) =>
+                        e.target.checked
+                          ? [...prev, row.id]
+                          : prev.filter((id) => id !== row.id),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="msg-admin-row__main"
+                    onClick={() => void openDetail(row.id)}
+                  >
+                    <span className="msg-row__icon">
+                      <Icon name="bell" size={17} />
+                    </span>
+                    <span className="grow">
+                      <span className="msg-row__head">
+                        <span className="msg-row__title clamp-1">{row.title}</span>
+                        <span className={`msg-status msg-status--${row.status}`}>
+                          {statusText(row.status)}
+                        </span>
+                      </span>
+                      <span className="msg-row__meta">
+                        收件 {row.total} · 已读 {row.readCount} · 已回复 {row.submitted} ·{' '}
+                        {formatDateTime(row.sentAt ?? row.createdAt)}
+                      </span>
+                    </span>
+                    <Icon name="chevron-right" size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 

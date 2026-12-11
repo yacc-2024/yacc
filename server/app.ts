@@ -934,6 +934,74 @@ const CHANGELOG_KEY = 'migrate:changelog-v23'
  * 修复历史系统消息：早期按学校/剧组发送时收件人查询写错，消息状态是已发送但没有收件记录。
  * 启动时补一次，不影响已经正常投递的消息。
  */
+async function deleteSystemMessageCascade(db: DB, id: string): Promise<void> {
+  await db.prepare('DELETE FROM system_message_files WHERE message_id = ?').bind(id).run()
+  await db.prepare('DELETE FROM system_message_responses WHERE message_id = ?').bind(id).run()
+  await db.prepare('DELETE FROM system_message_targets WHERE message_id = ?').bind(id).run()
+  await db.prepare('DELETE FROM system_messages WHERE id = ?').bind(id).run()
+}
+
+async function dispatchSystemMessage(
+  db: DB,
+  id: string,
+): Promise<{ sent: number } | { error: string }> {
+  const msg = await db
+    .prepare('SELECT id, status, target_type, target_id, target_ids FROM system_messages WHERE id = ?')
+    .bind(id)
+    .first<{
+      id: string
+      status: string
+      target_type: string
+      target_id: string | null
+      target_ids: string | null
+    }>()
+  if (!msg) return { error: '找不到这条消息' }
+  if (msg.status === 'withdrawn') return { error: '这条消息已经撤回' }
+
+  let users: { id: string }[] = []
+  let many: string[] = []
+  try {
+    many = JSON.parse(msg.target_ids ?? '[]') as string[]
+  } catch {
+    many = []
+  }
+  if (msg.target_type === 'users') {
+    if (many.length === 0) return { error: '没有选择收件人' }
+    users = many.map((x) => ({ id: x }))
+  } else if (msg.target_type === 'user' && msg.target_id) {
+    users = [{ id: msg.target_id }]
+  } else if (msg.target_type === 'school' || msg.target_type === 'crew') {
+    const rows =
+      msg.target_type === 'school'
+        ? await db
+            .prepare('SELECT id FROM users WHERE uid >= 20000 AND uid < 30000')
+            .all<{ id: string }>()
+        : await db
+            .prepare('SELECT id FROM users WHERE uid >= 10000 AND uid < 20000')
+            .all<{ id: string }>()
+    users = rows
+  } else {
+    const rows = await db.prepare('SELECT id FROM users').all<{ id: string }>()
+    users = rows
+  }
+  if (users.length === 0) return { error: '没有找到收件人，请检查发送对象或成员身份' }
+
+  for (const user of users) {
+    await db
+      .prepare(
+        `INSERT INTO system_message_targets (message_id, user_id) VALUES (?, ?)
+         ON CONFLICT(message_id, user_id) DO NOTHING`,
+      )
+      .bind(id, user.id)
+      .run()
+  }
+  await db
+    .prepare(`UPDATE system_messages SET status = 'sent', sent_at = ? WHERE id = ?`)
+    .bind(nowIso(), id)
+    .run()
+  return { sent: users.length }
+}
+
 export async function repairSystemMessageTargets(db: DB): Promise<void> {
   const rows = await db
     .prepare(
@@ -4215,6 +4283,75 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({ id })
     }
 
+    // 系统消息批量操作：发送草稿 / 撤回 / 删除已撤回档案
+    if (path === '/admin/messages/batch' && method === 'POST') {
+      if (!isAdminUser()) return fail('没有权限', 403)
+      const body = await readJson(request)
+      const action = String(body?.action ?? '')
+      if (!['send', 'withdraw', 'delete'].includes(action)) return fail('参数不对')
+      const rawIds = Array.isArray(body?.ids) ? body!.ids : []
+      const ids = [
+        ...new Set(
+          rawIds
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ].slice(0, 100)
+      if (ids.length === 0) return fail('请选择要操作的消息')
+
+      let done = 0
+      let failed = 0
+      const errors: string[] = []
+      for (const id of ids) {
+        const row = await db
+          .prepare('SELECT id, status FROM system_messages WHERE id = ?')
+          .bind(id)
+          .first<{ id: string; status: string }>()
+        if (!row) {
+          failed += 1
+          errors.push('有一条消息已经不存在')
+          continue
+        }
+        if (action === 'delete') {
+          if (row.status !== 'withdrawn') {
+            failed += 1
+            errors.push('只能删除已撤回的消息')
+            continue
+          }
+          await deleteSystemMessageCascade(db, id)
+          done += 1
+          continue
+        }
+        if (action === 'withdraw') {
+          if (row.status !== 'sent') {
+            failed += 1
+            errors.push('只能撤回已发送的消息')
+            continue
+          }
+          await db
+            .prepare(`UPDATE system_messages SET status = 'withdrawn', withdrawn_at = ? WHERE id = ?`)
+            .bind(nowIso(), id)
+            .run()
+          done += 1
+          continue
+        }
+        if (row.status !== 'draft') {
+          failed += 1
+          errors.push('只能发送草稿')
+          continue
+        }
+        const result = await dispatchSystemMessage(db, id)
+        if ('error' in result) {
+          failed += 1
+          errors.push(result.error)
+        } else {
+          done += 1
+        }
+      }
+      return ok({ done, failed, errors: errors.slice(0, 5) })
+    }
+
     const adminMsgDelete = /^\/admin\/messages\/([A-Za-z0-9_]+)$/.exec(path)
     if (adminMsgDelete && method === 'DELETE') {
       if (!isAdminUser()) return fail('没有权限', 403)
@@ -4224,10 +4361,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .first<{ id: string; status: string }>()
       if (!row) return fail('消息不在了', 404)
       if (row.status !== 'withdrawn') return fail('请先撤回这条消息，再删除档案')
-      await db.prepare('DELETE FROM system_message_files WHERE message_id = ?').bind(row.id).run()
-      await db.prepare('DELETE FROM system_message_responses WHERE message_id = ?').bind(row.id).run()
-      await db.prepare('DELETE FROM system_message_targets WHERE message_id = ?').bind(row.id).run()
-      await db.prepare('DELETE FROM system_messages WHERE id = ?').bind(row.id).run()
+      await deleteSystemMessageCascade(db, row.id)
       return ok()
     }
 
@@ -4250,55 +4384,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         return ok()
       }
 
-      let users: { id: string }[] = []
-      const multi = await db
-        .prepare('SELECT target_ids FROM system_messages WHERE id = ?')
-        .bind(id)
-        .first<{ target_ids: string | null }>()
-      let many: string[] = []
-      try {
-        many = JSON.parse(multi?.target_ids ?? '[]') as string[]
-      } catch {
-        many = []
-      }
-      if (msg.target_type === 'users') {
-        if (many.length === 0) return fail('没有选择收件人')
-        users = many.map((x) => ({ id: x }))
-      } else if (msg.target_type === 'user' && msg.target_id) {
-        users = [{ id: msg.target_id }]
-      } else if (msg.target_type === 'school' || msg.target_type === 'crew') {
-        // UID 段就是身份：1xxxx 剧组成员，2xxxx 认证成员。
-        // 不要用 activation_keys.spec 精确匹配，它存的是 JSON。
-        const rows =
-          msg.target_type === 'school'
-            ? await db
-                .prepare('SELECT id FROM users WHERE uid >= 20000 AND uid < 30000')
-                .all<{ id: string }>()
-            : await db
-                .prepare('SELECT id FROM users WHERE uid >= 10000 AND uid < 20000')
-                .all<{ id: string }>()
-        users = rows ?? []
-      } else {
-        const rows = await db.prepare('SELECT id FROM users').all<{ id: string }>()
-        users = rows ?? []
-      }
-      if (users.length === 0) {
-        return fail('没有找到收件人，请检查发送对象或成员身份')
-      }
-      for (const u of users) {
-        await db
-          .prepare(
-            `INSERT INTO system_message_targets (message_id, user_id) VALUES (?, ?)
-             ON CONFLICT(message_id, user_id) DO NOTHING`,
-          )
-          .bind(id, u.id)
-          .run()
-      }
-      await db
-        .prepare(`UPDATE system_messages SET status = 'sent', sent_at = ? WHERE id = ?`)
-        .bind(nowIso(), id)
-        .run()
-      return ok({ sent: users.length })
+      const result = await dispatchSystemMessage(db, id)
+      if ('error' in result) return fail(result.error, 400)
+      return ok(result)
     }
 
     // 系统消息附件：管理员发布时上传 / 用户填写时上传
