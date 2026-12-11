@@ -1696,6 +1696,17 @@ describe('论坛与关注（v1.6.0）', () => {
     expect(after.body.data.user.followers).toBe(0)
   })
 
+  it('官方内容的 @ 目录公开可读', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await makeUser(admin, '公告成员')
+    const res = await call('GET', '/mention-directory')
+    expect(res.status).toBe(200)
+    expect(res.body.data.users).toContainEqual({
+      uid: user.uid.toString().padStart(5, '0'),
+      name: '公告成员',
+    })
+  })
+
   it('成员选择器可以搜索账号，未登录不能使用', async () => {
     const admin = await bootstrapAdmin()
     const user = await makeUser(admin, '选择器成员')
@@ -1819,6 +1830,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.28')
     expect(versions).toContain('1.1.27')
     expect(versions).toContain('1.1.26')
     expect(versions).toContain('1.1.25')

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
+import { OfficialRichText } from '../components/OfficialRichText'
 import { NavBar, Segmented, Chip, EmptyState } from '../components/ui'
 import { EpisodeRow, PosterCard } from '../components/media'
 import { ContentSwitch } from '../components/ContentSwitch'
@@ -81,7 +82,7 @@ export function Works() {
 
             {current?.synopsis ? (
               <p className="quote" style={{ marginTop: 20 }}>
-                {current.synopsis}
+                <OfficialRichText text={current.synopsis} />
               </p>
             ) : null}
           </div>

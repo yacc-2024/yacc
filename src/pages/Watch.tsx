@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
+import { OfficialRichText } from '../components/OfficialRichText'
 import { NavBar, EmptyState, Sheet } from '../components/ui'
 import { Icon } from '../components/Icon'
 import { EpisodeRow } from '../components/media'
@@ -216,7 +217,11 @@ export function Watch() {
           </button>
         </div>
 
-        {description ? <p className="watch__desc">{description}</p> : null}
+        {description ? (
+          <p className="watch__desc">
+            <OfficialRichText text={description} />
+          </p>
+        ) : null}
         {relatedEp ? (
           <p className="t-caption" style={{ marginTop: 12 }}>
             来自 {episodeBadge(c, relatedEp)} ·{' '}

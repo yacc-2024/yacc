@@ -899,6 +899,12 @@ export const api = {
 
   me: () => call<{ user: SessionUser }>('/auth/me'),
 
+  mentionDirectory: () =>
+    call<{ users: MentionRef[] }>('/mention-directory', {
+      ttl: 10 * 60_000,
+      persistTtl: 30 * 60_000,
+    }),
+
   mentionUsers: (query: string) =>
     call<{
       users: Array<{

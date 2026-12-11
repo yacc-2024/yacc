@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar } from '../components/ui'
 import { Icon } from '../components/Icon'
+import { OfficialRichText } from '../components/OfficialRichText'
 import { shareOrCopy } from '../lib/share'
 
 export function About() {
@@ -51,7 +52,7 @@ export function About() {
         <section style={{ marginTop: 8 }}>
           <h2 className="t-title2">为什么拍</h2>
           <p className="t-body" style={{ marginTop: 10, lineHeight: 1.72 }}>
-            {c.about.lead}
+            <OfficialRichText text={c.about.lead} />
           </p>
 
           <div className="figures">
@@ -93,7 +94,11 @@ export function About() {
               <div className="tl__item" key={`${t.date}-${i}`}>
                 <p className="tl__date">{t.date}</p>
                 <p className="tl__title">{t.title}</p>
-                {t.desc ? <p className="tl__desc">{t.desc}</p> : null}
+                {t.desc ? (
+                  <p className="tl__desc">
+                    <OfficialRichText text={t.desc} />
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>

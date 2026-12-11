@@ -10,6 +10,7 @@ import { DirtyBanner } from '../components/DirtyBanner'
 
 import { EventSheet } from '../components/detailSheets'
 import { Sheet } from '../components/ui'
+import { OfficialRichText } from '../components/OfficialRichText'
 import {
   formatDateBlock,
   formatDateTime,
@@ -94,7 +95,9 @@ export function Home() {
       <div className="page__body">
         <Link to="/about" className="hero" aria-label="了解 YACC 项目">
           <p className="hero__claim">{c.home.claim}</p>
-          <p className="hero__intro">{c.home.intro}</p>
+          <p className="hero__intro">
+            <OfficialRichText text={c.home.intro} />
+          </p>
           <span className="hero__cta">
             了解项目
             <Icon name="chevron-right" size={14} />

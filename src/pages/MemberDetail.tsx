@@ -1,5 +1,6 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
+import { OfficialRichText } from '../components/OfficialRichText'
 import { NavBar, Avatar, EmptyState } from '../components/ui'
 import { Icon } from '../components/Icon'
 import { EpisodeRow } from '../components/media'
@@ -100,7 +101,7 @@ export function MemberDetail() {
         {member.bio ? (
           <div className="card" style={{ marginTop: 20 }}>
             <p className="t-body" style={{ whiteSpace: 'pre-wrap' }}>
-              {member.bio}
+              <OfficialRichText text={member.bio} />
             </p>
           </div>
         ) : null}

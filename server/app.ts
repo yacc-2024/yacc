@@ -698,6 +698,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.28',
+    date: '2026-12-11',
+    items: [
+      '公告、活动、关于、作品简介等官方内容里的 @昵称 也可以点击跳转成员主页',
+      '官方内容直接写 @昵称 即可，不需要额外操作',
+    ],
+  },
+  {
     version: '1.1.27',
     date: '2026-12-11',
     items: [
@@ -3575,6 +3583,16 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const MAX_IMAGE_CHARS = 220_000
 
     // 帖子列表
+    // 官方公告/活动里的 @ 跳转：公开的昵称 → 主页编号映射
+    if (path === '/mention-directory' && method === 'GET') {
+      const rows = await db
+        .prepare('SELECT uid, name FROM users ORDER BY uid ASC LIMIT 1000')
+        .all<{ uid: number | null; name: string }>()
+      return ok({
+        users: rows.map((row) => ({ uid: formatUid(row.uid), name: row.name })),
+      })
+    }
+
     // @ 成员选择器：只返回公开资料，登录后可用
     if (path === '/mention-users' && method === 'GET') {
       if (!me) return fail('登录后才能 @ 成员', 401)

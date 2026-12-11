@@ -2,6 +2,7 @@ import type { Announcement, CrewEvent } from '../data/schema'
 import { useApp } from '../state/AppContext'
 import { Sheet } from './ui'
 import { Icon } from './Icon'
+import { OfficialRichText } from './OfficialRichText'
 import { eventStatus, formatDate, formatDateTime, formatTime } from '../lib/format'
 
 export function AnnouncementSheet({
@@ -15,12 +16,14 @@ export function AnnouncementSheet({
     <Sheet open={!!item} title="公告" onClose={onClose}>
       {item ? (
         <div>
-          <h3 className="t-title3">{item.title}</h3>
+          <h3 className="t-title3">
+            <OfficialRichText text={item.title} />
+          </h3>
           <p className="t-caption" style={{ marginTop: 4 }}>
             {formatDate(item.date)}
           </p>
           <p className="t-body" style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}>
-            {item.body}
+            <OfficialRichText text={item.body} />
           </p>
         </div>
       ) : null}
@@ -44,7 +47,9 @@ export function EventSheet({
     <Sheet open={!!item} title="活动" onClose={onClose}>
       {item ? (
         <div>
-          <h3 className="t-title3">{item.title}</h3>
+          <h3 className="t-title3">
+            <OfficialRichText text={item.title} />
+          </h3>
           <p className="t-caption" style={{ marginTop: 4 }}>
             {statusText} · {formatDateTime(item.startAt)}
             {item.endAt && formatTime(item.endAt) !== formatTime(item.startAt)
@@ -71,7 +76,7 @@ export function EventSheet({
 
           {item.note ? (
             <p className="quote" style={{ marginTop: 16 }}>
-              {item.note}
+              <OfficialRichText text={item.note} />
             </p>
           ) : null}
 
