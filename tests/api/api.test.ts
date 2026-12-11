@@ -7,6 +7,7 @@ import {
   ensureSuperadmin,
   handleApi,
   normaliseLegacyUids,
+  repairSystemMessageTargets,
   type Env,
 } from '../../server/app'
 import { validContent } from '../fixtures'
@@ -1772,6 +1773,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.24')
     expect(versions).toContain('1.1.23')
     expect(versions).toContain('1.1.22')
     expect(versions).toContain('1.1.21')
@@ -2316,6 +2318,25 @@ describe('管理员可改时限（v1.1）', () => {
 })
 
 describe('系统消息', () => {
+  it('历史已发送但没有收件记录的消息会自动补投', async () => {
+    const admin = await bootstrapAdmin()
+    const school = await registerWithKey(await makeKey(admin, 'member'), '补投成员')
+    const adminMe = await call('GET', '/auth/me', undefined, admin)
+    const now = new Date().toISOString()
+    await env.db
+      .prepare(
+        `INSERT INTO system_messages
+           (id, title, body, fields, target_type, target_ids, status, created_by, created_at, sent_at)
+         VALUES (?, ?, ?, '[]', 'school', '[]', 'sent', ?, ?, ?)`,
+      )
+      .bind('msg_repair', '补投通知', '这条消息之前没有收件记录', adminMe.body.data.user.id, now, now)
+      .run()
+
+    await repairSystemMessageTargets(env.db)
+    const inbox = await call('GET', '/me/messages', undefined, school.body.data.token)
+    expect(inbox.body.data.messages.map((m: { id: string }) => m.id)).toContain('msg_repair')
+  })
+
   it('按学校/剧组发送时会真正创建成员收件记录', async () => {
     const admin = await bootstrapAdmin()
     const schoolKey = await call(

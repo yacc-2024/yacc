@@ -15,7 +15,7 @@ export function Me() {
   const refreshUnread = useCallback(async () => {
     if (mode !== 'online' || !me) return
     try {
-      const res = await api.notifications()
+      const res = await api.notificationsUncached()
       setUnread(res.unread + (res.systemUnread ?? 0))
     } catch {
       /* 忽略 */
@@ -107,6 +107,7 @@ export function Me() {
             )
           })()}
 
+          <p className="me-section-title me-section-title--first">消息与创作</p>
           <div className="list">
             <ListRow
               icon="bell"
@@ -114,11 +115,19 @@ export function Me() {
               sub={unread > 0 ? `${unread} 条未读` : undefined}
               to="/me/notifications"
             />
-            <ListRow icon="coin" title="积分商城" to="/me/store" />
-            <ListRow icon="bookmark" title="我的收藏" to="/me/favorites" />
-            <ListRow icon="clock" title="观看历史" to="/me/history" />
-            <ListRow icon="book" title="书架收藏" to="/shelf/favorites" />
             <ListRow icon="edit" title="我的创作" to="/shelf/mine" />
+            <ListRow icon="coin" title="积分商城" to="/me/store" />
+            <ListRow icon="clock" title="观看历史" to="/me/history" />
+          </div>
+
+          <p className="me-section-title">收藏</p>
+          <div className="list">
+            <ListRow icon="bookmark" title="我的收藏" to="/me/favorites" />
+            <ListRow icon="book" title="书架收藏" to="/shelf/favorites" />
+          </div>
+
+          <p className="me-section-title">设置与更多</p>
+          <div className="list">
             <ListRow icon="gear" title="账号设置" to="/me/settings" />
             <ListRow icon="info" title="版本与更新日志" to="/me/version" />
             <ListRow icon="info" title="协议与隐私" to="/legal" />

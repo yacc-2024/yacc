@@ -222,6 +222,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         await ensureSuperadmin(db, createSuper)
         // 每次启动都校准更新日志
         await ensureChangelogSeed(db)
+        await repairSystemMessageTargets(db)
         return
       }
 
@@ -288,6 +289,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await backfillPrimaryDevices(db)
       await ensureSuperadmin(db, createSuper)
       await ensureChangelogSeed(db)
+      await repairSystemMessageTargets(db)
       await ensureStoreSeed(db)
       await ensureIdentityTitles(db)
       await db
@@ -695,6 +697,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.24',
+    date: '2026-12-11',
+    items: [
+      '书架编辑长章节时，写作区域会自动跟随到最新一行',
+      '「我的」页重新分组：我的收藏和书架收藏放在一起，设置、版本和协议入口移到底部',
+      '修复部分系统消息收不到、消息中心未读不更新的问题',
+    ],
+  },
+  {
     version: '1.1.23',
     date: '2026-12-11',
     items: [
@@ -908,6 +919,65 @@ const CHANGELOG_CANON = [
 ]
 
 const CHANGELOG_KEY = 'migrate:changelog-v23'
+
+/**
+ * 修复历史系统消息：早期按学校/剧组发送时收件人查询写错，消息状态是已发送但没有收件记录。
+ * 启动时补一次，不影响已经正常投递的消息。
+ */
+export async function repairSystemMessageTargets(db: DB): Promise<void> {
+  const rows = await db
+    .prepare(
+      `SELECT m.id, m.target_type, m.target_id, m.target_ids
+       FROM system_messages m
+       WHERE m.status = 'sent'
+         AND NOT EXISTS (
+           SELECT 1 FROM system_message_targets t WHERE t.message_id = m.id
+         )`,
+    )
+    .all<{
+      id: string
+      target_type: string
+      target_id: string | null
+      target_ids: string | null
+    }>()
+  for (const row of rows) {
+    let userIds: string[] = []
+    if (row.target_type === 'all') {
+      const users = await db.prepare('SELECT id FROM users').all<{ id: string }>()
+      userIds = users.map((u) => u.id)
+    } else if (row.target_type === 'school' || row.target_type === 'crew') {
+      const users =
+        row.target_type === 'school'
+          ? await db
+              .prepare('SELECT id FROM users WHERE uid >= 20000 AND uid < 30000')
+              .all<{ id: string }>()
+          : await db
+              .prepare('SELECT id FROM users WHERE uid >= 10000 AND uid < 20000')
+              .all<{ id: string }>()
+      userIds = users.map((u) => u.id)
+    } else if (row.target_type === 'user' && row.target_id) {
+      userIds = [row.target_id]
+    } else if (row.target_type === 'users') {
+      try {
+        const parsed = JSON.parse(row.target_ids ?? '[]') as unknown
+        if (Array.isArray(parsed)) {
+          userIds = parsed.filter((id): id is string => typeof id === 'string')
+        }
+      } catch {
+        userIds = []
+      }
+    }
+    for (const userId of [...new Set(userIds)]) {
+      await db
+        .prepare(
+          `INSERT INTO system_message_targets (message_id, user_id) VALUES (?, ?)
+           ON CONFLICT(message_id, user_id) DO NOTHING`,
+        )
+        .bind(row.id, userId)
+        .run()
+    }
+  }
+}
 
 /** 站点历次更新（面向访客，不含管理端功能） */
 const CHANGELOG_SEED = [
@@ -4163,7 +4233,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       } catch {
         many = []
       }
-      if (msg.target_type === 'users' && many.length) {
+      if (msg.target_type === 'users') {
+        if (many.length === 0) return fail('没有选择收件人')
         users = many.map((x) => ({ id: x }))
       } else if (msg.target_type === 'user' && msg.target_id) {
         users = [{ id: msg.target_id }]
@@ -4182,6 +4253,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       } else {
         const rows = await db.prepare('SELECT id FROM users').all<{ id: string }>()
         users = rows ?? []
+      }
+      if (users.length === 0) {
+        return fail('没有找到收件人，请检查发送对象或成员身份')
       }
       for (const u of users) {
         await db

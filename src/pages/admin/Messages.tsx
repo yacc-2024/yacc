@@ -88,8 +88,16 @@ export function MessagesAdmin() {
         targetType,
         targetIds: targetType === 'users' ? picked : [],
       })
-      if (send) await api.adminSendMessage(res.id)
-      toast(send ? '已发送，成员会在「消息 · 系统」里看到' : '已保存草稿')
+      let sent = 0
+      if (send) {
+        const sentRes = await api.adminSendMessage(res.id)
+        sent = sentRes.sent
+      }
+      toast(
+        send
+          ? `已发送给 ${sent} 人，成员会在「消息 · 系统」里看到`
+          : '已保存草稿',
+      )
       resetForm()
       await load()
       setTab('archive')

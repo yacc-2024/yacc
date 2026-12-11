@@ -76,6 +76,7 @@ export function WriteNovel() {
   const [importDone, setImportDone] = useState(0)
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const coverInputRef = useRef<HTMLInputElement | null>(null)
+  const chapterEditorRef = useRef<HTMLTextAreaElement | null>(null)
   const [coverBusy, setCoverBusy] = useState(false)
   const [coverCropFile, setCoverCropFile] = useState<File | null>(null)
 
@@ -164,6 +165,18 @@ export function WriteNovel() {
       toast(err instanceof Error ? err.message : '操作失败', 'error')
     } finally {
       setCoverBusy(false)
+    }
+  }
+
+  const editChapterContent = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const el = event.currentTarget
+    setChapterContent(el.value)
+    // 在文末继续写时自动跟到最新一行；在中间修改时不要抢滚动位置
+    if (el.selectionStart >= el.value.length - 1) {
+      requestAnimationFrame(() => {
+        const editor = chapterEditorRef.current
+        if (editor) editor.scrollTop = editor.scrollHeight
+      })
     }
   }
 
@@ -789,12 +802,13 @@ export function WriteNovel() {
             <Spinner label="正在加载正文" />
           ) : (
             <textarea
+              ref={chapterEditorRef}
               id="chapter-content"
               className="textarea shelf-editor"
               rows={14}
               value={chapterContent}
               placeholder="正文直接贴在这里，空行分段。"
-              onChange={(e) => setChapterContent(e.target.value)}
+              onChange={editChapterContent}
             />
           )}
         </div>

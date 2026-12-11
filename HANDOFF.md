@@ -10,7 +10,7 @@
 | 部署 | Cloudflare Pages，推 main 自动构建 |
 | 数据库 | Cloudflare D1（本地用 `node:sqlite`） |
 | 技术栈 | React 18 + TS + Vite 5 + 自定义 CSS 变量；服务端 Cloudflare Pages Functions → `server/app.ts` |
-| 测试 | Vitest：`tests/api`（148 个）+ `tests/integration`（107 个），共 255 个 |
+| 测试 | Vitest：`tests/api`（149 个）+ `tests/integration`（107 个），共 256 个 |
 
 **跑测试（必须单进程，否则偶发卡住）**
 ```bash
