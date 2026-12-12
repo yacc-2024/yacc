@@ -7312,31 +7312,32 @@ html[data-legacy="1"] .app {
    平板：保留底部 tab，但使用独立宽版内容区，而不是拉宽手机版
    ============================================================ */
 .app--tablet .container {
-  max-width: 900px;
-  padding-left: 24px;
-  padding-right: 24px;
+  max-width: 1280px;
+  width: 100%;
+  padding-left: 32px;
+  padding-right: 32px;
 }
 
 .app--tablet .page__body {
   max-width: none;
-  padding-left: 28px;
-  padding-right: 28px;
+  padding-left: 32px;
+  padding-right: 32px;
 }
 
 .app--tablet .tabbar {
-  width: min(560px, calc(100vw - 40px));
+  width: min(640px, calc(100vw - 40px));
 }
 
 /* 首页推荐：平板横屏给轮播更完整的舞台 */
 .app--tablet .deck__stage {
-  max-width: 680px;
-  height: 320px;
+  max-width: 760px;
+  height: 360px;
   margin: 0 auto;
 }
 
 .app--tablet .deck__card .poster {
   width: 100%;
-  height: 300px;
+  height: 340px;
 }
 
 .app--tablet .poster {
@@ -7344,7 +7345,7 @@ html[data-legacy="1"] .app {
 }
 
 .app--tablet .deck__dots {
-  max-width: 680px;
+  max-width: 760px;
   margin-left: auto;
   margin-right: auto;
 }
@@ -7358,5 +7359,31 @@ html[data-legacy="1"] .app {
   .app--tablet .page__body {
     padding-left: 36px;
     padding-right: 36px;
+  }
+}
+
+
+/* 平板横屏：首页分区和论坛列表使用双列，避免只是把单列拉宽 */
+@media (min-width: 900px) {
+  .app--tablet .home-sections {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 28px;
+    align-items: start;
+  }
+
+  .app--tablet .home-sections .section {
+    margin-top: 0;
+  }
+
+  .app--tablet .home-sections .figures {
+    grid-column: 1 / -1;
+  }
+
+  .app--tablet .forum-feed {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
   }
 }

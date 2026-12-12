@@ -104,6 +104,7 @@ export function Home() {
           </span>
         </Link>
 
+        <div className="home-sections">
         {featured.length > 0 ? (
           <section className="section section--top">
             <SectionHead title="最新推荐" />
@@ -213,7 +214,7 @@ export function Home() {
             </Link>
           )}
         </section>
-
+        </div>
 
         <footer
           style={{

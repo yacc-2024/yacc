@@ -97,7 +97,8 @@ export function Forum() {
         ) : posts.length === 0 ? (
           <EmptyState icon="info" title="还没有人发帖" desc="点右上角发第一帖。" />
         ) : (
-          posts.map((p) => (
+          <div className="forum-feed">
+          {posts.map((p) => (
             <ForumCard
               key={p.id}
               post={p}
@@ -124,7 +125,8 @@ export function Forum() {
                 }
               }}
             />
-          ))
+          ))}
+          </div>
         )}
       </div>
 
