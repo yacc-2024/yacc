@@ -698,6 +698,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.34',
+    date: '2026-12-12',
+    items: [
+      '关注提醒去掉了「去打个招呼吧」这类不存在的私信引导',
+      '点开关注提醒可以直接进入对方的主页',
+    ],
+  },
+  {
     version: '1.1.33',
     date: '2026-12-12',
     items: [
@@ -4346,10 +4354,18 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       await awardPoints(db, targetId, 'follow')
       await db
         .prepare(
-          `INSERT INTO notifications (id, user_id, type, actor_name, body, created_at)
-           VALUES (?, ?, 'follow', ?, ?, ?)`,
+          `INSERT INTO notifications
+             (id, user_id, type, target_type, target_id, actor_name, body, created_at)
+           VALUES (?, ?, 'follow', 'user', ?, ?, ?, ?)`,
         )
-        .bind(randomHex(8), targetId, me.name, '关注了你，去打个招呼吧', nowIso())
+        .bind(
+          randomHex(8),
+          targetId,
+          String(me.uid ?? ''),
+          me.name,
+          '点开可以查看 TA 的主页',
+          nowIso(),
+        )
         .run()
       const followsMe = await db
         .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')

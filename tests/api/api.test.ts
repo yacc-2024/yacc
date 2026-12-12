@@ -1828,6 +1828,8 @@ describe('论坛与关注（v1.6.0）', () => {
 
     const inbox = await call('GET', '/notifications', undefined, a.token)
     expect(inbox.body.data.notifications[0].type).toBe('follow')
+    expect(inbox.body.data.notifications[0].targetType).toBe('user')
+    expect(inbox.body.data.notifications[0].targetId).toBe(String(b.uid))
 
     await call('POST', `/follows/${a.id}`, { action: 'unfollow' }, b.token)
     const after = await call('GET', `/users/${a.uid}`)
@@ -1986,6 +1988,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.34')
     expect(versions).toContain('1.1.33')
     expect(versions).toContain('1.1.32')
     expect(versions).toContain('1.1.31')

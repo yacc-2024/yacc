@@ -109,6 +109,7 @@ export function Notifications() {
     if (notice.targetType && notice.targetId) {
       if (notice.targetType === 'post') navigate(`/forum/${notice.targetId}`)
       else if (notice.targetType === 'novel') navigate(`/shelf/${notice.targetId}`)
+      else if (notice.targetType === 'user') navigate(`/u/${notice.targetId}`)
       else if (notice.targetType === 'comment') navigate('/forum')
       else navigate(`/watch/${notice.targetId}`)
     }
