@@ -106,13 +106,13 @@ export function Home() {
 
         <div className="home-sections">
         {featured.length > 0 ? (
-          <section className="section section--top">
+          <section className="section section--top home-featured">
             <SectionHead title="最新推荐" />
             <Carousel items={featured} />
           </section>
         ) : null}
 
-        <Link to="/about" className="figures" aria-label="查看数据与来源">
+        <Link to="/about" className="figures home-stats" aria-label="查看数据与来源">
           {c.about.figures.slice(0, 3).map((f) => (
             <div className="figure" key={f.label}>
               <div className="figure__value">{f.value}</div>
@@ -126,7 +126,7 @@ export function Home() {
 
 
         {events.length > 0 ? (
-          <section className="section">
+          <section className="section home-events">
             <SectionHead title="活动" moreTo="/events" />
             <div className="list">
               {events.map((ev) => {
@@ -186,7 +186,7 @@ export function Home() {
           </section>
         ) : null}
 
-        <section className="section">
+        <section className="section home-forum">
           <SectionHead title="YACC 论坛" moreTo="/forum" />
           {posts.length === 0 ? (
             <Link to="/forum" className="forum-teaser">

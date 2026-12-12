@@ -7329,23 +7329,35 @@ html[data-legacy="1"] .app {
 }
 
 /* 首页推荐：平板横屏给轮播更完整的舞台 */
-.app--tablet .deck__stage {
-  max-width: 760px;
-  height: 360px;
+.app--tablet .home-featured .deck__stage {
+  max-width: none;
+  height: auto;
+  aspect-ratio: 16 / 9;
   margin: 0 auto;
 }
 
-.app--tablet .deck__card .poster {
+.app--tablet .home-featured .deck__card .poster {
   width: 100%;
-  height: 340px;
+  height: 100%;
+}
+
+.app--tablet .home-featured .deck__card .poster {
+  display: flex;
+  flex-direction: column;
+}
+
+.app--tablet .home-featured .poster__media {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
 }
 
 .app--tablet .poster {
   width: 100%;
 }
 
-.app--tablet .deck__dots {
-  max-width: 760px;
+.app--tablet .home-featured .deck__dots {
+  max-width: none;
   margin-left: auto;
   margin-right: auto;
 }
@@ -7363,21 +7375,52 @@ html[data-legacy="1"] .app {
 }
 
 
-/* 平板横屏：首页分区和论坛列表使用双列，避免只是把单列拉宽 */
+/* 平板横屏：推荐 + 活动做首屏双栏，统计与论坛铺满下一行 */
 @media (min-width: 900px) {
   .app--tablet .home-sections {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+    grid-template-areas:
+      "featured events"
+      "stats stats"
+      "forum forum";
     gap: 24px 28px;
-    align-items: start;
+    align-items: stretch;
+  }
+
+  .app--tablet .home-featured {
+    grid-area: featured;
+  }
+
+  .app--tablet .home-events {
+    grid-area: events;
+  }
+
+  .app--tablet .home-stats {
+    grid-area: stats;
+  }
+
+  .app--tablet .home-forum {
+    grid-area: forum;
   }
 
   .app--tablet .home-sections .section {
     margin-top: 0;
   }
 
-  .app--tablet .home-sections .figures {
-    grid-column: 1 / -1;
+  .app--tablet .home-featured,
+  .app--tablet .home-events,
+  .app--tablet .home-forum {
+    padding: 20px;
+    border: 1px solid var(--glass-border);
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--card) 64%, transparent);
+    backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  }
+
+  .app--tablet .home-events .list {
+    margin-top: 2px;
   }
 
   .app--tablet .forum-feed {
