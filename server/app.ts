@@ -703,7 +703,7 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
-    version: '1.1.40',
+    version: '1.1.23',
     date: '2026-12-13',
     items: [
       '平板内容区铺满屏幕，不再保留左右空白',
@@ -712,7 +712,7 @@ const CHANGELOG_CANON = [
     ],
   },
   {
-    version: '1.1.39',
+    version: '1.1.22',
     date: '2026-12-12',
     items: [
       '平板使用独立宽版布局并保留底部 tab，不再误用桌面侧栏',
@@ -722,7 +722,7 @@ const CHANGELOG_CANON = [
     ],
   },
   {
-    version: '1.1.30',
+    version: '1.1.21',
     date: '2026-12-12',
     items: [
       '忘记密码支持恢复码、已登录设备、设备批准和管理员临时密码四种方式',
@@ -1299,20 +1299,22 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
         '1.1.2': '1.1.1',
         '1.1.1': '1.1.0',
       }
-      // 1.1.19 是管理员后台修复；1.1.21–1.1.38 已合并进阶段日志
+      // 1.1.19 是管理员后台修复；旧 1.1.24–1.1.40 已合并进 1.1.21–1.1.23
+      // 这里只清理旧的中间版本，未来新增的 1.1.41+ 会正常保留
       const HIDDEN_VERSIONS = new Set(['1.1.19'])
+      const KEPT_COMPACTED = new Set(['1.1.21', '1.1.22', '1.1.23'])
       const isCompactedOut = (version: string) => {
         const match = /^1\.1\.(\d+)$/.exec(version)
         if (!match) return false
         const n = Number(match[1])
-        return n >= 21 && n <= 38 && n !== 30
+        return n >= 21 && n <= 40 && !KEPT_COMPACTED.has(version)
       }
       const ADMIN_WORDS = /管理员|管理端|后台管理/
       for (const entry of Array.isArray(doc.changelog) ? doc.changelog : []) {
         if (
           LEGACY.has(entry.version) ||
           HIDDEN_VERSIONS.has(entry.version) ||
-          isCompactedOut(entry.version)
+          (isCompactedOut(entry.version) && String(entry.date) < '2026-12-13')
         ) {
           continue
         }
