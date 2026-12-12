@@ -7302,3 +7302,56 @@ html[data-legacy="1"] .app {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ============================================================
+   平板：保留底部 tab，但使用独立宽版内容区，而不是拉宽手机版
+   ============================================================ */
+.app--tablet .container {
+  max-width: 900px;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.app--tablet .page__body {
+  max-width: none;
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
+.app--tablet .tabbar {
+  width: min(560px, calc(100vw - 40px));
+}
+
+/* 首页推荐：平板横屏给轮播更完整的舞台 */
+.app--tablet .deck__stage {
+  max-width: 680px;
+  height: 320px;
+  margin: 0 auto;
+}
+
+.app--tablet .deck__card .poster {
+  width: 100%;
+  height: 300px;
+}
+
+.app--tablet .poster {
+  width: 100%;
+}
+
+.app--tablet .deck__dots {
+  max-width: 680px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* 平板上更舒展的双列/三列内容 */
+.app--tablet .store-grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+@media (orientation: landscape) and (min-width: 900px) {
+  .app--tablet .page__body {
+    padding-left: 36px;
+    padding-right: 36px;
+  }
+}

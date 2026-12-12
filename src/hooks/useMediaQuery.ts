@@ -31,3 +31,9 @@ export function useIsDesktop(): boolean {
   // 平板即使宽度达到桌面断点，也保留手机版底部 tab
   return wide && !isTabletDevice()
 }
+
+/** 平板需要单独的宽版内容区，而不是把手机界面原样放大 */
+export function useIsTablet(): boolean {
+  const [tablet] = useState(() => isTabletDevice())
+  return tablet
+}

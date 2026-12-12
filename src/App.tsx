@@ -14,7 +14,7 @@ import { TabBar, PageSkeleton, Sheet } from './components/ui'
 import { RefreshGate, runPageRefreshes } from './components/PullToRefresh'
 import { SideNav } from './components/SideNav'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { useIsDesktop } from './hooks/useMediaQuery'
+import { useIsDesktop, useIsTablet } from './hooks/useMediaQuery'
 import { RequireAdmin } from './components/guards'
 import { Home } from './pages/Home'
 const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })))
@@ -113,8 +113,13 @@ function ScrollMemory() {
 function TabLayout() {
   const location = useLocation()
   const isDesktop = useIsDesktop()
+  const isTablet = useIsTablet()
   return (
-    <div className={`app${isDesktop ? ' app--desktop' : ''}`}>
+    <div
+      className={`app${isDesktop ? ' app--desktop' : ''}${
+        !isDesktop && isTablet ? ' app--tablet' : ''
+      }`}
+    >
       <ScrollMemory />
       {isDesktop ? <SideNav /> : null}
       <div className="page">
@@ -132,8 +137,13 @@ function TabLayout() {
 function PlainLayout() {
   const location = useLocation()
   const isDesktop = useIsDesktop()
+  const isTablet = useIsTablet()
   return (
-    <div className={`app${isDesktop ? ' app--desktop' : ''}`}>
+    <div
+      className={`app${isDesktop ? ' app--desktop' : ''}${
+        !isDesktop && isTablet ? ' app--tablet' : ''
+      }`}
+    >
       <ScrollMemory />
       {isDesktop ? <SideNav /> : null}
       <div className="page page--no-tabs">
