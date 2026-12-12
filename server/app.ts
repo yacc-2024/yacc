@@ -703,6 +703,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.36',
+    date: '2026-12-12',
+    items: [
+      '发布内容中的手动换行会按原样保留，不再被合并成一段',
+      '帖子、评论、系统消息、公告与活动备注都会尊重原来的分段',
+    ],
+  },
+  {
     version: '1.1.35',
     date: '2026-12-12',
     items: [

@@ -7293,3 +7293,13 @@ html[data-legacy="1"] .app {
   letter-spacing: 0.06em;
   color: var(--text);
 }
+
+/* 发布内容里的手动换行：列表预览和正文都按原样保留 */
+.msg-row__body,
+.profile-post__body,
+.news-popup__body,
+.tl__desc,
+.quote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
