@@ -7312,7 +7312,7 @@ html[data-legacy="1"] .app {
    平板：保留底部 tab，但使用独立宽版内容区，而不是拉宽手机版
    ============================================================ */
 .app--tablet .container {
-  max-width: 1280px;
+  max-width: none;
   width: 100%;
   padding-left: 32px;
   padding-right: 32px;
