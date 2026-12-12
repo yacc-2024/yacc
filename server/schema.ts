@@ -62,6 +62,36 @@ CREATE TABLE IF NOT EXISTS recovery_codes (
 
 CREATE INDEX IF NOT EXISTS idx_recovery_user ON recovery_codes (user_id, used_at);
 
+CREATE TABLE IF NOT EXISTS recovery_requests (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  device TEXT,
+  device_id TEXT,
+  token_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  approved_at TEXT,
+  used_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_recovery_requests_user
+  ON recovery_requests (user_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  contact TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  handled_by TEXT,
+  handled_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_reset_status
+  ON password_reset_requests (status, created_at);
+
 CREATE TABLE IF NOT EXISTS login_requests (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

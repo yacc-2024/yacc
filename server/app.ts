@@ -698,6 +698,16 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.31',
+    date: '2026-12-12',
+    items: [
+      '密码找回新增「设备批准」和「人工申请」两种方式',
+      '账号还有设备在线时，可以在那台设备直接批准密码重置',
+      '没有恢复码和在线设备时，可以提交申请获取一次性临时密码',
+      '所有找回方式完成后都会让旧设备退出登录',
+    ],
+  },
+  {
     version: '1.1.30',
     date: '2026-12-12',
     items: [
@@ -3661,6 +3671,198 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok()
     }
 
+    // 公开：申请由另一台已登录设备批准密码重置
+    if (path === '/auth/recover/request' && method === 'POST') {
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const name = cleanName(body.name)
+      if (!name) return fail('账号昵称不对')
+      if (tooFast(`recover-req:${name.toLowerCase()}`, 3, 10 * 60_000)) {
+        return fail('请求太频繁，请稍后再试', 429)
+      }
+      const user = await db
+        .prepare('SELECT id FROM users WHERE name = ? COLLATE NOCASE')
+        .bind(name)
+        .first<{ id: string }>()
+      if (!user) return fail('这个账号当前没有在线设备，请使用恢复码或提交管理员申请', 409)
+      const active = await db
+        .prepare('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND expires_at > ?')
+        .bind(user.id, nowIso())
+        .first<{ n: number }>()
+      if (Number(active?.n ?? 0) === 0) {
+        return fail('这个账号当前没有在线设备，请使用恢复码或提交管理员申请', 409)
+      }
+      const id = `rr_${randomHex(6)}`
+      const token = randomHex(32)
+      const expires = new Date(Date.now() + 10 * 60_000).toISOString()
+      await db
+        .prepare(
+          `INSERT INTO recovery_requests
+             (id, user_id, device, device_id, token_hash, status, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        )
+        .bind(
+          id,
+          user.id,
+          String(body.device ?? '').slice(0, 80),
+          String(body.deviceId ?? '').slice(0, 80),
+          await sha256Hex(token),
+          nowIso(),
+          expires,
+        )
+        .run()
+      return ok({ id, token, expiresAt: expires })
+    }
+
+    if (path === '/auth/recover/status' && method === 'POST') {
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const id = String(body.requestId ?? '')
+      const token = String(body.token ?? '')
+      if (!id || !token) return fail('参数不对')
+      const row = await db
+        .prepare(
+          'SELECT status, token_hash, expires_at FROM recovery_requests WHERE id = ?',
+        )
+        .bind(id)
+        .first<{ status: string; token_hash: string; expires_at: string }>()
+      if (!row || row.token_hash !== (await sha256Hex(token))) return fail('请求不在了', 404)
+      let status = row.status
+      if (status === 'pending' && row.expires_at < nowIso()) {
+        status = 'expired'
+        await db
+          .prepare("UPDATE recovery_requests SET status = 'expired' WHERE id = ?")
+          .bind(id)
+          .run()
+      }
+      return ok({ status })
+    }
+
+    if (path === '/auth/recover/complete' && method === 'POST') {
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const id = String(body.requestId ?? '')
+      const token = String(body.token ?? '')
+      const newPassword = cleanPassword(body.newPassword)
+      if (!id || !token) return fail('参数不对')
+      if (!newPassword) return fail('新密码至少 6 位')
+      const row = await db
+        .prepare(
+          'SELECT user_id, status, token_hash, expires_at FROM recovery_requests WHERE id = ?',
+        )
+        .bind(id)
+        .first<{
+          user_id: string
+          status: string
+          token_hash: string
+          expires_at: string
+        }>()
+      if (!row || row.token_hash !== (await sha256Hex(token))) return fail('请求不在了', 404)
+      if (row.status !== 'approved') return fail('还没有被另一台设备批准', 403)
+      if (row.expires_at < nowIso()) return fail('这次请求已经过期，请重新发起', 410)
+      const salt = randomHex(16)
+      const hash = await hashPassword(newPassword, salt)
+      await db
+        .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
+        .bind(hash, salt, row.user_id)
+        .run()
+      await db
+        .prepare("UPDATE recovery_requests SET status = 'used', used_at = ? WHERE id = ?")
+        .bind(nowIso(), id)
+        .run()
+      await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.user_id).run()
+      await db.prepare('DELETE FROM login_requests WHERE user_id = ?').bind(row.user_id).run()
+      return ok({ recovered: true })
+    }
+
+    if (path === '/auth/recovery-requests' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const rows = await db
+        .prepare(
+          `SELECT id, device, created_at, expires_at FROM recovery_requests
+           WHERE user_id = ? AND status = 'pending' AND expires_at > ?
+           ORDER BY created_at ASC LIMIT 20`,
+        )
+        .bind(me.id, nowIso())
+        .all<{ id: string; device: string | null; created_at: string; expires_at: string }>()
+      return ok({
+        requests: rows.map((row) => ({
+          id: row.id,
+          device: row.device ?? '未知设备',
+          createdAt: row.created_at,
+          expiresAt: row.expires_at,
+        })),
+      })
+    }
+
+    const decideRecovery = /^\/auth\/recovery-requests\/([a-z0-9_]+)$/.exec(path)
+    if (decideRecovery && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const body = await readJson(request)
+      const action = String(body?.action ?? '')
+      if (!['approve', 'deny'].includes(action)) return fail('参数不对')
+      const row = await db
+        .prepare(
+          "SELECT id, user_id, status, expires_at FROM recovery_requests WHERE id = ? AND user_id = ?",
+        )
+        .bind(decideRecovery[1], me.id)
+        .first<{ id: string; user_id: string; status: string; expires_at: string }>()
+      if (!row) return fail('请求不在了', 404)
+      if (row.status !== 'pending') return fail('这个请求已经处理过了', 409)
+      if (row.expires_at < nowIso()) {
+        await db
+          .prepare("UPDATE recovery_requests SET status = 'expired' WHERE id = ?")
+          .bind(row.id)
+          .run()
+        return fail('这个请求已经过期，请让对方重新发起', 410)
+      }
+      await db
+        .prepare(
+          "UPDATE recovery_requests SET status = ?, approved_at = ? WHERE id = ?",
+        )
+        .bind(action === 'approve' ? 'approved' : 'denied', nowIso(), row.id)
+        .run()
+      return ok({ status: action === 'approve' ? 'approved' : 'denied' })
+    }
+
+    // 公开：没有恢复码/在线设备时，提交管理员重置申请
+    if (path === '/auth/password-reset-request' && method === 'POST') {
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const name = cleanName(body.name)
+      const reason = String(body.reason ?? '').trim().slice(0, 300)
+      const contact = String(body.contact ?? '').trim().slice(0, 80)
+      if (!name) return fail('账号昵称不对')
+      if (!reason) return fail('请填写重置原因')
+      if (tooFast(`reset-req:${name.toLowerCase()}`, 3, 86_400_000)) {
+        return fail('今天提交的次数有点多了', 429)
+      }
+      const user = await db
+        .prepare('SELECT id FROM users WHERE name = ? COLLATE NOCASE')
+        .bind(name)
+        .first<{ id: string }>()
+      // 不暴露账号是否存在；不存在也返回成功，管理员侧不会出现
+      if (user) {
+        const existing = await db
+          .prepare(
+            "SELECT id FROM password_reset_requests WHERE user_id = ? AND status = 'pending' LIMIT 1",
+          )
+          .bind(user.id)
+          .first<{ id: string }>()
+        if (!existing) {
+          await db
+            .prepare(
+              `INSERT INTO password_reset_requests
+                 (id, user_id, reason, contact, status, created_at)
+               VALUES (?, ?, ?, ?, 'pending', ?)`,
+            )
+            .bind(randomHex(8), user.id, reason, contact || null, nowIso())
+            .run()
+        }
+      }
+      return ok({ submitted: true })
+    }
+
     // 公开：用一次性恢复码重置密码
     if (path === '/auth/recover' && method === 'POST') {
       const body = await readJson(request)
@@ -6217,6 +6419,88 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const need = (perm: AdminPerm) => {
       if (can(me, perm)) return null
       return fail('没有这个权限', 403)
+    }
+
+    // 密码重置申请
+    if (path === '/admin/password-resets' && method === 'GET') {
+      const denied = need('users:edit')
+      if (denied) return denied
+      const status = url.searchParams.get('status') ?? 'pending'
+      const rows = await db
+        .prepare(
+          `SELECT r.id, r.reason, r.contact, r.status, r.created_at,
+                  u.name, u.uid, u.verified
+           FROM password_reset_requests r
+           JOIN users u ON u.id = r.user_id
+           WHERE (? = 'all' OR r.status = ?)
+           ORDER BY r.created_at DESC LIMIT 100`,
+        )
+        .bind(status, status)
+        .all<Record<string, unknown>>()
+      return ok({
+        requests: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          uid: formatUid(r.uid as number | null),
+          verified: r.verified === 1,
+          reason: r.reason,
+          contact: r.contact ?? '',
+          status: r.status,
+          createdAt: r.created_at,
+        })),
+      })
+    }
+
+    const handleResetRequest = /^\/admin\/password-resets\/([a-z0-9]+)$/.exec(path)
+    if (handleResetRequest && method === 'POST') {
+      const denied = need('users:edit')
+      if (denied) return denied
+      const body = await readJson(request)
+      const action = String(body?.action ?? '')
+      if (!['approve', 'reject'].includes(action)) return fail('参数不对')
+      const row = await db
+        .prepare(
+          "SELECT id, user_id, status FROM password_reset_requests WHERE id = ?",
+        )
+        .bind(handleResetRequest[1])
+        .first<{ id: string; user_id: string; status: string }>()
+      if (!row) return fail('申请不在了', 404)
+      if (row.status !== 'pending') return fail('这个申请已经处理过了', 409)
+      const target = await db
+        .prepare('SELECT role FROM users WHERE id = ?')
+        .bind(row.user_id)
+        .first<{ role: string }>()
+      if (target?.role === 'superadmin' && me!.role !== 'superadmin') {
+        return fail('只有总管理员能重置总管理员密码', 403)
+      }
+      if (target?.role === 'admin' && me!.role !== 'superadmin') {
+        return fail('只有总管理员能重置管理员密码', 403)
+      }
+      if (action === 'reject') {
+        await db
+          .prepare(
+            "UPDATE password_reset_requests SET status = 'rejected', handled_by = ?, handled_at = ? WHERE id = ?",
+          )
+          .bind(me!.id, nowIso(), row.id)
+          .run()
+        return ok({ status: 'rejected' })
+      }
+      const temporaryPassword = newRecoveryCode()
+      const salt = randomHex(16)
+      const hash = await hashPassword(temporaryPassword, salt)
+      await db
+        .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
+        .bind(hash, salt, row.user_id)
+        .run()
+      await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.user_id).run()
+      await db.prepare('DELETE FROM login_requests WHERE user_id = ?').bind(row.user_id).run()
+      await db
+        .prepare(
+          "UPDATE password_reset_requests SET status = 'approved', handled_by = ?, handled_at = ? WHERE id = ?",
+        )
+        .bind(me!.id, nowIso(), row.id)
+        .run()
+      return ok({ status: 'approved', temporaryPassword })
     }
 
     // 举报队列

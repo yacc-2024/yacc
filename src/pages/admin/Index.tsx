@@ -108,6 +108,15 @@ export function AdminIndex() {
           ) : null}
           <p className="form-section">账号与审核</p>
 
+          {can('users:edit') ? (
+            <ListRow
+              icon="lock"
+              title="密码重置申请"
+              sub="处理成员忘记密码的临时密码申请"
+              to="/admin/password-resets"
+            />
+          ) : null}
+
           {can('reports:review') ? (
             <ListRow
               icon="info"

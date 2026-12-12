@@ -33,6 +33,9 @@ export function Devices() {
   const [requests, setRequests] = useState<
     Array<{ id: string; device: string; createdAt: string }>
   >([])
+  const [recoveryRequests, setRecoveryRequests] = useState<
+    Array<{ id: string; device: string; createdAt: string; expiresAt: string }>
+  >([])
   const [mePrimary, setMePrimary] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
@@ -43,10 +46,15 @@ export function Devices() {
       return
     }
     try {
-      const [s, r] = await Promise.all([api.sessions(), api.authRequests()])
+      const [s, r, rr] = await Promise.all([
+        api.sessions(),
+        api.authRequests(),
+        api.authRecoveryRequests(),
+      ])
       setSessions(s.sessions)
       setMePrimary(s.mePrimary)
       setRequests(r.requests)
+      setRecoveryRequests(rr.requests)
     } catch {
       /* 被踢下线时交给全局处理 */
     } finally {
@@ -87,6 +95,29 @@ export function Devices() {
         return
       }
       toast('已批准同时登录')
+      await refresh()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '操作失败', 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const decideRecovery = async (id: string, action: 'approve' | 'deny') => {
+    const ok = await confirm({
+      title: action === 'approve' ? '批准这次密码重置？' : '拒绝这次密码重置？',
+      message:
+        action === 'approve'
+          ? '批准后，申请的设备可以设置新密码。重置完成后，所有设备（包括本设备）都会退出登录。'
+          : '拒绝后申请设备需要重新发起，或使用恢复码。',
+      confirmText: action === 'approve' ? '批准重置' : '拒绝',
+      danger: action === 'deny',
+    })
+    if (!ok) return
+    setBusy(id)
+    try {
+      await api.decideRecoveryRequest(id, action)
+      toast(action === 'approve' ? '已批准密码重置' : '已拒绝')
       await refresh()
     } catch (err) {
       toast(err instanceof Error ? err.message : '操作失败', 'error')
@@ -139,6 +170,45 @@ export function Devices() {
     <>
       <NavBar title="设备管理" back />
       <div className="page__body">
+        {recoveryRequests.length > 0 ? (
+          <section style={{ marginTop: 8 }}>
+            <h2 className="section__title" style={{ marginBottom: 10 }}>
+              密码重置请求 · {recoveryRequests.length}
+            </h2>
+            {recoveryRequests.map((r) => (
+              <div key={r.id} className="card" style={{ marginBottom: 10, padding: 16 }}>
+                <p className="t-body" style={{ fontWeight: 600 }}>
+                  {r.device || '未知设备'} 请求重置密码
+                </p>
+                <p className="t-caption faint" style={{ marginTop: 4 }}>
+                  {relativeTime(r.createdAt)}发起 · 10 分钟内有效
+                </p>
+                <div className="row gap-2" style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm grow"
+                    disabled={busy === r.id}
+                    onClick={() => void decideRecovery(r.id, 'approve')}
+                  >
+                    批准重置
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm grow"
+                    disabled={busy === r.id}
+                    onClick={() => void decideRecovery(r.id, 'deny')}
+                  >
+                    拒绝
+                  </button>
+                </div>
+                <p className="t-tag faint" style={{ marginTop: 8, lineHeight: 1.6 }}>
+                  批准后对方才能设置新密码；重置完成会让所有设备退出。
+                </p>
+              </div>
+            ))}
+          </section>
+        ) : null}
+
         {requests.length > 0 ? (
           <section style={{ marginTop: 8 }}>
             <h2 className="section__title" style={{ marginBottom: 10 }}>

@@ -980,6 +980,45 @@ export const api = {
 
   recoveryCodeStatus: () =>
     call<{ remaining: number }>('/me/recovery-codes'),
+  requestDeviceRecovery: (name: string) =>
+    call<{ id: string; token: string; expiresAt: string }>('/auth/recover/request', {
+      method: 'POST',
+      body: { name, device: deviceLabel(), deviceId: deviceId() },
+    }),
+
+  recoveryRequestStatus: (requestId: string, token: string) =>
+    call<{ status: string }>('/auth/recover/status', {
+      method: 'POST',
+      body: { requestId, token },
+    }),
+
+  completeDeviceRecovery: (requestId: string, token: string, newPassword: string) =>
+    call<{ recovered: boolean }>('/auth/recover/complete', {
+      method: 'POST',
+      body: { requestId, token, newPassword },
+    }),
+
+  authRecoveryRequests: () =>
+    call<{
+      requests: Array<{
+        id: string
+        device: string
+        createdAt: string
+        expiresAt: string
+      }>
+    }>('/auth/recovery-requests'),
+
+  decideRecoveryRequest: (id: string, action: 'approve' | 'deny') =>
+    call<{ status: string }>(`/auth/recovery-requests/${id}`, {
+      method: 'POST',
+      body: { action },
+    }),
+
+  requestAdminPasswordReset: (name: string, reason: string, contact: string) =>
+    call<{ submitted: boolean }>('/auth/password-reset-request', {
+      method: 'POST',
+      body: { name, reason, contact },
+    }),
 
   generateRecoveryCodes: () =>
     call<{ codes: string[] }>('/me/recovery-codes', { method: 'POST' }),
@@ -1495,6 +1534,26 @@ export const api = {
     ),
 
   admin: {
+    passwordResets: (status = 'pending') =>
+      call<{
+        requests: Array<{
+          id: string
+          name: string
+          uid: string
+          verified: boolean
+          reason: string
+          contact: string
+          status: string
+          createdAt: string
+        }>
+      }>(`/admin/password-resets?status=${encodeURIComponent(status)}`),
+
+    handlePasswordReset: (id: string, action: 'approve' | 'reject') =>
+      call<{ status: string; temporaryPassword?: string }>(
+        `/admin/password-resets/${id}`,
+        { method: 'POST', body: { action } },
+      ),
+
     reports: (status = 'pending') =>
       call<{ reports: ReportItem[] }>(`/admin/reports?status=${encodeURIComponent(status)}`),
 

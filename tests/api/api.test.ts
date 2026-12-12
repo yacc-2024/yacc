@@ -469,6 +469,82 @@ describe('账号自助修改', () => {
     expect(status.status).toBe(401)
   })
 
+  it('没有恢复码时可以请求已登录设备批准重置', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await registerWithKey(await makeKey(admin, 'visitor'), '设备批准用户')
+    const token = user.body.data.token
+
+    const req = await call('POST', '/auth/recover/request', {
+      name: '设备批准用户',
+      device: '新手机',
+    })
+    expect(req.status).toBe(200)
+    const { id, token: resetToken } = req.body.data as { id: string; token: string }
+
+    const pending = await call('GET', '/auth/recovery-requests', undefined, token)
+    expect(pending.body.data.requests.map((r: { id: string }) => r.id)).toContain(id)
+
+    const approved = await call(
+      'POST',
+      `/auth/recovery-requests/${id}`,
+      { action: 'approve' },
+      token,
+    )
+    expect(approved.status).toBe(200)
+    const status = await call('POST', '/auth/recover/status', {
+      requestId: id,
+      token: resetToken,
+    })
+    expect(status.body.data.status).toBe('approved')
+
+    const completed = await call('POST', '/auth/recover/complete', {
+      requestId: id,
+      token: resetToken,
+      newPassword: 'approved123',
+    })
+    expect(completed.status).toBe(200)
+    expect(
+      (await call('POST', '/auth/login', { name: '设备批准用户', password: 'approved123' })).status,
+    ).toBe(200)
+  })
+
+  it('管理员可以为提交申请的用户生成临时密码', async () => {
+    const admin = await bootstrapAdmin()
+    await registerWithKey(await makeKey(admin, 'visitor'), '申请重置用户')
+
+    const submitted = await call('POST', '/auth/password-reset-request', {
+      name: '申请重置用户',
+      reason: '密码和恢复码都忘了',
+      contact: '班级 1 班',
+    })
+    expect(submitted.status).toBe(200)
+
+    const list = await call('GET', '/admin/password-resets', undefined, admin)
+    const item = list.body.data.requests.find(
+      (r: { name: string }) => r.name === '申请重置用户',
+    )
+    expect(item).toBeTruthy()
+
+    const handled = await call(
+      'POST',
+      `/admin/password-resets/${item.id}`,
+      { action: 'approve' },
+      admin,
+    )
+    expect(handled.status).toBe(200)
+    const temp = handled.body.data.temporaryPassword as string
+    expect(temp).toMatch(/^YACC-/)
+
+    expect(
+      (
+        await call('POST', '/auth/login', {
+          name: '申请重置用户',
+          password: temp,
+        })
+      ).status,
+    ).toBe(200)
+  })
+
   it('已登录设备可以不走旧密码直接重置', async () => {
     const admin = await bootstrapAdmin()
     const user = await registerWithKey(await makeKey(admin, 'visitor'), '设备重置用户')
@@ -1896,6 +1972,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.31')
     expect(versions).toContain('1.1.30')
     expect(versions).toContain('1.1.29')
     expect(versions).toContain('1.1.28')
