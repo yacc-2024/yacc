@@ -269,7 +269,7 @@ export function UserProfile() {
               </button>
             </div>
 
-            {tab === 'posts' ? <UserPosts userId={user.userId} /> : null}
+            {tab === 'posts' ? <UserPosts userId={user.uid} /> : null}
 
             {tab === 'profile' && works.length > 0 ? (
               <section style={{ marginTop: 22 }}>

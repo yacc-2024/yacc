@@ -1930,6 +1930,20 @@ describe('论坛与关注（v1.6.0）', () => {
     expect(following.body.data.list[0].mutual).toBe(true)
   })
 
+  it('用户主页内容接口按账号编号返回论坛帖子', async () => {
+    const adminToken = await bootstrapAdmin()
+    const user = await makeUser(adminToken, '主页发帖人')
+    const post = await call('POST', '/posts', { body: '主页应该看到这条' }, user.token)
+    expect(post.status).toBe(200)
+
+    const content = await call('GET', `/users/${user.uid}/content`)
+    expect(content.status).toBe(200)
+    expect(content.body.data.posts[0]).toMatchObject({
+      id: post.body.data.id,
+      body: '主页应该看到这条',
+    })
+  })
+
   it('帖子下面可以评论', async () => {
     const adminToken = await bootstrapAdmin()
     const a = await makeUser(adminToken, '楼主')
@@ -1972,6 +1986,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.33')
     expect(versions).toContain('1.1.32')
     expect(versions).toContain('1.1.31')
     expect(versions).toContain('1.1.30')
