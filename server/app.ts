@@ -703,14 +703,22 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.40',
+    date: '2026-12-13',
+    items: [
+      '平板内容区铺满屏幕，不再保留左右空白',
+      '平板首页推荐与活动改为双栏，论坛横屏双列，轮播改为 16:9 舞台',
+      '平板首页大标题收缩后会保持在页面正中',
+    ],
+  },
+  {
     version: '1.1.39',
     date: '2026-12-12',
     items: [
-      '平板使用全宽布局：内容区铺满屏幕，首页推荐与活动双栏、论坛横屏双列，轮播改为 16:9 舞台',
+      '平板使用独立宽版布局并保留底部 tab，不再误用桌面侧栏',
       '修复首页推荐轮播横滑时底部 tab 抖动，拖动后不再误触进入作品详情',
       '书架长章节编辑自动跟随文末，发布内容中的手动换行按原样保留',
       '「我的」页重新分组；成员主页的「帖子」标签会展示论坛帖子',
-      '平板首页大标题收缩后会保持在页面正中',
     ],
   },
   {
@@ -1291,12 +1299,13 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
         '1.1.2': '1.1.1',
         '1.1.1': '1.1.0',
       }
-      // 1.1.19 是管理员后台修复；1.1.20 之后只保留三条合并后的阶段日志
+      // 1.1.19 是管理员后台修复；1.1.21–1.1.38 已合并进阶段日志
       const HIDDEN_VERSIONS = new Set(['1.1.19'])
-      const COMPACTED_VERSIONS = new Set(['1.1.20', '1.1.30', '1.1.39'])
       const isCompactedOut = (version: string) => {
         const match = /^1\.1\.(\d+)$/.exec(version)
-        return Boolean(match && Number(match[1]) >= 20 && !COMPACTED_VERSIONS.has(version))
+        if (!match) return false
+        const n = Number(match[1])
+        return n >= 21 && n <= 38 && n !== 30
       }
       const ADMIN_WORDS = /管理员|管理端|后台管理/
       for (const entry of Array.isArray(doc.changelog) ? doc.changelog : []) {
