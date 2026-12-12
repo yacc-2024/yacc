@@ -223,6 +223,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         // 每次启动都校准更新日志
         await ensureChangelogSeed(db)
         await repairSystemMessageTargets(db)
+        await repairFollowNotifications(db)
         return
       }
 
@@ -291,6 +292,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await ensureSuperadmin(db, createSuper)
       await ensureChangelogSeed(db)
       await repairSystemMessageTargets(db)
+      await repairFollowNotifications(db)
       await ensureStoreSeed(db)
       await ensureIdentityTitles(db)
       await db
@@ -698,6 +700,13 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.35',
+    date: '2026-12-12',
+    items: [
+      '历史上收到过的关注提醒也会更新为新文案，并可点击进入对方主页',
+    ],
+  },
+  {
     version: '1.1.34',
     date: '2026-12-12',
     items: [
@@ -1010,6 +1019,36 @@ const CHANGELOG_KEY = 'migrate:changelog-v23'
  * 修复历史系统消息：早期按学校/剧组发送时收件人查询写错，消息状态是已发送但没有收件记录。
  * 启动时补一次，不影响已经正常投递的消息。
  */
+/** 把早期的关注提醒文案和跳转目标补齐；新通知本身已经正确，不会被重复改写 */
+export async function repairFollowNotifications(db: DB): Promise<void> {
+  const rows = await db
+    .prepare(
+      `SELECT id, actor_name, target_type FROM notifications
+       WHERE type = 'follow'
+         AND (body = '关注了你，去打个招呼吧'
+              OR target_type IS NULL OR target_type = '')`,
+    )
+    .all<{ id: string; actor_name: string | null; target_type: string | null }>()
+  for (const row of rows) {
+    let targetId: string | null = null
+    if (row.actor_name) {
+      const actor = await db
+        .prepare('SELECT uid FROM users WHERE name = ? COLLATE NOCASE')
+        .bind(row.actor_name)
+        .first<{ uid: number | null }>()
+      if (actor?.uid != null) targetId = String(actor.uid)
+    }
+    await db
+      .prepare(
+        `UPDATE notifications
+         SET body = ?, target_type = 'user', target_id = COALESCE(target_id, ?)
+         WHERE id = ?`,
+      )
+      .bind('点开可以查看 TA 的主页', targetId, row.id)
+      .run()
+  }
+}
+
 async function deleteSystemMessageCascade(db: DB, id: string): Promise<void> {
   await db.prepare('DELETE FROM system_message_files WHERE message_id = ?').bind(id).run()
   await db.prepare('DELETE FROM system_message_responses WHERE message_id = ?').bind(id).run()

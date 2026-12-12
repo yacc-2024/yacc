@@ -7,6 +7,7 @@ import {
   ensureSuperadmin,
   handleApi,
   normaliseLegacyUids,
+  repairFollowNotifications,
   repairSystemMessageTargets,
   type Env,
 } from '../../server/app'
@@ -506,6 +507,28 @@ describe('账号自助修改', () => {
     expect(
       (await call('POST', '/auth/login', { name: '设备批准用户', password: 'approved123' })).status,
     ).toBe(200)
+  })
+
+  it('旧的关注提醒也会被补成新文案和主页跳转', async () => {
+    const admin = await bootstrapAdmin()
+    const follower = await registerWithKey(await makeKey(admin, 'visitor'), '旧关注者')
+    const target = await registerWithKey(await makeKey(admin, 'visitor'), '旧被关注者')
+    await env.db
+      .prepare(
+        `INSERT INTO notifications (id, user_id, type, actor_name, body, created_at)
+         VALUES ('old-follow', ?, 'follow', '旧关注者', '关注了你，去打个招呼吧', ?)`,
+      )
+      .bind(target.body.data.user.id, new Date().toISOString())
+      .run()
+
+    await repairFollowNotifications(env.db)
+    const inbox = await call('GET', '/notifications', undefined, target.body.data.token)
+    const notice = inbox.body.data.notifications.find(
+      (n: { id: string }) => n.id === 'old-follow',
+    )
+    expect(notice.body).toBe('点开可以查看 TA 的主页')
+    expect(notice.targetType).toBe('user')
+    expect(notice.targetId).toBe(String(follower.body.data.user.uid))
   })
 
   it('管理员可以为提交申请的用户生成临时密码', async () => {
@@ -1988,6 +2011,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.35')
     expect(versions).toContain('1.1.34')
     expect(versions).toContain('1.1.33')
     expect(versions).toContain('1.1.32')
