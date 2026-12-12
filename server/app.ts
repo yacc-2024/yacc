@@ -1314,6 +1314,7 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
         if (
           LEGACY.has(entry.version) ||
           HIDDEN_VERSIONS.has(entry.version) ||
+          entry.version === '1.1.40' ||
           (isCompactedOut(entry.version) && String(entry.date) < '2026-12-13')
         ) {
           continue
