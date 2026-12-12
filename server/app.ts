@@ -703,6 +703,13 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.38',
+    date: '2026-12-12',
+    items: [
+      '修复平板使用手机版布局时底部 tab 被桌面样式隐藏的问题',
+    ],
+  },
+  {
     version: '1.1.37',
     date: '2026-12-12',
     items: [

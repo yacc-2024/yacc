@@ -1921,9 +1921,8 @@ select.input {
 }
 
 @media (min-width: 1024px) {
-  .tabbar {
-    display: none;
-  }
+  /* 桌面端是否显示 tab 完全由 React 的 useIsDesktop 判断；
+     这里不能再按宽度隐藏，否则 iPad 等宽屏平板会把 tab 一起隐藏。 */
 
   .grid-2 {
     grid-template-columns: repeat(3, minmax(0, 1fr));

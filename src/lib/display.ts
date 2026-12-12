@@ -66,11 +66,21 @@ export function isTabletUserAgent(
 
 export function isTabletDevice(): boolean {
   if (typeof navigator === 'undefined') return false
-  return isTabletUserAgent(
-    navigator.userAgent,
-    navigator.platform ?? '',
-    navigator.maxTouchPoints ?? 0,
-  )
+  const ua = navigator.userAgent
+  const platform = navigator.platform ?? ''
+  const touches = navigator.maxTouchPoints ?? 0
+  if (isTabletUserAgent(ua, platform, touches)) return true
+  // 少数 Android 平板 UA 仍带 Mobile；用触屏 + 屏幕宽度兜底
+  if (
+    /Android/i.test(ua) &&
+    touches > 0 &&
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(pointer: coarse)').matches &&
+    (window.screen?.width ?? 0) >= 900
+  ) {
+    return true
+  }
+  return false
 }
 
 export function detectLegacyMode(): boolean {
