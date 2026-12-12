@@ -17,6 +17,8 @@ export function Carousel({ items }: { items: CarouselItem[] }) {
   const lastX = useRef<number>(0)
   const lastT = useRef<number>(0)
   const velocity = useRef<number>(0)
+  const moved = useRef(false)
+  const suppressClickUntil = useRef(0)
   const count = items.length
 
   useEffect(() => {
@@ -32,6 +34,7 @@ export function Carousel({ items }: { items: CarouselItem[] }) {
     lastX.current = e.clientX
     lastT.current = performance.now()
     velocity.current = 0
+    moved.current = false
   }
   const onMove = (e: React.PointerEvent) => {
     if (startX.current === null) return
@@ -40,11 +43,13 @@ export function Carousel({ items }: { items: CarouselItem[] }) {
     velocity.current = (e.clientX - lastX.current) / dt
     lastX.current = e.clientX
     lastT.current = now
+    if (Math.abs(e.clientX - startX.current) > 6) moved.current = true
     setDrag(e.clientX - startX.current)
   }
   const onEnd = () => {
     const distance = drag
     const speed = velocity.current
+    if (moved.current) suppressClickUntil.current = Date.now() + 400
     const shouldSwitch = Math.abs(distance) > 60 || Math.abs(speed) > 0.45
     if (shouldSwitch) {
       const forward = distance < 0 || (distance === 0 && speed < 0)
@@ -86,7 +91,14 @@ export function Carousel({ items }: { items: CarouselItem[] }) {
                     ? 'transform 420ms cubic-bezier(.22,1,.36,1)'
                     : 'none',
               }}
+              onClickCapture={(event) => {
+                if (Date.now() < suppressClickUntil.current) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }
+              }}
               onClick={() => {
+                if (Date.now() < suppressClickUntil.current) return
                 if (Math.abs(drag) < 6) setIndex(i)
               }}
             >

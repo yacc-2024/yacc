@@ -698,6 +698,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.32',
+    date: '2026-12-12',
+    items: [
+      '修复首页推荐轮播横向滑动时底部标签栏抖动、重新出现的问题',
+      '轮播拖动后不会再误触进入作品详情',
+    ],
+  },
+  {
     version: '1.1.31',
     date: '2026-12-12',
     items: [

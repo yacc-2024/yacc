@@ -91,6 +91,7 @@ ol {
 .app {
   position: relative;
   min-height: 100vh;
+  overflow-x: clip;
   background: var(--bg);
   isolation: isolate;
 }

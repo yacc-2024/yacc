@@ -150,6 +150,9 @@
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-float);
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   animation: tabbar-in 420ms var(--ease-spring) both;
 }
 
@@ -3974,6 +3977,7 @@ select.input {
   position: relative;
   height: 196px;
   touch-action: pan-y;
+  overscroll-behavior-x: contain;
 }
 
 .deck__card {
@@ -6686,6 +6690,7 @@ html[data-legacy="1"] .sheet-mask {
 html[data-legacy="1"] .nav,
 html[data-legacy="1"] .page,
 html[data-legacy="1"] .app {
+  overflow-x: clip;
   background-color: var(--bg);
 }
 
