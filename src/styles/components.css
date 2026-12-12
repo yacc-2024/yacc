@@ -1960,6 +1960,11 @@ select.input {
 }
 
 /* 桌面端：首页标题由侧栏品牌承担，避免重复 */
+.app--desktop .nav--brand .nav__morph,
+.app--desktop .nav--brand .nav__sub--morph {
+  display: none;
+}
+
 @media (min-width: 1024px) {
   .nav--brand .nav__large {
     display: none;
@@ -4908,7 +4913,7 @@ html[data-motion="performance"] .ptr__spinner--busy {
 /* 大标题连续缩放并移动到导航栏中央 */
 .nav__morph {
   position: absolute;
-  left: var(--gutter);
+  left: calc(var(--gutter) + var(--p) * (50% - var(--gutter)));
   top: calc(48px + env(safe-area-inset-top, 0px) - var(--p) * 35px);
   margin: 0;
   font-size: calc(28px - var(--p) * 11px);
@@ -4917,7 +4922,7 @@ html[data-motion="performance"] .ptr__spinner--busy {
   line-height: 1.1;
   color: var(--text);
   white-space: nowrap;
-  transform: translateX(calc(var(--p) * (50vw - 50% - var(--gutter))));
+  transform: translateX(calc(var(--p) * -50%));
   transform-origin: left top;
   transition: none;
   will-change: top, font-size, transform;
