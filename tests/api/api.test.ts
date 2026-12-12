@@ -549,6 +549,7 @@ describe('账号自助修改', () => {
     expect(inbox.body.data.notifications).toHaveLength(0)
     const page = await call('GET', `/users/${user.body.data.user.uid}`)
     expect(page.body.data.user.visitors).toHaveLength(0)
+    expect(page.body.data.user.followers).toBe(0)
   })
 
   it('管理员可以为提交申请的用户生成临时密码', async () => {

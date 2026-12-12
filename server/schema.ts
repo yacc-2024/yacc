@@ -194,6 +194,7 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE TABLE IF NOT EXISTS follows (
   follower_id TEXT NOT NULL,
   followee_id TEXT NOT NULL,
+  hidden INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   PRIMARY KEY (follower_id, followee_id)
 );

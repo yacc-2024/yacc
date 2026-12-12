@@ -201,7 +201,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-11c'
+const SCHEMA_VERSION = '2026-12-12'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -224,6 +224,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         await ensureChangelogSeed(db)
         await repairSystemMessageTargets(db)
         await repairFollowNotifications(db)
+        await repairShadowFollows(db)
         return
       }
 
@@ -278,6 +279,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE users ADD COLUMN publish_until TEXT',
         'ALTER TABLE users ADD COLUMN frozen_until TEXT',
         'ALTER TABLE novels ADD COLUMN cover_key TEXT',
+        'ALTER TABLE follows ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0',
         "ALTER TABLE auth_devices ADD COLUMN mode TEXT NOT NULL DEFAULT 'concurrent'",
         'ALTER TABLE auth_devices ADD COLUMN last_seen_at TEXT',
       ]) {
@@ -293,6 +295,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await ensureChangelogSeed(db)
       await repairSystemMessageTargets(db)
       await repairFollowNotifications(db)
+      await repairShadowFollows(db)
       await ensureStoreSeed(db)
       await ensureIdentityTitles(db)
       await db
@@ -1015,10 +1018,18 @@ const CHANGELOG_CANON = [
 
 const CHANGELOG_KEY = 'migrate:changelog-v23'
 
-/**
- * 修复历史系统消息：早期按学校/剧组发送时收件人查询写错，消息状态是已发送但没有收件记录。
- * 启动时补一次，不影响已经正常投递的消息。
- */
+/** 后台管理账号已有的关注关系默认全部隐藏，避免出现在粉丝列表和计数里 */
+async function repairShadowFollows(db: DB): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE follows SET hidden = 1
+       WHERE hidden = 0 AND follower_id IN (
+         SELECT id FROM users WHERE name = 'yacc-admin' COLLATE NOCASE
+       )`,
+    )
+    .run()
+}
+
 /** 把早期的关注提醒文案和跳转目标补齐；新通知本身已经正确，不会被重复改写 */
 export async function repairFollowNotifications(db: DB): Promise<void> {
   const rows = await db
@@ -1117,6 +1128,10 @@ async function dispatchSystemMessage(
   return { sent: users.length }
 }
 
+/**
+ * 修复历史系统消息：早期按学校/剧组发送时收件人查询写错，消息状态是已发送但没有收件记录。
+ * 启动时补一次，不影响已经正常投递的消息。
+ */
 export async function repairSystemMessageTargets(db: DB): Promise<void> {
   const rows = await db
     .prepare(
@@ -1922,11 +1937,11 @@ async function mutualFollowSet(db: DB, meId: string | null | undefined): Promise
   if (!meId) return new Set()
   const [outgoing, incoming] = await Promise.all([
     db
-      .prepare('SELECT followee_id AS id FROM follows WHERE follower_id = ?')
+      .prepare('SELECT followee_id AS id FROM follows WHERE follower_id = ? AND hidden = 0')
       .bind(meId)
       .all<{ id: string }>(),
     db
-      .prepare('SELECT follower_id AS id FROM follows WHERE followee_id = ?')
+      .prepare('SELECT follower_id AS id FROM follows WHERE followee_id = ? AND hidden = 0')
       .bind(meId)
       .all<{ id: string }>(),
   ])
@@ -2525,7 +2540,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
               .prepare(
                 `SELECT u.id AS user_id, u.uid, u.name, u.avatar, u.avatar_frame, f.created_at
                  FROM follows f JOIN users u ON u.id = f.followee_id
-                 WHERE f.follower_id = ? ORDER BY f.created_at DESC LIMIT 200`,
+                 WHERE f.follower_id = ? AND f.hidden = 0 ORDER BY f.created_at DESC LIMIT 200`,
               )
               .bind(target.id)
               .all<{
@@ -2540,7 +2555,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
               .prepare(
                 `SELECT u.id AS user_id, u.uid, u.name, u.avatar, u.avatar_frame, f.created_at
                  FROM follows f JOIN users u ON u.id = f.follower_id
-                 WHERE f.followee_id = ? ORDER BY f.created_at DESC LIMIT 200`,
+                 WHERE f.followee_id = ? AND f.hidden = 0 ORDER BY f.created_at DESC LIMIT 200`,
               )
               .bind(target.id)
               .all<{
@@ -2583,8 +2598,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           .prepare(
             `SELECT
                (SELECT COUNT(*) FROM comments WHERE user_id = ?1 AND (status IS NULL OR status = 'published')) AS comments,
-               (SELECT COUNT(*) FROM follows WHERE followee_id = ?1) AS followers,
-               (SELECT COUNT(*) FROM follows WHERE follower_id = ?1) AS following,
+               (SELECT COUNT(*) FROM follows WHERE followee_id = ?1 AND hidden = 0) AS followers,
+               (SELECT COUNT(*) FROM follows WHERE follower_id = ?1 AND hidden = 0) AS following,
                (SELECT COUNT(*) FROM posts WHERE user_id = ?1 AND (status IS NULL OR status = 'published')) AS posts,
                (SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ?1)
                  + (SELECT COUNT(*) FROM reactions r JOIN comments c ON c.id = r.target_id
@@ -2653,7 +2668,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           : Promise.resolve(null),
         viewer
           ? db
-              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ? AND hidden = 0')
               .bind(row.id, viewer.id)
               .first<{ x: number }>()
           : Promise.resolve(null),
@@ -4102,7 +4117,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           : Promise.resolve([]),
         me
           ? db
-              .prepare('SELECT followee_id FROM follows WHERE follower_id = ?')
+              .prepare('SELECT followee_id FROM follows WHERE follower_id = ? AND hidden = 0')
               .bind(me.id)
               .all<{ followee_id: string }>()
           : Promise.resolve([]),
@@ -4241,7 +4256,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           : Promise.resolve(null),
         me
           ? db
-              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+              .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ? AND hidden = 0')
               .bind(row.user_id, me.id)
               .first<{ x: number }>()
           : Promise.resolve(null),
@@ -4392,9 +4407,11 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       await db
         .prepare(
-          'INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+          `INSERT INTO follows (follower_id, followee_id, hidden, created_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(follower_id, followee_id) DO UPDATE SET hidden = excluded.hidden`,
         )
-        .bind(me.id, targetId, nowIso())
+        .bind(me.id, targetId, isShadowAdmin(me) ? 1 : 0, nowIso())
         .run()
       await awardPoints(db, targetId, 'follow')
       if (!isShadowAdmin(me)) {
@@ -4415,7 +4432,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           .run()
       }
       const followsMe = await db
-        .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
+        .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ? AND hidden = 0')
         .bind(targetId, me.id)
         .first<{ x: number }>()
       return ok({ following: true, mutual: Boolean(followsMe) })
