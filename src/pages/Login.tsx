@@ -15,7 +15,7 @@ export function Login() {
   const [mode, setMode] = useState<Mode>(
     initial === 'register' ? 'register' : initial === 'admin' ? 'admin' : 'login',
   )
-  const [name, setName] = useState('')
+  const [name, setName] = useState(params.get('name') ?? '')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [invite, setInvite] = useState('')
@@ -333,7 +333,9 @@ export function Login() {
         </p>
       ) : null}
 
-      <p className="auth__foot">忘记密码请联系管理员重置。</p>
+      <p className="auth__foot">
+        忘记密码？<Link to="/forgot-password">用恢复码找回</Link>，或联系管理员重置。
+      </p>
     </div>
   )
 }

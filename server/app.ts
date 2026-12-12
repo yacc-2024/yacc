@@ -698,6 +698,15 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.30',
+    date: '2026-12-12',
+    items: [
+      '忘记密码可以用一次性恢复码找回，不再只能找管理员',
+      '已登录设备可以直接重置密码，重置后其他设备会退出',
+      '恢复码在账号设置里生成，只显示一次，每组只能使用一次',
+    ],
+  },
+  {
     version: '1.1.29',
     date: '2026-12-12',
     items: [
@@ -1576,6 +1585,20 @@ async function touchCheckin(db: DB, userId: string): Promise<void> {
  */
 function deviceKeyOf(device: string, deviceId: string): string {
   return deviceId || (device ? `name:${device}` : '')
+}
+
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+function newRecoveryCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8))
+  const chars = Array.from(bytes).map((b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length])
+  return `YACC-${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`
+}
+
+function cleanRecoveryCode(value: unknown): string {
+  return typeof value === 'string'
+    ? value.trim().toUpperCase().replace(/\s+/g, '')
+    : ''
 }
 
 async function createSession(
@@ -3349,6 +3372,39 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({ user: me })
     }
 
+    if (path === '/me/recovery-codes' && method === 'GET') {
+      if (!me) return fail('未登录', 401)
+      const row = await db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ? AND used_at IS NULL',
+        )
+        .bind(me.id)
+        .first<{ n: number }>()
+      return ok({ remaining: Number(row?.n ?? 0) })
+    }
+
+    if (path === '/me/recovery-codes' && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      if (tooFast(`recovery:gen:${me.id}`, 3, 86_400_000)) {
+        return fail('今天生成次数有点多了，明天再试', 429)
+      }
+      await db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(me.id).run()
+      const codes: string[] = []
+      for (let i = 0; i < 8; i += 1) {
+        const code = newRecoveryCode()
+        const salt = randomHex(16)
+        const hash = await hashPassword(code, salt)
+        await db
+          .prepare(
+            'INSERT INTO recovery_codes (id, user_id, code_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind(randomHex(8), me.id, hash, salt, nowIso())
+          .run()
+        codes.push(code)
+      }
+      return ok({ codes })
+    }
+
     if (path === '/me/agreements' && method === 'GET') {
       if (!me) return fail('未登录', 401)
       return ok(await agreementStatus(db, me.id))
@@ -3570,6 +3626,93 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(hash, salt, me.id)
         .run()
       return ok()
+    }
+
+    if (path === '/auth/password/device' && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const newPassword = cleanPassword(body.newPassword)
+      if (!newPassword) return fail('新密码至少 6 位')
+      const row = await db
+        .prepare('SELECT id FROM users WHERE id = ?')
+        .bind(me.id)
+        .first<{ id: string }>()
+      if (!row) return fail('账号不存在', 404)
+
+      const salt = randomHex(16)
+      const hash = await hashPassword(newPassword, salt)
+      await db
+        .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
+        .bind(hash, salt, me.id)
+        .run()
+      const header = request.headers.get('authorization') ?? ''
+      const raw = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+      const keepHash = raw ? await sha256Hex(raw) : ''
+      if (keepHash) {
+        await db
+          .prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?')
+          .bind(me.id, keepHash)
+          .run()
+      } else {
+        await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me.id).run()
+      }
+      await db.prepare('DELETE FROM login_requests WHERE user_id = ?').bind(me.id).run()
+      return ok()
+    }
+
+    // 公开：用一次性恢复码重置密码
+    if (path === '/auth/recover' && method === 'POST') {
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const name = cleanName(body.name)
+      const code = cleanRecoveryCode(body.code)
+      const newPassword = cleanPassword(body.newPassword)
+      if (!name) return fail('账号昵称不对')
+      if (!code) return fail('请填写恢复码')
+      if (!newPassword) return fail('新密码至少 6 位')
+
+      const rateKey = `recover:${name.toLowerCase()}`
+      if (tooFast(rateKey, 6, 10 * 60_000)) {
+        return fail('尝试次数过多，请稍后再试', 429)
+      }
+
+      const user = await db
+        .prepare('SELECT id, password_hash, salt FROM users WHERE name = ? COLLATE NOCASE')
+        .bind(name)
+        .first<{ id: string; password_hash: string; salt: string }>()
+      // 不暴露账号是否存在；统一返回同一句
+      if (!user) return fail('恢复码无效或已使用', 401)
+
+      const rows = await db
+        .prepare(
+          'SELECT id, code_hash, salt FROM recovery_codes WHERE user_id = ? AND used_at IS NULL ORDER BY created_at ASC',
+        )
+        .bind(user.id)
+        .all<{ id: string; code_hash: string; salt: string }>()
+      let matched: { id: string } | null = null
+      for (const row of rows) {
+        if (await verifyPassword(code, row.salt, row.code_hash)) {
+          matched = { id: row.id }
+          break
+        }
+      }
+      if (!matched) return fail('恢复码无效或已使用', 401)
+
+      const salt = randomHex(16)
+      const hash = await hashPassword(newPassword, salt)
+      await db
+        .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
+        .bind(hash, salt, user.id)
+        .run()
+      await db
+        .prepare('UPDATE recovery_codes SET used_at = ? WHERE id = ?')
+        .bind(nowIso(), matched.id)
+        .run()
+      // 密码重置后，所有旧登录一律失效
+      await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id).run()
+      await db.prepare('DELETE FROM login_requests WHERE user_id = ?').bind(user.id).run()
+      return ok({ recovered: true })
     }
 
     if (path === '/auth/logout' && method === 'POST') {

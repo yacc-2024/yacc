@@ -966,6 +966,24 @@ export const api = {
       body: { oldPassword, newPassword },
     }),
 
+  resetPasswordOnDevice: (newPassword: string) =>
+    call<Record<string, never>>('/auth/password/device', {
+      method: 'POST',
+      body: { newPassword },
+    }),
+
+  recoverAccount: (name: string, code: string, newPassword: string) =>
+    call<{ recovered: boolean }>('/auth/recover', {
+      method: 'POST',
+      body: { name, code, newPassword },
+    }),
+
+  recoveryCodeStatus: () =>
+    call<{ remaining: number }>('/me/recovery-codes'),
+
+  generateRecoveryCodes: () =>
+    call<{ codes: string[] }>('/me/recovery-codes', { method: 'POST' }),
+
   posts: async (limit = 20, offset = 0, userId = '') => {
     const path = `/posts?limit=${limit}&offset=${offset}${userId ? `&userId=${encodeURIComponent(userId)}` : ''}`
     const key = `posts:${path}`

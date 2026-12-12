@@ -51,6 +51,17 @@ CREATE TABLE IF NOT EXISTS auth_devices (
   PRIMARY KEY (user_id, device_id)
 );
 
+CREATE TABLE IF NOT EXISTS recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  used_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_recovery_user ON recovery_codes (user_id, used_at);
+
 CREATE TABLE IF NOT EXISTS login_requests (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

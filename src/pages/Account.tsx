@@ -128,6 +128,12 @@ function SettingsHome() {
           <ListRow icon="edit" title="编辑资料" sub="改头像、昵称与签名" to="/me/settings/profile" />
           <ListRow icon="lock" title="修改密码" sub="旧密码 + 新密码" to="/me/settings/password" />
           <ListRow
+            icon="lock"
+            title="恢复码"
+            sub="忘记密码时使用"
+            to="/me/settings/recovery"
+          />
+          <ListRow
             icon="users"
             title="隐私设置"
             sub="关注/粉丝列表、人气与帖子可见性"
@@ -546,6 +552,7 @@ function PasswordSettingsInner() {
   const [confirmPwd, setConfirmPwd] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [deviceReset, setDeviceReset] = useState(false)
 
   const save = async () => {
     setError(null)
@@ -559,10 +566,15 @@ function PasswordSettingsInner() {
     }
     setBusy(true)
     try {
-      await changeMyPassword(oldPwd, newPwd)
+      if (deviceReset) {
+        await api.resetPasswordOnDevice(newPwd)
+      } else {
+        await changeMyPassword(oldPwd, newPwd)
+      }
       setOldPwd('')
       setNewPwd('')
       setConfirmPwd('')
+      setDeviceReset(false)
       toast('密码已更新')
     } catch (err) {
       setError(err instanceof Error ? err.message : '修改失败')
@@ -575,19 +587,43 @@ function PasswordSettingsInner() {
     <>
       <NavBar title="修改密码" back />
       <div className="page__body">
-        <div className="field" style={{ marginTop: 8 }}>
-          <label className="field__label" htmlFor="old">
-            旧密码
-          </label>
-          <input
-            id="old"
-            className="input"
-            type="password"
-            value={oldPwd}
-            onChange={(e) => setOldPwd(e.target.value)}
-            autoComplete="current-password"
-          />
-        </div>
+        {deviceReset ? (
+          <div className="card" style={{ marginTop: 8, padding: 14 }}>
+            <p className="t-caption" style={{ lineHeight: 1.7 }}>
+              当前设备已登录。验证通过后可以直接设置新密码，其他设备会被退出登录。
+            </p>
+            <button
+              type="button"
+              className="linklike"
+              style={{ marginTop: 8 }}
+              onClick={() => setDeviceReset(false)}
+            >
+              还是用旧密码修改
+            </button>
+          </div>
+        ) : (
+          <div className="field" style={{ marginTop: 8 }}>
+            <label className="field__label" htmlFor="old">
+              旧密码
+            </label>
+            <input
+              id="old"
+              className="input"
+              type="password"
+              value={oldPwd}
+              onChange={(e) => setOldPwd(e.target.value)}
+              autoComplete="current-password"
+            />
+            <button
+              type="button"
+              className="linklike"
+              style={{ marginTop: 8 }}
+              onClick={() => setDeviceReset(true)}
+            >
+              忘记旧密码？用当前设备验证
+            </button>
+          </div>
+        )}
         <div className="field">
           <label className="field__label" htmlFor="new">
             新密码
@@ -625,10 +661,12 @@ function PasswordSettingsInner() {
           disabled={busy}
           onClick={() => void save()}
         >
-          {busy ? '更新中…' : '更新密码'}
+          {busy ? '更新中…' : deviceReset ? '用当前设备重置密码' : '更新密码'}
         </button>
         <p className="field__hint" style={{ marginTop: 12, textAlign: 'center' }}>
-          更新后旧密码立即失效，当前设备保持登录。
+          {deviceReset
+            ? '重置后其他设备会退出登录，当前设备保持登录。'
+            : '更新后旧密码立即失效，当前设备保持登录。'}
         </p>
       </div>
     </>

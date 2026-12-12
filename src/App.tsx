@@ -32,6 +32,12 @@ const NewPost = lazy(() => import('./pages/NewPost').then((m) => ({ default: m.N
 const PostDetail = lazy(() => import('./pages/PostDetail').then((m) => ({ default: m.PostDetail })))
 import { Me } from './pages/Me'
 const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })))
+const ForgotPassword = lazy(() =>
+  import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })),
+)
+const RecoveryCodes = lazy(() =>
+  import('./pages/RecoveryCodes').then((m) => ({ default: m.RecoveryCodes })),
+)
 const Favorites = lazy(() => import('./pages/Library').then((m) => ({ default: m.Favorites })))
 const History = lazy(() => import('./pages/Library').then((m) => ({ default: m.History })))
 import {
@@ -214,6 +220,7 @@ export function App() {
         <Route path="events" element={<EventsList />} />
         <Route path="watch/:id" element={<Watch />} />
         <Route path="login" element={<Login />} />
+        <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="u/:uid" element={<UserProfile />} />
         <Route path="me/notifications" element={<Notifications />} />
         <Route path="me/system-messages" element={<Navigate to="/me/notifications?tab=system" replace />} />
@@ -234,6 +241,7 @@ export function App() {
         <Route path="me/settings" element={<Settings />} />
         <Route path="me/settings/profile" element={<ProfileSettings />} />
         <Route path="me/settings/password" element={<PasswordSettings />} />
+        <Route path="me/settings/recovery" element={<RecoveryCodes />} />
         <Route path="me/settings/appearance" element={<AppearanceSettings />} />
         <Route path="me/version" element={<Version />} />
         <Route path="device-check" element={<DeviceCheck />} />

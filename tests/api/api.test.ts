@@ -430,6 +430,68 @@ describe('账号自助修改', () => {
     expect((await call('POST', '/auth/login', { name: '导演', password: 'newpass' })).status).toBe(200)
   })
 
+  it('恢复码可以重置密码，且使用后立即失效', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await registerWithKey(await makeKey(admin, 'visitor'), '找回用户')
+    const token = user.body.data.token
+
+    const generated = await call('POST', '/me/recovery-codes', undefined, token)
+    expect(generated.status).toBe(200)
+    expect(generated.body.data.codes).toHaveLength(8)
+    const code = generated.body.data.codes[0] as string
+
+    const recovered = await call('POST', '/auth/recover', {
+      name: '找回用户',
+      code,
+      newPassword: 'newpass123',
+    })
+    expect(recovered.status).toBe(200)
+
+    expect(
+      (await call('POST', '/auth/login', { name: '找回用户', password: 'abc123' })).status,
+    ).toBe(401)
+    expect(
+      (await call('POST', '/auth/login', { name: '找回用户', password: 'newpass123' })).status,
+    ).toBe(200)
+
+    // 同一组恢复码不能再次使用
+    expect(
+      (
+        await call('POST', '/auth/recover', {
+          name: '找回用户',
+          code,
+          newPassword: 'another123',
+        })
+      ).status,
+    ).toBe(401)
+    const status = await call('GET', '/me/recovery-codes', undefined, token)
+    // 恢复后旧会话已全部失效，状态接口应拒绝
+    expect(status.status).toBe(401)
+  })
+
+  it('已登录设备可以不走旧密码直接重置', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await registerWithKey(await makeKey(admin, 'visitor'), '设备重置用户')
+    const token = user.body.data.token
+
+    const reset = await call(
+      'POST',
+      '/auth/password/device',
+      { newPassword: 'devicepass123' },
+      token,
+    )
+    expect(reset.status).toBe(200)
+    expect((await call('GET', '/auth/me', undefined, token)).status).toBe(200)
+    expect(
+      (
+        await call('POST', '/auth/login', {
+          name: '设备重置用户',
+          password: 'abc123',
+        })
+      ).status,
+    ).toBe(401)
+  })
+
   it('健康检查返回服务名', async () => {
     const res = await call('GET', '/health')
     expect(res.status).toBe(200)
@@ -1834,6 +1896,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.30')
     expect(versions).toContain('1.1.29')
     expect(versions).toContain('1.1.28')
     expect(versions).toContain('1.1.27')
