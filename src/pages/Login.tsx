@@ -279,6 +279,11 @@ export function Login() {
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             placeholder="至少 6 位"
           />
+          {mode === 'login' ? (
+            <p className="field__hint" style={{ textAlign: 'right' }}>
+              <Link to="/forgot-password">忘记密码？</Link>
+            </p>
+          ) : null}
         </div>
 
         {mode !== 'login' ? (
@@ -334,7 +339,7 @@ export function Login() {
       ) : null}
 
       <p className="auth__foot">
-        忘记密码？<Link to="/forgot-password">用恢复码找回</Link>，或联系管理员重置。
+        无法自行找回？可以联系管理员重置。
       </p>
     </div>
   )
