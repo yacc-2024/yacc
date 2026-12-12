@@ -531,6 +531,26 @@ describe('账号自助修改', () => {
     expect(notice.targetId).toBe(String(follower.body.data.user.uid))
   })
 
+  it('yacc-admin 的关注、点赞和浏览不会在对方页面留下提示', async () => {
+    const admin = await bootstrapAdmin('yacc-admin')
+    const user = await registerWithKey(await makeKey(admin, 'visitor'), '静默测试用户')
+    const post = await call('POST', '/posts', { body: '被管理账号看到' }, user.body.data.token)
+
+    await call('POST', `/follows/${user.body.data.user.id}`, { action: 'follow' }, admin)
+    await call(
+      'POST',
+      '/reactions/toggle',
+      { targetType: 'post', targetId: post.body.data.id },
+      admin,
+    )
+    await call('GET', `/users/${user.body.data.user.uid}`, undefined, admin)
+
+    const inbox = await call('GET', '/notifications', undefined, user.body.data.token)
+    expect(inbox.body.data.notifications).toHaveLength(0)
+    const page = await call('GET', `/users/${user.body.data.user.uid}`)
+    expect(page.body.data.user.visitors).toHaveLength(0)
+  })
+
   it('管理员可以为提交申请的用户生成临时密码', async () => {
     const admin = await bootstrapAdmin()
     await registerWithKey(await makeKey(admin, 'visitor'), '申请重置用户')

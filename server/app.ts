@@ -1816,6 +1816,11 @@ async function currentUser(db: DB, request: Request): Promise<User | null> {
   return toUser(row)
 }
 
+/** 后台管理账号：浏览、关注、点赞、回复等社交动作不产生任何提示 */
+function isShadowAdmin(user: { name?: string | null } | null | undefined): boolean {
+  return Boolean(user?.name && user.name.toLowerCase() === 'yacc-admin')
+}
+
 function restrictionActive(value: string | null | undefined): boolean {
   return Boolean(value && value > nowIso())
 }
@@ -1881,6 +1886,7 @@ async function notifyMentions(
     targetId: string
   },
 ): Promise<void> {
+  if (isShadowAdmin({ name: input.actorName })) return
   const names = extractMentionNames(input.text).slice(0, 5)
   if (names.length === 0) return
   const rows = await db
@@ -4391,21 +4397,23 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(me.id, targetId, nowIso())
         .run()
       await awardPoints(db, targetId, 'follow')
-      await db
-        .prepare(
-          `INSERT INTO notifications
-             (id, user_id, type, target_type, target_id, actor_name, body, created_at)
-           VALUES (?, ?, 'follow', 'user', ?, ?, ?, ?)`,
-        )
-        .bind(
-          randomHex(8),
-          targetId,
-          String(me.uid ?? ''),
-          me.name,
-          '点开可以查看 TA 的主页',
-          nowIso(),
-        )
-        .run()
+      if (!isShadowAdmin(me)) {
+        await db
+          .prepare(
+            `INSERT INTO notifications
+               (id, user_id, type, target_type, target_id, actor_name, body, created_at)
+             VALUES (?, ?, 'follow', 'user', ?, ?, ?, ?)`,
+          )
+          .bind(
+            randomHex(8),
+            targetId,
+            String(me.uid ?? ''),
+            me.name,
+            '点开可以查看 TA 的主页',
+            nowIso(),
+          )
+          .run()
+      }
       const followsMe = await db
         .prepare('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?')
         .bind(targetId, me.id)
@@ -4573,7 +4581,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
 
       // 回复通知：通知被回复的人（不通知自己）
-      if (replyTo && replyTo.user_id !== me.id) {
+      if (replyTo && replyTo.user_id !== me.id && !isShadowAdmin(me)) {
         await db
           .prepare(
             `INSERT INTO notifications (id, user_id, type, comment_id, target_type, target_id, actor_name, body, created_at)
@@ -5352,7 +5360,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             .first<{ user_id: string }>()
           ownerId = row?.user_id ?? null
         }
-        if (ownerId && ownerId !== me.id) {
+        if (ownerId && ownerId !== me.id && !isShadowAdmin(me)) {
           await db
             .prepare(
               `INSERT INTO notifications (id, user_id, type, target_type, target_id, actor_name, body, category, created_at)
@@ -7381,7 +7389,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
         // 新称号通知
         const added = list.filter((t) => !current.includes(t))
-        if (added.length > 0) {
+        if (added.length > 0 && !isShadowAdmin(me)) {
           await db
             .prepare(
               `INSERT INTO notifications (id, user_id, type, actor_name, body, category, created_at)
