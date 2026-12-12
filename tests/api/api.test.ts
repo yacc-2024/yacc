@@ -1710,6 +1710,10 @@ describe('论坛与关注（v1.6.0）', () => {
   it('成员选择器可以搜索账号，未登录不能使用', async () => {
     const admin = await bootstrapAdmin()
     const user = await makeUser(admin, '选择器成员')
+    await makeUser(admin, 'ovo')
+    const fuzzy = await call('GET', '/mention-users?q=o', undefined, user.token)
+    expect(fuzzy.status).toBe(200)
+    expect(fuzzy.body.data.users.map((u: { name: string }) => u.name)).toContain('ovo')
     const search = await call(
       'GET',
       `/mention-users?q=${encodeURIComponent('选择器')}`,
@@ -1830,6 +1834,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.29')
     expect(versions).toContain('1.1.28')
     expect(versions).toContain('1.1.27')
     expect(versions).toContain('1.1.26')

@@ -698,6 +698,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.29',
+    date: '2026-12-12',
+    items: [
+      '成员选择器支持粗搜：输入 @o 也会推荐叫 ovo 的成员',
+      '候选结果按完全匹配、前缀匹配、包含匹配排序，更容易找到目标',
+    ],
+  },
+  {
     version: '1.1.28',
     date: '2026-12-11',
     items: [
@@ -3602,9 +3610,16 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             .prepare(
               `SELECT uid, name, avatar, role, verified FROM users
                WHERE name LIKE ? COLLATE NOCASE OR CAST(uid AS TEXT) LIKE ?
-               ORDER BY uid ASC LIMIT 20`,
+               ORDER BY
+                 CASE
+                   WHEN name = ? COLLATE NOCASE THEN 0
+                   WHEN name LIKE ? COLLATE NOCASE THEN 1
+                   ELSE 2
+                 END,
+                 LENGTH(name) ASC, uid ASC
+               LIMIT 50`,
             )
-            .bind(`%${q}%`, `%${q}%`)
+            .bind(`%${q}%`, `%${q}%`, q, `${q}%`)
             .all<{
               uid: number | null
               name: string
