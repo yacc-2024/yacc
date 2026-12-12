@@ -46,6 +46,33 @@ export function isSeewoLike(): boolean {
   return /seewo|hitevision|cvte|whiteboard|interactive\s*flat/i.test(navigator.userAgent)
 }
 
+/**
+ * 平板不应该套桌面侧栏：iPad、Android 平板、Kindle 等触屏设备
+ * 即使宽度超过 1024，也继续使用手机版底部 tab。
+ */
+export function isTabletUserAgent(
+  ua: string,
+  platform: string,
+  maxTouchPoints: number,
+): boolean {
+  if (!maxTouchPoints) return false
+  if (/iPad/i.test(ua)) return true
+  // iPadOS 13+ 默认伪装成 MacIntel，但会有多点触控
+  if (platform === 'MacIntel' && maxTouchPoints > 1) return true
+  if (/Tablet|PlayBook|Silk/i.test(ua)) return true
+  if (/Android/i.test(ua) && !/Mobile/i.test(ua)) return true
+  return false
+}
+
+export function isTabletDevice(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return isTabletUserAgent(
+    navigator.userAgent,
+    navigator.platform ?? '',
+    navigator.maxTouchPoints ?? 0,
+  )
+}
+
 export function detectLegacyMode(): boolean {
   if (typeof navigator === 'undefined') return false
   const ua = navigator.userAgent

@@ -703,6 +703,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.37',
+    date: '2026-12-12',
+    items: [
+      '优化设备判定：平板打开网站时使用手机版底部导航，不再误用桌面侧栏',
+      'iPad、Android 平板和 Kindle 等触屏设备都会保留底部 tab',
+    ],
+  },
+  {
     version: '1.1.36',
     date: '2026-12-12',
     items: [

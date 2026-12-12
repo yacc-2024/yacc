@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isTabletDevice } from '../lib/display'
 
 /** 监听媒体查询；服务端渲染或测试环境返回 false */
 export function useMediaQuery(query: string): boolean {
@@ -26,5 +27,7 @@ export function useMediaQuery(query: string): boolean {
 export const DESKTOP_QUERY = '(min-width: 1024px)'
 
 export function useIsDesktop(): boolean {
-  return useMediaQuery(DESKTOP_QUERY)
+  const wide = useMediaQuery(DESKTOP_QUERY)
+  // 平板即使宽度达到桌面断点，也保留手机版底部 tab
+  return wide && !isTabletDevice()
 }
