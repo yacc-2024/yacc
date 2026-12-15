@@ -3455,7 +3455,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const voteOne = /^\/vote-events\/([a-z0-9]+)$/.exec(path)
     if (voteOne && method === 'GET') {
       const row = await getVoteEvent(db, voteOne[1])
-      if (!row || (!can(me, 'content') && !['active', 'ended', 'published'].includes(row.status))) {
+      if (!row || (!(can(me, 'content') || can(me, 'content:publish')) && !['active', 'ended', 'published'].includes(row.status))) {
         return fail('投票活动不在了', 404)
       }
       if (me && canVote(me, row)) await grantLoginVote(db, row, me.id)
@@ -3584,7 +3584,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     /* ---------- 管理员：投票活动 ---------- */
 
     if (path === '/admin/vote-events' && method === 'GET') {
-      if (!can(me, 'content')) return fail('没有权限', 403)
+      if (!(can(me, 'content') || can(me, 'content:publish'))) return fail('没有权限', 403)
       const rows = await db
         .prepare('SELECT * FROM vote_events ORDER BY created_at DESC')
         .all<VoteEventRow>()
@@ -3597,7 +3597,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === '/admin/vote-events' && method === 'POST') {
-      if (!can(me, 'content')) return fail('没有权限', 403)
+      if (!(can(me, 'content') || can(me, 'content:publish'))) return fail('没有权限', 403)
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
       const scope = body.scope === 'site' ? 'site' : body.scope === 'bookshelf' ? 'bookshelf' : null
@@ -3649,7 +3649,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
     const adminVote = /^\/admin\/vote-events\/([a-z0-9]+)(?:\/([a-z-]+))?$/.exec(path)
     if (adminVote) {
-      if (!can(me, 'content')) return fail('没有权限', 403)
+      if (!(can(me, 'content') || can(me, 'content:publish'))) return fail('没有权限', 403)
       const row = await getVoteEvent(db, adminVote[1])
       if (!row) return fail('投票活动不在了', 404)
       const action = adminVote[2] ?? ''
