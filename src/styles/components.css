@@ -7480,3 +7480,26 @@ html[data-legacy="1"] .app {
     align-items: start;
   }
 }
+
+.reader__end-actions {
+  display: flex;
+  justify-content: center;
+  padding: 0 20px 44px;
+}
+
+.reader-like {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--r-line);
+  background: transparent;
+  color: var(--r-2);
+  font-size: 13px;
+}
+
+.reader-like--on {
+  color: #d9536f;
+  border-color: color-mix(in srgb, #d9536f 45%, transparent);
+}

@@ -11,6 +11,23 @@ import { validateContent } from '../src/data/validate'
 import { BOOKSHELF_REQUIRED_AGREEMENTS, LEGAL_DOCS, LEGAL_VERSION } from '../src/data/legal'
 import { pickStorage } from './storage'
 import {
+  canVote,
+  getVoteEvent,
+  getVoteOptions,
+  grantActionVote,
+  grantLoginVote,
+  grantVoteTicket,
+  insertVoteEvent,
+  localPeriod,
+  parseVoteRules,
+  voteBalance,
+  voteCounts,
+  voteEventView,
+  votePhase,
+  type VoteEventRow,
+  type VoteOptionRow,
+} from './votes'
+import {
   allocateUid,
   describeSpec,
   describeUid,
@@ -201,7 +218,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-12'
+const SCHEMA_VERSION = '2026-12-16'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -702,6 +719,13 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.25',
+    date: '2026-12-16',
+    items: [
+      '阅读页章节末尾新增点赞，点赞后会实时显示数量',
+    ],
+  },
   {
     version: '1.1.24',
     date: '2026-12-16',
@@ -3395,6 +3419,406 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({ user: me })
     }
 
+    /* ---------- 投票：书架 x票 / 站内投票活动 ---------- */
+
+    if (path === '/vote-events' && method === 'GET') {
+      const scope = url.searchParams.get('scope')
+      const rows = await db
+        .prepare(
+          `SELECT * FROM vote_events
+           WHERE status IN ('active', 'ended', 'published')
+             AND (? = '' OR scope = ?)
+           ORDER BY start_at DESC`,
+        )
+        .bind(scope ?? '', scope ?? '')
+        .all<VoteEventRow>()
+      const events = []
+      for (const row of rows) {
+        if (me && canVote(me, row)) await grantLoginVote(db, row, me.id)
+        events.push({
+          ...voteEventView(row),
+          myBalance: me ? await voteBalance(db, row.id, me.id) : null,
+        })
+      }
+      return ok({ events })
+    }
+
+    const voteOne = /^\/vote-events\/([a-z0-9]+)$/.exec(path)
+    if (voteOne && method === 'GET') {
+      const row = await getVoteEvent(db, voteOne[1])
+      if (!row || (!can(me, 'content') && !['active', 'ended', 'published'].includes(row.status))) {
+        return fail('投票活动不在了', 404)
+      }
+      if (me && canVote(me, row)) await grantLoginVote(db, row, me.id)
+      const phase = votePhase(row)
+      const options = await getVoteOptions(db, row.id)
+      const counts =
+        phase === 'published' ? await voteCounts(db, row.id) : []
+      const result = await db
+        .prepare('SELECT snapshot FROM vote_results WHERE event_id = ?')
+        .bind(row.id)
+        .first<{ snapshot: string }>()
+      const my = me
+        ? {
+            balance: await voteBalance(db, row.id, me.id),
+            ballots: await db
+              .prepare(
+                'SELECT option_id, count FROM vote_ballots WHERE event_id = ? AND user_id = ?',
+              )
+              .bind(row.id, me.id)
+              .all<{ option_id: string; count: number }>(),
+            canVote: canVote(me, row),
+          }
+        : null
+      return ok({
+        event: voteEventView(row),
+        options,
+        counts,
+        my,
+        result: phase === 'published' && result ? JSON.parse(result.snapshot) : null,
+      })
+    }
+
+    const voteCast = /^\/vote-events\/([a-z0-9]+)\/(vote|results)$/.exec(path)
+    if (voteCast && voteCast[2] === 'results' && method === 'GET') {
+      const result = await db
+        .prepare('SELECT snapshot FROM vote_results WHERE event_id = ?')
+        .bind(voteCast[1])
+        .first<{ snapshot: string }>()
+      const row = await getVoteEvent(db, voteCast[1])
+      if (!row || !result || row.status !== 'published') return fail('还没有发布结果', 404)
+      return ok({ result: JSON.parse(result.snapshot) })
+    }
+    if (voteCast && voteCast[2] === 'vote' && method === 'POST') {
+      if (!me) return fail('登录后才能投票', 401)
+      if (!canVote(me, (await getVoteEvent(db, voteCast[1])) ?? ({ rules: '{}', status: 'draft' } as VoteEventRow))) {
+        return fail('当前账号不能参与这次投票', 403)
+      }
+      const row = await getVoteEvent(db, voteCast[1])
+      if (!row) return fail('投票活动不在了', 404)
+      if (votePhase(row) !== 'active') return fail('投票还没有开始或已经结束', 403)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const optionId = String(body.optionId ?? '')
+      const option = await db
+        .prepare('SELECT * FROM vote_options WHERE id = ? AND event_id = ?')
+        .bind(optionId, row.id)
+        .first<VoteOptionRow>()
+      if (!option) return fail('投票对象不在了', 404)
+      const count = Math.max(1, Math.floor(Number(body.count ?? 1)))
+      if (!Number.isFinite(count) || count > 100) return fail('票数不对')
+      const rules = parseVoteRules(row.rules)
+      const action = body.action === 'unvote' ? 'unvote' : 'vote'
+      if (!rules.allowChangeVote && action === 'unvote') return fail('管理员没有开启改投', 403)
+      if (action === 'vote' && rules.maxTickets > 0) {
+        const used = await db
+          .prepare('SELECT COALESCE(SUM(count), 0) AS n FROM vote_ballots WHERE event_id = ? AND user_id = ?')
+          .bind(row.id, me.id)
+          .first<{ n: number }>()
+        if (Number(used?.n ?? 0) + count > rules.maxTickets) {
+          return fail('已经达到本活动可投上限', 403)
+        }
+      }
+      if (action === 'vote' && !rules.allowSelfVote) {
+        if (option.target_type === 'novel') {
+          const novel = await db
+            .prepare('SELECT author_id FROM novels WHERE id = ?')
+            .bind(option.target_id)
+            .first<{ author_id: string }>()
+          if (novel?.author_id === me.id) return fail('不能给自己的作品投票', 403)
+        }
+        if (option.target_type === 'user' && option.target_id === me.id) {
+          return fail('不能给自己投票', 403)
+        }
+      }
+      const balance = await voteBalance(db, row.id, me.id)
+      if (action === 'vote') {
+        if (count > balance) return fail('票不够了', 403)
+        await db
+          .prepare(
+            `INSERT INTO vote_ballots (event_id, user_id, option_id, count, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(event_id, user_id, option_id)
+             DO UPDATE SET count = count + excluded.count, updated_at = excluded.updated_at`,
+          )
+          .bind(row.id, me.id, option.id, count, nowIso())
+          .run()
+      } else {
+        if (!rules.allowChangeVote) return fail('管理员没有开启改投', 403)
+        const existing = await db
+          .prepare(
+            'SELECT count FROM vote_ballots WHERE event_id = ? AND user_id = ? AND option_id = ?',
+          )
+          .bind(row.id, me.id, option.id)
+          .first<{ count: number }>()
+        if (Number(existing?.count ?? 0) < count) return fail('没有这么多可撤回的票', 403)
+        await db
+          .prepare(
+            'UPDATE vote_ballots SET count = count - ?, updated_at = ? WHERE event_id = ? AND user_id = ? AND option_id = ?',
+          )
+          .bind(count, nowIso(), row.id, me.id, option.id)
+          .run()
+        await db
+          .prepare('DELETE FROM vote_ballots WHERE event_id = ? AND user_id = ? AND option_id = ? AND count <= 0')
+          .bind(row.id, me.id, option.id)
+          .run()
+      }
+      return ok({
+        balance: await voteBalance(db, row.id, me.id),
+        ballots: await db
+          .prepare('SELECT option_id, count FROM vote_ballots WHERE event_id = ? AND user_id = ?')
+          .bind(row.id, me.id)
+          .all<{ option_id: string; count: number }>(),
+      })
+    }
+
+    /* ---------- 管理员：投票活动 ---------- */
+
+    if (path === '/admin/vote-events' && method === 'GET') {
+      if (!can(me, 'content')) return fail('没有权限', 403)
+      const rows = await db
+        .prepare('SELECT * FROM vote_events ORDER BY created_at DESC')
+        .all<VoteEventRow>()
+      const events = []
+      for (const row of rows) {
+        const options = await getVoteOptions(db, row.id)
+        events.push({ ...voteEventView(row), options, counts: await voteCounts(db, row.id) })
+      }
+      return ok({ events })
+    }
+
+    if (path === '/admin/vote-events' && method === 'POST') {
+      if (!can(me, 'content')) return fail('没有权限', 403)
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const scope = body.scope === 'site' ? 'site' : body.scope === 'bookshelf' ? 'bookshelf' : null
+      if (!scope) return fail('投票范围不对')
+      const title = String(body.title ?? '').trim().slice(0, 80)
+      const ticketName = String(body.ticketName ?? body.ticket_name ?? '').trim().slice(0, 30)
+      if (!title || !ticketName) return fail('请填写活动名和票名')
+      const startAt = String(body.startAt ?? '')
+      const endAt = String(body.endAt ?? '')
+      if (!startAt || !endAt || startAt >= endAt) return fail('活动时间不对')
+      const optionsInput = Array.isArray(body.options) ? body.options : []
+      const preparedOptions: Array<{ targetType: string; targetId: string; label: string }> = []
+      for (const raw of optionsInput) {
+        const item = raw as Record<string, unknown>
+        const targetType = String(item.targetType ?? item.target_type ?? '')
+        const targetId = String(item.targetId ?? item.target_id ?? '')
+        const label = String(item.label ?? '').trim()
+        if (!targetType || !targetId) return fail('投票对象不完整')
+        if (scope === 'bookshelf' && targetType !== 'novel') return fail('书架投票只能选择作品')
+        if (!['novel', 'user', 'post', 'custom'].includes(targetType)) return fail('投票对象类型不对')
+        if (targetType === 'custom' && !label) return fail('自定义选项需要名称')
+        preparedOptions.push({ targetType, targetId, label: label || targetId })
+      }
+      const row = await insertVoteEvent(db, {
+        scope,
+        title,
+        ticketName,
+        description: String(body.description ?? '').slice(0, 2000),
+        startAt,
+        endAt,
+        status: ['draft', 'active', 'ended'].includes(String(body.status))
+          ? String(body.status)
+          : 'draft',
+        rules: body.rules,
+        activityId: body.activityId ? String(body.activityId) : null,
+        createdBy: me!.id,
+      })
+      for (let i = 0; i < preparedOptions.length; i += 1) {
+        const option = preparedOptions[i]
+        await db
+          .prepare(
+            'INSERT INTO vote_options (id, event_id, target_type, target_id, label, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(randomHex(8), row.id, option.targetType, option.targetId, option.label, i, nowIso())
+          .run()
+      }
+      return ok({ event: voteEventView(row), options: await getVoteOptions(db, row.id) })
+    }
+
+    const adminVote = /^\/admin\/vote-events\/([a-z0-9]+)(?:\/([a-z-]+))?$/.exec(path)
+    if (adminVote) {
+      if (!can(me, 'content')) return fail('没有权限', 403)
+      const row = await getVoteEvent(db, adminVote[1])
+      if (!row) return fail('投票活动不在了', 404)
+      const action = adminVote[2] ?? ''
+
+      if (action === '' && method === 'POST') {
+        const body = await readJson(request)
+        if (!body) return fail('请求格式不对')
+        const title = body.title === undefined ? row.title : String(body.title).trim().slice(0, 80)
+        const ticketName =
+          body.ticketName === undefined && body.ticket_name === undefined
+            ? row.ticket_name
+            : String(body.ticketName ?? body.ticket_name).trim().slice(0, 30)
+        const startAt = body.startAt === undefined ? row.start_at : String(body.startAt)
+        const endAt = body.endAt === undefined ? row.end_at : String(body.endAt)
+        if (!title || !ticketName || !startAt || !endAt || startAt >= endAt) {
+          return fail('活动内容不完整')
+        }
+        const status = ['draft', 'active', 'ended'].includes(String(body.status))
+          ? String(body.status)
+          : row.status
+        const rules = body.rules === undefined ? row.rules : JSON.stringify(parseVoteRules(JSON.stringify(body.rules)))
+        await db
+          .prepare(
+            `UPDATE vote_events SET title = ?, ticket_name = ?, description = ?, start_at = ?,
+               end_at = ?, status = ?, rules = ?, activity_id = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .bind(
+            title,
+            ticketName,
+            body.description === undefined ? row.description : String(body.description).slice(0, 2000),
+            startAt,
+            endAt,
+            status,
+            rules,
+            body.activityId === undefined ? row.activity_id : body.activityId ? String(body.activityId) : null,
+            nowIso(),
+            row.id,
+          )
+          .run()
+        if (Array.isArray(body.options)) {
+          if (row.status !== 'draft') return fail('活动开始后不能再替换候选对象', 403)
+          const ballots = await db
+            .prepare('SELECT COUNT(*) AS n FROM vote_ballots WHERE event_id = ?')
+            .bind(row.id)
+            .first<{ n: number }>()
+          if (Number(ballots?.n ?? 0) > 0) return fail('已经有人投票，不能再替换候选对象', 403)
+          await db.prepare('DELETE FROM vote_options WHERE event_id = ?').bind(row.id).run()
+          let sort = 0
+          for (const raw of body.options as unknown[]) {
+            const item = raw as Record<string, unknown>
+            const targetType = String(item.targetType ?? item.target_type ?? '')
+            const targetId = String(item.targetId ?? item.target_id ?? '')
+            const label = String(item.label ?? '')
+            if (!targetType || !targetId || !['novel', 'user', 'post', 'custom'].includes(targetType)) {
+              return fail('投票对象不完整')
+            }
+            if (row.scope === 'bookshelf' && targetType !== 'novel') return fail('书架投票只能选择作品')
+            if (targetType === 'custom' && !label) return fail('自定义选项需要名称')
+            await db
+              .prepare(
+                'INSERT INTO vote_options (id, event_id, target_type, target_id, label, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              )
+              .bind(randomHex(8), row.id, targetType, targetId, label || targetId, sort++, nowIso())
+              .run()
+          }
+        }
+        return ok({ event: voteEventView((await getVoteEvent(db, row.id))!) })
+      }
+
+      if (action === 'grant' && method === 'POST') {
+        const rules = parseVoteRules(row.rules)
+        if (!rules.fixed.enabled) return fail('这个活动没有开启固定发放票', 403)
+        const body = await readJson(request)
+        if (!body) return fail('请求格式不对')
+        const amount = Math.max(1, Math.min(100, Math.floor(Number(body.amount ?? 1))))
+        const sourceKey = rules.fixed.mode === 'once' ? 'once' : localPeriod(rules.fixed.interval)
+        const ids: string[] = Array.isArray(body.userIds)
+          ? body.userIds.filter((x): x is string => typeof x === 'string')
+          : []
+        const targets = ids.length
+          ? ids
+          : (
+              await db
+                .prepare(
+                  `SELECT id FROM users WHERE role NOT IN ('admin', 'superadmin')
+                   ${rules.eligibility === 'verified' ? 'AND verified = 1' : ''}`,
+                )
+                .all<{ id: string }>()
+            ).map((r) => r.id)
+        for (const userId of targets) {
+          await grantVoteTicket(db, {
+            eventId: row.id,
+            userId,
+            amount,
+            source: 'fixed',
+            sourceKey,
+            note: String(body.note ?? '').slice(0, 200),
+            createdBy: me!.id,
+          })
+        }
+        return ok({ granted: targets.length })
+      }
+
+      if (action === 'adjust' && method === 'POST') {
+        if (votePhase(row) !== 'ended') return fail('活动截止后才能调整', 403)
+        const body = await readJson(request)
+        if (!body) return fail('请求格式不对')
+        const optionId = String(body.optionId ?? '')
+        const delta = Math.floor(Number(body.delta ?? 0))
+        if (!Number.isFinite(delta) || delta === 0) return fail('调整票数不能为 0')
+        const option = await db
+          .prepare('SELECT 1 AS x FROM vote_options WHERE id = ? AND event_id = ?')
+          .bind(optionId, row.id)
+          .first()
+        if (!option) return fail('投票对象不在了', 404)
+        const counts = await voteCounts(db, row.id)
+        const current = counts.find((c) => c.optionId === optionId)?.count ?? 0
+        if (current + delta < 0) return fail('调整后票数不能为负数')
+        await db
+          .prepare(
+            'INSERT INTO vote_adjustments (id, event_id, option_id, delta, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(randomHex(8), row.id, optionId, delta, String(body.reason ?? '').slice(0, 200), me!.id, nowIso())
+          .run()
+        return ok({ counts: await voteCounts(db, row.id) })
+      }
+
+      if (action === 'publish' && method === 'POST') {
+        const current = await getVoteEvent(db, row.id)
+        if (!current) return fail('投票活动不在了', 404)
+        if (votePhase(current) !== 'ended') return fail('活动结束后才能发布', 403)
+        const options = await getVoteOptions(db, current.id)
+        const counts = await voteCounts(db, current.id)
+        const rows = options
+          .map((option) => {
+            const count = counts.find((c) => c.optionId === option.id)
+            return {
+              id: option.id,
+              label: option.label,
+              targetType: option.target_type,
+              targetId: option.target_id,
+              count: count?.count ?? 0,
+            }
+          })
+          .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+        const snapshot = {
+          eventId: current.id,
+          title: current.title,
+          ticketName: current.ticket_name,
+          publishedAt: nowIso(),
+          options: rows.map((item, index) => ({ ...item, rank: index + 1 })),
+        }
+        await db
+          .prepare(
+            `INSERT INTO vote_results (event_id, snapshot, published_at, published_by)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(event_id) DO UPDATE SET snapshot = excluded.snapshot,
+               published_at = excluded.published_at, published_by = excluded.published_by`,
+          )
+          .bind(current.id, JSON.stringify(snapshot), nowIso(), me!.id)
+          .run()
+        await db
+          .prepare("UPDATE vote_events SET status = 'published', published_at = ?, published_by = ?, updated_at = ? WHERE id = ?")
+          .bind(nowIso(), me!.id, nowIso(), current.id)
+          .run()
+        return ok({ result: snapshot })
+      }
+
+      if (action === 'results' && method === 'GET') {
+        return ok({
+          event: voteEventView(row),
+          options: await getVoteOptions(db, row.id),
+          counts: await voteCounts(db, row.id),
+        })
+      }
+    }
+
     if (path === '/me/recovery-codes' && method === 'GET') {
       if (!me) return fail('未登录', 401)
       const row = await db
@@ -4135,6 +4559,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           .run()
       }
       await awardPoints(db, me.id, 'post')
+      await grantActionVote(db, me, 'post', id)
       await notifyMentions(db, {
         text,
         actorId: me.id,
@@ -4517,6 +4942,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(id, targetType, targetId, me.id, text, status, rootId, replyTo?.name ?? null, nowIso())
         .run()
       await awardPoints(db, me.id, 'comment')
+      await grantActionVote(db, me, 'comment', id)
       if (status === 'published') {
         await notifyMentions(db, {
           text,
@@ -5865,6 +6291,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(novelOne[1])
         .run()
+      await db
+        .prepare(
+          'DELETE FROM chapter_likes WHERE chapter_id IN (SELECT id FROM novel_chapters WHERE novel_id = ?)',
+        )
+        .bind(novelOne[1])
+        .run()
       await db.prepare('DELETE FROM novel_chapters WHERE novel_id = ?').bind(novelOne[1]).run()
       await db.prepare('DELETE FROM novel_likes WHERE novel_id = ?').bind(novelOne[1]).run()
       await db.prepare('DELETE FROM novel_favorites WHERE novel_id = ?').bind(novelOne[1]).run()
@@ -6033,6 +6465,40 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     }
 
     // 章节详情（阅读页）
+    const chapterLike = /^\/novels\/([a-z0-9]+)\/chapters\/([a-z0-9]+)\/like$/.exec(path)
+    if (chapterLike && method === 'POST') {
+      if (!me) return fail('登录后才能点赞', 401)
+      if (!canWriteBooks(me)) return fail('需要认证后才能点赞', 403)
+      const interaction = interactionDenied(me)
+      if (interaction) return interaction
+      if (tooFast(`clike:${me.id}`, 20, 20_000)) return fail('请勿频繁点击', 429)
+      const chapter = await db
+        .prepare('SELECT id FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterLike[2], chapterLike[1])
+        .first<{ id: string }>()
+      if (!chapter) return fail('章节不在了', 404)
+      const liked = await db
+        .prepare('SELECT 1 AS x FROM chapter_likes WHERE chapter_id = ? AND user_id = ?')
+        .bind(chapter.id, me.id)
+        .first<{ x: number }>()
+      if (liked) {
+        await db
+          .prepare('DELETE FROM chapter_likes WHERE chapter_id = ? AND user_id = ?')
+          .bind(chapter.id, me.id)
+          .run()
+      } else {
+        await db
+          .prepare('INSERT INTO chapter_likes (chapter_id, user_id, created_at) VALUES (?, ?, ?)')
+          .bind(chapter.id, me.id, nowIso())
+          .run()
+      }
+      const count = await db
+        .prepare('SELECT COUNT(*) AS n FROM chapter_likes WHERE chapter_id = ?')
+        .bind(chapter.id)
+        .first<{ n: number }>()
+      return ok({ liked: !liked, count: Number(count?.n ?? 0) })
+    }
+
     const chapterOne = /^\/novels\/([a-z0-9]+)\/chapters\/([a-z0-9]+)$/.exec(path)
     if (chapterOne && method === 'GET') {
       const novel = await db
@@ -6066,8 +6532,22 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(novel.id)
         .all<{ id: string }>()
       const index = visible.findIndex((c) => c.id === chapter.id)
+      const [likeCount, likedRow] = await Promise.all([
+        db
+          .prepare('SELECT COUNT(*) AS n FROM chapter_likes WHERE chapter_id = ?')
+          .bind(chapter.id)
+          .first<{ n: number }>(),
+        me
+          ? db
+              .prepare('SELECT 1 AS x FROM chapter_likes WHERE chapter_id = ? AND user_id = ?')
+              .bind(chapter.id, me.id)
+              .first<{ x: number }>()
+          : Promise.resolve(null),
+      ])
       return ok({
         chapter: shapeChapter(chapter, true, chapter.content),
+        likeCount: Number(likeCount?.n ?? 0),
+        liked: Boolean(likedRow),
         novel: {
           id: novel.id,
           title: novel.title,
@@ -6162,6 +6642,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (novel.author_id !== me.id) return fail('只能删自己作品的章节', 403)
       await db
         .prepare('DELETE FROM chapter_comments WHERE chapter_id = ?')
+        .bind(chapterOne[2])
+        .run()
+      await db
+        .prepare('DELETE FROM chapter_likes WHERE chapter_id = ?')
         .bind(chapterOne[2])
         .run()
       await db

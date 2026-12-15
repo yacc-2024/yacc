@@ -456,4 +456,95 @@ CREATE TABLE IF NOT EXISTS novel_progress (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (user_id, novel_id)
 );
+
+-- 章末点赞（常规点赞，独立于投票）
+CREATE TABLE IF NOT EXISTS chapter_likes (
+  chapter_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (chapter_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_chapter_likes_chapter ON chapter_likes (chapter_id);
+
+-- 投票活动：书架 x票 / 站内投票活动共用
+CREATE TABLE IF NOT EXISTS vote_events (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  title TEXT NOT NULL,
+  ticket_name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  rules TEXT NOT NULL DEFAULT '{}',
+  show_live INTEGER NOT NULL DEFAULT 0,
+  activity_id TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  published_at TEXT,
+  published_by TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_vote_events_scope ON vote_events (scope, status, start_at);
+CREATE INDEX IF NOT EXISTS idx_vote_events_activity ON vote_events (activity_id);
+
+CREATE TABLE IF NOT EXISTS vote_options (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_vote_options_event ON vote_options (event_id, sort);
+
+CREATE TABLE IF NOT EXISTS vote_ticket_ledger (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  source_key TEXT NOT NULL DEFAULT '',
+  note TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vote_ticket_once
+  ON vote_ticket_ledger (event_id, user_id, source, source_key);
+CREATE INDEX IF NOT EXISTS idx_vote_ticket_user ON vote_ticket_ledger (event_id, user_id);
+
+CREATE TABLE IF NOT EXISTS vote_ballots (
+  event_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  option_id TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (event_id, user_id, option_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vote_ballots_event ON vote_ballots (event_id, option_id);
+
+CREATE TABLE IF NOT EXISTS vote_adjustments (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  option_id TEXT NOT NULL,
+  delta INTEGER NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_vote_adjust_event ON vote_adjustments (event_id, option_id);
+
+CREATE TABLE IF NOT EXISTS vote_results (
+  event_id TEXT PRIMARY KEY,
+  snapshot TEXT NOT NULL,
+  published_at TEXT NOT NULL,
+  published_by TEXT
+);
 `

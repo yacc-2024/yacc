@@ -2009,6 +2009,207 @@ describe('论坛与关注（v1.6.0）', () => {
   })
 })
 
+
+describe('书架 x票与投票活动（v1.1.25）', () => {
+  const iso = (offset: number) => new Date(Date.now() + offset).toISOString()
+
+  async function makeVoter(admin: string, name: string) {
+    const key = await makeKey(admin, 'visitor')
+    const reg = await registerWithKey(key, name)
+    return {
+      token: reg.body.data.token as string,
+      id: reg.body.data.user.id as string,
+      uid: reg.body.data.user.uid as number,
+    }
+  }
+
+  it('登录获得票、投票、改投、截止调整并发布排行榜', async () => {
+    const admin = await bootstrapAdmin()
+    const voter = await makeVoter(admin, '投票的人')
+    const created = await call(
+      'POST',
+      '/admin/vote-events',
+      {
+        scope: 'site',
+        title: '本月投票',
+        ticketName: '最佳作品票',
+        startAt: iso(-3600_000),
+        endAt: iso(3600_000),
+        status: 'active',
+        rules: {
+          eligibility: 'all',
+          login: { enabled: true, amount: 1 },
+          post: { enabled: false, amount: 1, dailyLimit: 0 },
+          comment: { enabled: false, amount: 1, dailyLimit: 0 },
+          fixed: { enabled: true, mode: 'once', interval: 'day' },
+          allowSelfVote: true,
+          allowChangeVote: true,
+        },
+        options: [{ targetType: 'custom', targetId: 'opt-1', label: '候选人甲' }],
+      },
+      admin,
+    )
+    expect(created.status).toBe(200)
+    const eventId = created.body.data.event.id
+    const optionId = created.body.data.options[0].id
+
+    const detail = await call('GET', `/vote-events/${eventId}`, undefined, voter.token)
+    expect(detail.status).toBe(200)
+    expect(detail.body.data.my.balance).toBe(1)
+    expect(detail.body.data.counts).toEqual([])
+    expect(detail.body.data.options).toHaveLength(1)
+
+    const voted = await call(
+      'POST',
+      `/vote-events/${eventId}/vote`,
+      { optionId, count: 1 },
+      voter.token,
+    )
+    expect(voted.status).toBe(200)
+    expect(voted.body.data.balance).toBe(0)
+    expect(voted.body.data.ballots[0].count).toBe(1)
+
+    const again = await call('GET', `/vote-events/${eventId}`, undefined, voter.token)
+    expect(again.body.data.my.balance).toBe(0)
+
+    const unvoted = await call(
+      'POST',
+      `/vote-events/${eventId}/vote`,
+      { optionId, count: 1, action: 'unvote' },
+      voter.token,
+    )
+    expect(unvoted.status).toBe(200)
+    expect(unvoted.body.data.ballots).toHaveLength(0)
+
+    await call(
+      'POST',
+      `/admin/vote-events/${eventId}`,
+      { endAt: iso(-1000) },
+      admin,
+    )
+    const adjusted = await call(
+      'POST',
+      `/admin/vote-events/${eventId}/adjust`,
+      { optionId, delta: 2, reason: '核对' },
+      admin,
+    )
+    expect(adjusted.status).toBe(200)
+    expect(adjusted.body.data.counts[0].count).toBe(2)
+
+    const published = await call('POST', `/admin/vote-events/${eventId}/publish`, {}, admin)
+    expect(published.status).toBe(200)
+    expect(published.body.data.result.options[0].count).toBe(2)
+
+    const publicResult = await call('GET', `/vote-events/${eventId}`)
+    expect(publicResult.body.data.event.phase).toBe('published')
+    expect(publicResult.body.data.counts[0].count).toBe(2)
+    expect(publicResult.body.data.result.options[0].label).toBe('候选人甲')
+  })
+
+  it('章末常规点赞可以切换，并返回点赞数', async () => {
+    const admin = await bootstrapAdmin()
+    const author = await makeVoter(admin, '章节作者')
+    const now = new Date().toISOString()
+    await env.db
+      .prepare(
+        `INSERT INTO novels (id, author_id, title, status, created_at, updated_at)
+         VALUES ('nlike', ?, '点赞作品', 'published', ?, ?)`,
+      )
+      .bind(author.id, now, now)
+      .run()
+    await env.db
+      .prepare(
+        `INSERT INTO novel_chapters (id, novel_id, title, content, status, created_at, updated_at)
+         VALUES ('clike', 'nlike', '第一章', '正文', 'published', ?, ?)`,
+      )
+      .bind(now, now)
+      .run()
+
+    const like = await call('POST', '/novels/nlike/chapters/clike/like', {}, author.token)
+    expect(like.status).toBe(200)
+    expect(like.body.data).toEqual({ liked: true, count: 1 })
+    const detail = await call('GET', '/novels/nlike/chapters/clike', undefined, author.token)
+    expect(detail.body.data.likeCount).toBe(1)
+    expect(detail.body.data.liked).toBe(true)
+    const unlike = await call('POST', '/novels/nlike/chapters/clike/like', {}, author.token)
+    expect(unlike.body.data).toEqual({ liked: false, count: 0 })
+  })
+
+  it('管理员可以固定发放票，且未开启改投时不能撤回', async () => {
+    const admin = await bootstrapAdmin()
+    const voter = await makeVoter(admin, '固定票的人')
+    const created = await call(
+      'POST',
+      '/admin/vote-events',
+      {
+        scope: 'bookshelf',
+        title: '书架票',
+        ticketName: '最佳作品票',
+        startAt: iso(-3600_000),
+        endAt: iso(3600_000),
+        status: 'active',
+        rules: {
+          eligibility: 'all',
+          login: { enabled: false, amount: 1 },
+          post: { enabled: false, amount: 1, dailyLimit: 0 },
+          comment: { enabled: false, amount: 1, dailyLimit: 0 },
+          fixed: { enabled: true, mode: 'once', interval: 'day' },
+          allowSelfVote: true,
+          allowChangeVote: false,
+        },
+        options: [{ targetType: 'custom', targetId: 'unused', label: '自定义' }],
+      },
+      admin,
+    )
+    expect(created.status).toBe(400)
+    // 书架投票只能选择作品
+    const site = await call(
+      'POST',
+      '/admin/vote-events',
+      {
+        scope: 'site',
+        title: '固定票',
+        ticketName: '最佳作品票',
+        startAt: iso(-3600_000),
+        endAt: iso(3600_000),
+        status: 'active',
+        rules: {
+          eligibility: 'all',
+          login: { enabled: false, amount: 1 },
+          post: { enabled: false, amount: 1, dailyLimit: 0 },
+          comment: { enabled: false, amount: 1, dailyLimit: 0 },
+          fixed: { enabled: true, mode: 'once', interval: 'day' },
+          allowSelfVote: true,
+          allowChangeVote: false,
+        },
+        options: [{ targetType: 'custom', targetId: 'opt-2', label: '候选人乙' }],
+      },
+      admin,
+    )
+    expect(site.status).toBe(200)
+    const eventId = site.body.data.event.id
+    const optionId = site.body.data.options[0].id
+    const granted = await call(
+      'POST',
+      `/admin/vote-events/${eventId}/grant`,
+      { userIds: [voter.id], amount: 2 },
+      admin,
+    )
+    expect(granted.status).toBe(200)
+    const detail = await call('GET', `/vote-events/${eventId}`, undefined, voter.token)
+    expect(detail.body.data.my.balance).toBe(2)
+
+    await call('POST', `/vote-events/${eventId}/vote`, { optionId, count: 1 }, voter.token)
+    const denied = await call(
+      'POST',
+      `/vote-events/${eventId}/vote`,
+      { optionId, count: 1, action: 'unvote' },
+      voter.token,
+    )
+    expect(denied.status).toBe(403)
+  })
+})
+
 describe('更新日志自动补齐（v1.6.0）', () => {
   it('线上内容缺少新版本时，会自动补进去', async () => {
     const token = await bootstrapAdmin()
@@ -2032,6 +2233,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.25')
     expect(versions).toContain('1.1.24')
     expect(versions).toContain('1.1.23')
     expect(versions).toContain('1.1.22')

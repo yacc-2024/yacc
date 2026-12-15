@@ -547,6 +547,8 @@ export interface ShelfChapterDetail {
   }
   prevId: string | null
   nextId: string | null
+  likeCount: number
+  liked: boolean
 }
 
 export interface ShelfComment {
@@ -1436,6 +1438,12 @@ export const api = {
     call<ShelfChapterDetail>(`/novels/${novelId}/chapters/${chapterId}`, {
       persistTtl: 6 * 3600_000,
     }),
+
+  shelfLikeChapter: (novelId: string, chapterId: string) =>
+    call<{ liked: boolean; count: number }>(
+      `/novels/${novelId}/chapters/${chapterId}/like`,
+      { method: 'POST' },
+    ),
 
   shelfUpdateChapter: (
     novelId: string,

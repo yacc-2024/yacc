@@ -85,6 +85,8 @@ export function Reader() {
   const [error, setError] = useState('')
 
   const [settings, setSettings] = useState<ReaderSettings>(() => loadReaderSettings())
+  const [liked, setLiked] = useState(false)
+  const [likeCount, setLikeCount] = useState(0)
   const [percent, setPercent] = useState(0)
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(1)
@@ -126,6 +128,8 @@ export function Reader() {
         ])
         if (!alive) return
         setChapter(ch)
+        setLiked(Boolean(ch.liked))
+        setLikeCount(Number(ch.likeCount ?? 0))
         setError('')
         setPage(0)
         const stored =
@@ -326,6 +330,24 @@ export function Reader() {
 
   /* ---------------- 评论 ---------------- */
 
+  const toggleChapterLike = async () => {
+    if (!account) {
+      toast('登录后才能点赞', 'error')
+      return
+    }
+    if (!account.verified && account.role !== 'admin' && account.role !== 'superadmin') {
+      toast('需要认证后才能点赞', 'error')
+      return
+    }
+    try {
+      const res = await api.shelfLikeChapter(id, chapterId)
+      setLiked(res.liked)
+      setLikeCount(res.count)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '点赞失败', 'error')
+    }
+  }
+
   const sendComment = async () => {
     if (!account) {
       toast('登录后才能评论', 'error')
@@ -399,6 +421,17 @@ export function Reader() {
       </p>
       <Paragraphs text={chapter.chapter.content ?? ''} />
       <div className="reader__end">本章完</div>
+      <div className="reader__end-actions">
+        <button
+          type="button"
+          className={`reader-like${liked ? ' reader-like--on' : ''}`}
+          onClick={() => void toggleChapterLike()}
+          aria-pressed={liked}
+        >
+          <Icon name="heart" size={17} />
+          {liked ? '已点赞' : '点赞'} · {likeCount}
+        </button>
+      </div>
     </>
   )
 
