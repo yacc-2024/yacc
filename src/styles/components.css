@@ -7367,6 +7367,10 @@ html[data-legacy="1"] .app {
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
 }
 
+.app--tablet .home-sections {
+  margin-top: 32px;
+}
+
 @media (orientation: landscape) and (min-width: 900px) {
   .app--tablet .page__body {
     padding-left: 36px;
@@ -7384,7 +7388,7 @@ html[data-legacy="1"] .app {
       "featured events"
       "stats stats"
       "forum forum";
-    gap: 24px 28px;
+    gap: 28px 32px;
     align-items: stretch;
   }
 
@@ -7411,7 +7415,7 @@ html[data-legacy="1"] .app {
   .app--tablet .home-featured,
   .app--tablet .home-events,
   .app--tablet .home-forum {
-    padding: 20px;
+    padding: 22px;
     border: 1px solid var(--glass-border);
     border-radius: var(--r-lg);
     background: color-mix(in srgb, var(--card) 64%, transparent);
@@ -7421,6 +7425,12 @@ html[data-legacy="1"] .app {
 
   .app--tablet .home-events .list {
     margin-top: 2px;
+  }
+
+  .app--tablet .home-featured .section__head,
+  .app--tablet .home-events .section__head,
+  .app--tablet .home-forum .section__head {
+    margin-bottom: 14px;
   }
 
   .app--tablet .forum-feed {
