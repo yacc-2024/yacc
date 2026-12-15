@@ -110,6 +110,10 @@ export interface CrewEvent {
   placePrivate: string
   mapQuery: string
   note: string
+  /** 普通活动 / 投票活动 */
+  type?: 'normal' | 'vote'
+  /** 投票活动关联的 vote_events.id */
+  voteEventId?: string
 }
 
 export interface ChangelogEntry {

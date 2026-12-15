@@ -133,6 +133,14 @@ export function AdminIndex() {
               to="/admin/shelf"
             />
           ) : null}
+          {can('content:publish') ? (
+            <ListRow
+              icon="check"
+              title="投票管理"
+              sub="书架 x票、站内投票活动、发票与排行榜"
+              to="/admin/votes"
+            />
+          ) : null}
           {mode === 'online' && (can('users:view') || can('keys:issue')) ? (
             <ListRow
               icon="users"

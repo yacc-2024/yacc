@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, EmptyState } from '../components/ui'
 import { AnnouncementSheet, EventSheet } from '../components/detailSheets'
@@ -66,6 +67,7 @@ export function NewsList() {
 
 export function EventsList() {
   const { content, account } = useApp()
+  const navigate = useNavigate()
   const c = content!
   const [current, setCurrent] = useState<CrewEvent | null>(null)
   const list = sortEvents(c.events)
@@ -92,7 +94,13 @@ export function EventsList() {
                     alignItems: 'flex-start',
                     paddingBlock: 14,
                   }}
-                  onClick={() => setCurrent(ev)}
+                  onClick={() => {
+                    if (ev.type === 'vote' && ev.voteEventId) {
+                      navigate(`/events/vote/${ev.voteEventId}`)
+                    } else {
+                      setCurrent(ev)
+                    }
+                  }}
                 >
                   <span
                     style={{

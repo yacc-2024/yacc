@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon'
 import { ShelfCover } from '../../components/ShelfCover'
 import { ContentSwitch } from '../../components/ContentSwitch'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
-import { api, type ShelfNovel, type ShelfContinueItem } from '../../lib/api'
+import { api, type ShelfNovel, type ShelfContinueItem, type VoteEventView } from '../../lib/api'
 import { formatWords, novelCoverUrl, percentOf } from '../../lib/shelf'
 
 type Sort = 'latest' | 'hot' | 'updated'
@@ -79,6 +79,7 @@ export function Shelf() {
   const [draftQ, setDraftQ] = useState('')
   const [hasMore, setHasMore] = useState(false)
   const [tagOptions, setTagOptions] = useState<string[]>([])
+  const [voteEvent, setVoteEvent] = useState<(VoteEventView & { myBalance: number | null }) | null>(null)
   const requestSeq = useRef(0)
 
   const load = useCallback(
@@ -135,6 +136,20 @@ export function Shelf() {
       .catch(() => setContinueItems([]))
   }, [mode, account])
 
+  useEffect(() => {
+    if (mode !== 'online') return
+    void api
+      .voteEvents('bookshelf')
+      .then((res) => {
+        const event =
+          res.events.find((e) => e.phase === 'active') ??
+          res.events.find((e) => e.phase === 'ended') ??
+          res.events.find((e) => e.phase === 'published')
+        setVoteEvent(event ?? null)
+      })
+      .catch(() => setVoteEvent(null))
+  }, [mode, account])
+
   usePageRefresh(() => load())
 
   // 搜索防抖
@@ -168,6 +183,24 @@ export function Shelf() {
 
       <div className="page__body">
         <ContentSwitch value="shelf" />
+        {voteEvent ? (
+          <Link to={`/shelf/vote/${voteEvent.id}`} className="card" style={{ display: 'block', padding: 16, marginTop: 14 }}>
+            <div className="row gap-2" style={{ alignItems: 'center' }}>
+              <span className="t-tag">{voteEvent.phase === 'active' ? '投票进行中' : voteEvent.phase === 'published' ? '排行榜已发布' : '投票已截止'}</span>
+              <span className="t-caption faint">{voteEvent.ticketName}</span>
+            </div>
+            <div className="t-title3" style={{ marginTop: 8 }}>{voteEvent.title}</div>
+            <div className="row gap-2" style={{ marginTop: 8 }}>
+              {account ? (
+                <span className="t-caption faint">我有 {voteEvent.myBalance ?? 0} 张票</span>
+              ) : (
+                <span className="t-caption faint">登录后获得票并参与</span>
+              )}
+              <span className="grow" />
+              <span className="linklike">{voteEvent.phase === 'active' ? '去投票' : '查看'}</span>
+            </div>
+          </Link>
+        ) : null}
         {continueItems.length > 0 ? (
           <section style={{ marginTop: 4 }}>
             <h2 className="shelf-section-title">继续阅读</h2>

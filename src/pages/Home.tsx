@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { usePageRefresh } from '../components/PullToRefresh'
 import { useApp } from '../state/AppContext'
 import { NavBar, SectionHead, Avatar } from '../components/ui'
@@ -27,6 +27,7 @@ let homePostsCache: ForumPost[] | null = null
 
 export function Home() {
   const { content, account, mode } = useApp()
+  const navigate = useNavigate()
   const c = content!
   const [posts, setPosts] = useState<ForumPost[]>(homePostsCache ?? [])
   const [newsOpen, setNewsOpen] = useState(false)
@@ -138,7 +139,13 @@ export function Home() {
                     type="button"
                     className="list__row list__row--plain"
                     style={{ opacity: past ? 0.4 : 1, alignItems: 'flex-start', paddingBlock: 14 }}
-                    onClick={() => setEvt(ev)}
+                    onClick={() => {
+                      if (ev.type === 'vote' && ev.voteEventId) {
+                        navigate(`/events/vote/${ev.voteEventId}`)
+                      } else {
+                        setEvt(ev)
+                      }
+                    }}
                   >
                     <span
                       style={{

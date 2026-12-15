@@ -87,6 +87,8 @@ const ReportsAdmin = lazy(() =>
 const ShelfReview = lazy(() =>
   import('./pages/admin/ShelfReview').then((m) => ({ default: m.ShelfReview })),
 )
+const VotesAdmin = lazy(() => import('./pages/admin/Votes').then((m) => ({ default: m.VotesAdmin })))
+const ShelfVote = lazy(() => import('./pages/shelf/ShelfVote').then((m) => ({ default: m.ShelfVote })))
 
 /** 记住每个历史记录项的滚动位置，返回时还原 */
 function ScrollMemory() {
@@ -218,6 +220,7 @@ export function App() {
         <Route path="members/:id" element={<MemberDetail />} />
         <Route path="works" element={<Works />} />
         <Route path="shelf" element={<Shelf />} />
+        <Route path="shelf/vote/:id" element={<ShelfVote />} />
         <Route path="me" element={<Me />} />
       </Route>
 
@@ -231,6 +234,7 @@ export function App() {
         <Route path="about" element={<About />} />
         <Route path="news" element={<NewsList />} />
         <Route path="events" element={<EventsList />} />
+        <Route path="events/vote/:id" element={<ShelfVote />} />
         <Route path="watch/:id" element={<Watch />} />
         <Route path="login" element={<Login />} />
         <Route path="forgot-password" element={<ForgotPassword />} />
@@ -285,6 +289,7 @@ export function App() {
           path="admin/shelf"
           element={<RequireAdmin><ShelfReview /></RequireAdmin>}
         />
+        <Route path="admin/votes" element={<RequireAdmin><VotesAdmin /></RequireAdmin>} />
         <Route path="admin/data" element={<RequireAdmin><DataAdmin /></RequireAdmin>} />
         <Route
           path="admin/changelog"

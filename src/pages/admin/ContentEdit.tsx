@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from '../../state/AppContext'
 import { NavBar, Sheet, useConfirm } from '../../components/ui'
 import { DirtyBanner } from '../../components/DirtyBanner'
 import { Icon } from '../../components/Icon'
 import { TextAreaField, TextField } from '../../components/form'
+import { api } from '../../lib/api'
 import { isoToLocalInput, localInputToIso, todayInput } from '../../lib/datetime'
 import { uid } from '../../lib/id'
 import { episodeBadge, extraBadge } from '../../lib/selectors'
@@ -538,7 +539,24 @@ function EventForm({
   const [placePrivate, setPlacePrivate] = useState(initial?.placePrivate ?? '')
   const [mapQuery, setMapQuery] = useState(initial?.mapQuery ?? '')
   const [note, setNote] = useState(initial?.note ?? '')
+  const [type, setType] = useState<'normal' | 'vote'>(initial?.type ?? 'normal')
+  const [voteEventId, setVoteEventId] = useState(initial?.voteEventId ?? '')
+  const [voteEvents, setVoteEvents] = useState<Array<{ id: string; title: string; scope: string }>>([])
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (type !== 'vote') return
+    void api
+      .adminVoteEvents()
+      .then((res) =>
+        setVoteEvents(
+          res.events
+            .filter((item) => item.scope === 'site')
+            .map((item) => ({ id: item.id, title: item.title, scope: item.scope })),
+        ),
+      )
+      .catch(() => setVoteEvents([]))
+  }, [type])
 
   const submit = () => {
     if (!title.trim()) {
@@ -555,6 +573,10 @@ function EventForm({
       setError('结束时间不能早于开始时间')
       return
     }
+    if (type === 'vote' && !voteEventId) {
+      setError('投票活动需要关联一个投票')
+      return
+    }
     onSave({
       id: initial?.id ?? uid('e'),
       title: title.trim(),
@@ -564,6 +586,8 @@ function EventForm({
       placePrivate: placePrivate.trim(),
       mapQuery: mapQuery.trim(),
       note,
+      type,
+      voteEventId: type === 'vote' ? voteEventId : undefined,
     })
   }
 
@@ -584,6 +608,48 @@ function EventForm({
       }
     >
       <TextField label="标题" value={title} onChange={setTitle} />
+      <div className="field">
+        <span className="field__label">活动类型</span>
+        <div className="chips">
+          {[
+            { value: 'normal' as const, label: '普通活动' },
+            { value: 'vote' as const, label: '投票' },
+          ].map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className="chip"
+              aria-pressed={type === item.value}
+              onClick={() => setType(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {type === 'vote' ? (
+        <div className="field">
+          <span className="field__label">关联投票</span>
+          <select
+            className="input"
+            value={voteEventId}
+            onChange={(e) => setVoteEventId(e.target.value)}
+          >
+            <option value="">选择站内投票活动</option>
+            {voteEvents.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+            {voteEventId && !voteEvents.some((item) => item.id === voteEventId) ? (
+              <option value={voteEventId}>当前关联的投票</option>
+            ) : null}
+          </select>
+          <p className="field__hint">
+            在「管理中心 → 投票管理」创建站内投票活动后，再来这里关联。
+          </p>
+        </div>
+      ) : null}
       <TextField label="开始" value={start} onChange={setStart} type="datetime-local" />
       <TextField label="结束" value={end} onChange={setEnd} type="datetime-local" />
       <TextField

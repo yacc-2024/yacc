@@ -7503,3 +7503,30 @@ html[data-legacy="1"] .app {
   color: #d9536f;
   border-color: color-mix(in srgb, #d9536f 45%, transparent);
 }
+
+/* 投票管理 */
+.vote-admin-rules {
+  display: grid;
+  gap: 10px;
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+
+.vote-admin-rules label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vote-admin-number {
+  width: 72px;
+  padding: 6px 8px;
+}
+
+.vote-admin-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}

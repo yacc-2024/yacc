@@ -722,6 +722,55 @@ export interface AdminMessageDetail {
 
 /* ---------------- 接口 ---------------- */
 
+export interface VoteRulesView {
+  eligibility: 'all' | 'verified'
+  login: { enabled: boolean; amount: number }
+  post: { enabled: boolean; amount: number; dailyLimit: number }
+  comment: { enabled: boolean; amount: number; dailyLimit: number }
+  fixed: { enabled: boolean; mode: 'once' | 'periodic'; interval: 'day' | 'week' | 'month' }
+  allowSelfVote: boolean
+  allowChangeVote: boolean
+  maxTickets: number
+}
+
+export interface VoteEventView {
+  id: string
+  scope: 'bookshelf' | 'site'
+  title: string
+  ticketName: string
+  description: string
+  startAt: string
+  endAt: string
+  status: string
+  showLive: boolean
+  activityId: string | null
+  rules: VoteRulesView
+  phase: 'draft' | 'upcoming' | 'active' | 'ended' | 'published'
+  publishedAt: string | null
+}
+
+export interface VoteOptionView {
+  id: string
+  event_id: string
+  target_type: string
+  target_id: string
+  label: string
+  sort: number
+  created_at: string
+}
+
+export interface VoteCountView {
+  optionId: string
+  base: number
+  adjustment: number
+  count: number
+}
+
+export interface AdminVoteEvent extends VoteEventView {
+  options: VoteOptionView[]
+  counts: VoteCountView[]
+}
+
 export const api = {
   /** 探测后端是否存在；不存在就退回本地模式 */
   async health(): Promise<boolean> {
@@ -1195,6 +1244,59 @@ export const api = {
   adminTasks: () => api.admin.tasks(),
 
   saveTask: (payload: Record<string, unknown>) => api.admin.saveTask(payload),
+
+
+  voteEvents: (scope?: 'bookshelf' | 'site') =>
+    call<{ events: Array<VoteEventView & { myBalance: number | null }> }>(
+      `/vote-events${scope ? `?scope=${scope}` : ''}`,
+    ),
+
+  voteEvent: (id: string) =>
+    call<{
+      event: VoteEventView
+      options: VoteOptionView[]
+      counts: VoteCountView[]
+      my: { balance: number; ballots: Array<{ option_id: string; count: number }>; canVote: boolean } | null
+      result: { options: Array<VoteOptionView & { count: number; rank: number }> } | null
+    }>(`/vote-events/${id}`),
+
+  castVote: (
+    id: string,
+    payload: { optionId: string; count: number; action?: 'vote' | 'unvote' },
+  ) =>
+    call<{
+      balance: number
+      ballots: Array<{ option_id: string; count: number }>
+    }>(`/vote-events/${id}/vote`, { method: 'POST', body: payload }),
+
+  adminVoteEvents: () => call<{ events: AdminVoteEvent[] }>('/admin/vote-events'),
+
+  createVoteEvent: (payload: Record<string, unknown>) =>
+    call<{ event: VoteEventView; options: VoteOptionView[] }>('/admin/vote-events', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  saveVoteEvent: (id: string, payload: Record<string, unknown>) =>
+    call<{ event: VoteEventView }>(`/admin/vote-events/${id}`, {
+      method: 'POST',
+      body: payload,
+    }),
+
+  grantVoteTickets: (id: string, payload: { userIds?: string[]; amount: number; note?: string }) =>
+    call<{ granted: number }>(`/admin/vote-events/${id}/grant`, { method: 'POST', body: payload }),
+
+  adjustVote: (id: string, payload: { optionId: string; delta: number; reason: string }) =>
+    call<{ counts: VoteCountView[] }>(`/admin/vote-events/${id}/adjust`, {
+      method: 'POST',
+      body: payload,
+    }),
+
+  publishVote: (id: string) =>
+    call<{ result: { options: Array<VoteOptionView & { count: number; rank: number }> } }>(
+      `/admin/vote-events/${id}/publish`,
+      { method: 'POST', body: {} },
+    ),
 
   adminProducts: () => api.admin.products(),
 

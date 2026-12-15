@@ -33,6 +33,7 @@ import {
   type ReaderTheme,
 } from '../../lib/shelf'
 import { relativeDay } from '../../lib/format'
+import { useBookshelfVote } from '../../hooks/useBookshelfVote'
 
 const PAGE_GAP = 0
 
@@ -87,6 +88,7 @@ export function Reader() {
   const [settings, setSettings] = useState<ReaderSettings>(() => loadReaderSettings())
   const [liked, setLiked] = useState(false)
   const [likeCount, setLikeCount] = useState(0)
+  const bookshelfVote = useBookshelfVote(id)
   const [percent, setPercent] = useState(0)
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(1)
@@ -348,6 +350,20 @@ export function Reader() {
     }
   }
 
+  const voteForChapter = async () => {
+    if (!bookshelfVote.vote) return
+    if (!account || !bookshelfVote.canVote || bookshelfVote.balance <= 0) {
+      navigate(`/shelf/vote/${bookshelfVote.vote.event.id}`)
+      return
+    }
+    try {
+      await bookshelfVote.cast()
+      toast('已投出一票')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '投票失败', 'error')
+    }
+  }
+
   const sendComment = async () => {
     if (!account) {
       toast('登录后才能评论', 'error')
@@ -431,6 +447,17 @@ export function Reader() {
           <Icon name="heart" size={17} />
           {liked ? '已点赞' : '点赞'} · {likeCount}
         </button>
+        {bookshelfVote.vote ? (
+          <button
+            type="button"
+            className="reader-like"
+            onClick={() => void voteForChapter()}
+          >
+            <Icon name="check" size={17} />
+            投票给他
+            {bookshelfVote.balance > 0 ? ` · ${bookshelfVote.balance} 票` : ''}
+          </button>
+        ) : null}
       </div>
     </>
   )

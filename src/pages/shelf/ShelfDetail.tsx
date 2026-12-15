@@ -8,6 +8,7 @@ import { ReportButton } from '../../components/ReportButton'
 import { Spinner } from '../../components/PullToRefresh'
 import { api, type ShelfDetail as ShelfDetailData } from '../../lib/api'
 import { formatWords, novelCoverUrl, percentOf, statusText } from '../../lib/shelf'
+import { useBookshelfVote } from '../../hooks/useBookshelfVote'
 
 export function ShelfDetail() {
   const { id = '' } = useParams()
@@ -16,6 +17,7 @@ export function ShelfDetail() {
   const [data, setData] = useState<ShelfDetailData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const bookshelfVote = useBookshelfVote(id)
 
   const load = useCallback(async () => {
     if (mode !== 'online') {
@@ -58,6 +60,20 @@ export function ShelfDetail() {
       setData({ ...data, liked: res.liked, novel: { ...data.novel, likes: res.likes } })
     } catch (err) {
       toast(err instanceof Error ? err.message : '操作失败', 'error')
+    }
+  }
+
+  const voteForNovel = async () => {
+    if (!bookshelfVote.vote) return
+    if (!account || !bookshelfVote.canVote || bookshelfVote.balance <= 0) {
+      navigate(`/shelf/vote/${bookshelfVote.vote.event.id}`)
+      return
+    }
+    try {
+      await bookshelfVote.cast()
+      toast('已投出一票')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '投票失败', 'error')
     }
   }
 
@@ -223,6 +239,17 @@ export function ShelfDetail() {
             <span>{novel.favorites}</span>
           </button>
         </div>
+        {bookshelfVote.vote ? (
+          <button
+            type="button"
+            className="btn btn--ghost btn--block"
+            style={{ marginTop: 10 }}
+            onClick={() => void voteForNovel()}
+          >
+            <Icon name="heart" size={16} /> 投票给他
+            {bookshelfVote.balance > 0 ? ` · 我有 ${bookshelfVote.balance} 票` : ''}
+          </button>
+        ) : null}
 
         {novel.reviewNote ? (
           <div className="shelf-note">
