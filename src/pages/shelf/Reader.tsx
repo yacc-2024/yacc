@@ -28,20 +28,25 @@ import {
   loadReaderSettings,
   percentOf,
   saveReaderSettings,
+  type ReaderFont,
   type ReaderSettings,
   type ReaderTheme,
 } from '../../lib/shelf'
 import { relativeDay } from '../../lib/format'
 
 const PAGE_GAP = 0
-const CLIP_PAD = 48
-const AUTO_MS = 30_000
 
 const THEMES: Array<{ value: ReaderTheme; label: string }> = [
   { value: 'paper', label: '纸白' },
   { value: 'sepia', label: '米黄' },
   { value: 'green', label: '护眼' },
   { value: 'night', label: '夜间' },
+]
+
+const FONTS: Array<{ value: ReaderFont; label: string }> = [
+  { value: 'system', label: '默认' },
+  { value: 'serif', label: '宋体' },
+  { value: 'kai', label: '楷体' },
 ]
 
 function Paragraphs({ text }: { text: string }) {
@@ -179,7 +184,7 @@ export function Reader() {
       const clip = clipRef.current
       const flow = flowRef.current
       if (!clip || !flow) return
-      const width = Math.max(200, clip.clientWidth - CLIP_PAD)
+      const width = Math.max(200, clip.clientWidth - settings.pagePadding * 2)
       setPageWidth(width)
       const total = flow.scrollWidth
       const count = Math.max(1, Math.round((total + PAGE_GAP) / (width + PAGE_GAP)))
@@ -196,7 +201,17 @@ export function Reader() {
       ro?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [settings.mode, settings.fontSize, settings.lineHeight, settings.theme, chapter])
+  }, [
+    settings.mode,
+    settings.fontSize,
+    settings.lineHeight,
+    settings.theme,
+    settings.fontFamily,
+    settings.paragraphGap,
+    settings.indent,
+    settings.pagePadding,
+    chapter,
+  ])
 
   // 恢复上次位置：滚动模式按比例，翻页模式按页
   useEffect(() => {
@@ -274,9 +289,9 @@ export function Reader() {
           el.scrollBy({ top: el.clientHeight * 0.85, behavior: 'smooth' })
         }
       }
-    }, AUTO_MS)
+    }, settings.autoInterval * 1000)
     return () => window.clearInterval(timer)
-  }, [settings.auto, settings.mode, chapter, turnPage, goChapter])
+  }, [settings.auto, settings.autoInterval, settings.mode, chapter, turnPage, goChapter])
 
   // 键盘 / 滑动
   useEffect(() => {
@@ -343,6 +358,9 @@ export function Reader() {
   const style = {
     '--reader-font-size': `${settings.fontSize}px`,
     '--reader-line-height': String(settings.lineHeight),
+    '--reader-paragraph-gap': `${settings.paragraphGap}em`,
+    '--reader-indent': settings.indent ? '2em' : '0em',
+    '--reader-side-pad': `${settings.pagePadding}px`,
   } as CSSProperties
 
   if (loading) {
@@ -386,7 +404,7 @@ export function Reader() {
 
   return (
     <div
-      className={`reader reader--${settings.theme} reader--${settings.mode}`}
+      className={`reader reader--${settings.theme} reader--${settings.mode} reader--font-${settings.fontFamily}`}
       style={style}
       data-no-refresh
     >
@@ -487,6 +505,12 @@ export function Reader() {
         </button>
       </footer>
 
+      <div
+        className="reader__dim"
+        style={{ opacity: Math.max(0, 1 - settings.brightness) }}
+        aria-hidden="true"
+      />
+
       <Sheet open={settingsOpen} title="阅读设置" onClose={() => setSettingsOpen(false)}>
         <div className="reader-settings">
           <div className="field">
@@ -500,6 +524,25 @@ export function Reader() {
                 { value: 'page', label: '翻页' },
               ]}
             />
+          </div>
+
+          <div className="field">
+            <span className="field__label">字体</span>
+            <div className="chips">
+              {FONTS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  className={`reader-font reader-font--${f.value}${
+                    settings.fontFamily === f.value ? ' reader-font--on' : ''
+                  }`}
+                  aria-pressed={settings.fontFamily === f.value}
+                  onClick={() => patchSettings({ fontFamily: f.value })}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="field">
@@ -525,8 +568,8 @@ export function Reader() {
             <span className="field__label">字号 · {settings.fontSize}px</span>
             <Slider
               label="字号"
-              min={15}
-              max={24}
+              min={14}
+              max={28}
               step={1}
               value={settings.fontSize}
               onChange={(v) => patchSettings({ fontSize: v })}
@@ -537,11 +580,58 @@ export function Reader() {
             <span className="field__label">行高 · {settings.lineHeight.toFixed(1)}</span>
             <Slider
               label="行高"
-              min={1.5}
+              min={1.4}
               max={2.4}
               step={0.1}
               value={settings.lineHeight}
               onChange={(v) => patchSettings({ lineHeight: Number(v.toFixed(1)) })}
+            />
+          </div>
+
+          <div className="field">
+            <span className="field__label">段间距 · {settings.paragraphGap.toFixed(1)}</span>
+            <Slider
+              label="段间距"
+              min={0.4}
+              max={1.6}
+              step={0.1}
+              value={settings.paragraphGap}
+              onChange={(v) => patchSettings({ paragraphGap: Number(v.toFixed(1)) })}
+            />
+          </div>
+
+          <div className="field">
+            <span className="field__label">首行缩进</span>
+            <button
+              type="button"
+              className={`btn ${settings.indent ? 'btn--primary' : 'btn--ghost'}`}
+              onClick={() => patchSettings({ indent: !settings.indent })}
+            >
+              {settings.indent ? '已开启' : '关闭'}
+            </button>
+          </div>
+
+          <div className="field">
+            <span className="field__label">页边距 · {settings.pagePadding}px</span>
+            <Slider
+              label="页边距"
+              min={16}
+              max={48}
+              step={2}
+              value={settings.pagePadding}
+              onChange={(v) => patchSettings({ pagePadding: v })}
+            />
+          </div>
+
+          <div className="field">
+            <span className="field__label">亮度 · {Math.round(settings.brightness * 100)}%</span>
+            <Slider
+              label="亮度"
+              min={0.5}
+              max={1}
+              step={0.05}
+              value={settings.brightness}
+              onChange={(v) => patchSettings({ brightness: Number(v.toFixed(2)) })}
             />
           </div>
 
@@ -553,16 +643,27 @@ export function Reader() {
                 className={`btn ${settings.auto ? 'btn--primary' : 'btn--ghost'}`}
                 onClick={() => patchSettings({ auto: !settings.auto })}
               >
-                {settings.auto ? '已开启 · 每 30 秒' : '开启'}
+                {settings.auto ? `已开启 · 每 ${settings.autoInterval} 秒` : '开启'}
               </button>
               <button type="button" className="btn btn--ghost" onClick={resetSettings}>
                 恢复默认
               </button>
             </div>
             {settings.auto ? (
-              <p className="field__hint">
-                自动翻页只在阅读页有效，退出后自动停止。
-              </p>
+              <div className="field">
+                <span className="field__label">自动翻页间隔 · {settings.autoInterval} 秒</span>
+                <Slider
+                  label="自动翻页间隔"
+                  min={5}
+                  max={60}
+                  step={5}
+                  value={settings.autoInterval}
+                  onChange={(v) => patchSettings({ autoInterval: v })}
+                />
+                <p className="field__hint">
+                  自动翻页只在阅读页有效，退出后自动停止。
+                </p>
+              </div>
             ) : null}
           </div>
         </div>
