@@ -722,21 +722,12 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
-    version: '1.1.27',
+    version: '1.1.26',
     date: '2026-12-16',
     items: [
       '评论区支持发一张图片，未点击时显示为小图，点击后查看大图',
       '评论可以是纯文字、文字配图或只发一张图片',
       '章节评论也同步支持发一张图片',
-    ],
-  },
-  {
-    version: '1.1.26',
-    date: '2026-12-16',
-    items: [
-      '书架新增 x票 投票：活动开启后，成员可用登录、发帖或评论获得的票给喜欢的作品投票',
-      '活动新增投票类型，候选对象可包含作品、成员、帖子和自定义选项',
-      '投票进行中不公开实时票数，截止后发布最终排行榜',
     ],
   },
   {
@@ -1368,6 +1359,7 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
           LEGACY.has(entry.version) ||
           HIDDEN_VERSIONS.has(entry.version) ||
           entry.version === '1.1.40' ||
+          (entry.version === '1.1.27' && entry.date === '2026-12-16') ||
           (isCompactedOut(entry.version) && String(entry.date) < '2026-12-13')
         ) {
           continue
