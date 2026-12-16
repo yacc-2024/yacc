@@ -218,7 +218,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-16'
+const SCHEMA_VERSION = '2026-12-16b'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -287,6 +287,8 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN parent_id TEXT',
         'ALTER TABLE comments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE comments ADD COLUMN reply_to_name TEXT',
+        'ALTER TABLE comments ADD COLUMN image TEXT',
+        'ALTER TABLE chapter_comments ADD COLUMN image TEXT',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
         'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
         'ALTER TABLE users ADD COLUMN primary_device_id TEXT',
@@ -719,6 +721,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.27',
+    date: '2026-12-16',
+    items: [
+      '评论区支持发一张图片，未点击时显示为小图，点击后查看大图',
+      '评论可以是纯文字、文字配图或只发一张图片',
+      '章节评论也同步支持发一张图片',
+    ],
+  },
   {
     version: '1.1.26',
     date: '2026-12-16',
@@ -1587,6 +1598,21 @@ function clientIp(request: Request): string {
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     'unknown'
   )
+}
+
+const MAX_COMMENT_IMAGE_CHARS = 220_000
+
+/** 评论最多一张图；只接受压缩后的 data URL。 */
+function commentImageValue(raw: unknown): { image: string | null; error?: string } {
+  if (raw === undefined || raw === null || raw === '') return { image: null }
+  if (typeof raw !== 'string') return { image: null, error: '图片格式不对' }
+  const image = raw.trim()
+  if (!image) return { image: null }
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(image)) {
+    return { image: null, error: '只支持 JPG、PNG 或 WebP 图片' }
+  }
+  if (image.length > MAX_COMMENT_IMAGE_CHARS) return { image: null, error: '这张图太大了，换一张' }
+  return { image }
 }
 
 async function readJson(request: Request): Promise<Record<string, unknown> | null> {
@@ -4811,7 +4837,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       const rows = await db
         .prepare(
-          `SELECT c.id, c.body, c.created_at, c.user_id, c.parent_id, c.pinned,
+          `SELECT c.id, c.body, c.image, c.created_at, c.user_id, c.parent_id, c.pinned,
                   c.reply_to_name, u.name AS author, u.avatar, u.avatar_frame, u.uid
            FROM comments c JOIN users u ON u.id = c.user_id
            WHERE c.target_type = ? AND c.target_id = ? AND c.status = 'published'
@@ -4821,6 +4847,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .all<{
           id: string
           body: string
+          image: string | null
           created_at: string
           user_id: string
           parent_id: string | null
@@ -4860,6 +4887,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const shape = (r: (typeof rows)[number]) => ({
         id: r.id,
         body: r.body,
+        image: r.image ?? null,
         createdAt: r.created_at,
         author: r.author,
         avatar: r.avatar ?? null,
@@ -4909,8 +4937,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const targetType = String(body.targetType ?? '')
       const targetId = String(body.targetId ?? '')
       const text = typeof body.body === 'string' ? body.body.trim() : ''
+      const picture = commentImageValue(body.image)
       if (!TARGET_TYPES.has(targetType) || !targetId) return fail('参数不对')
-      if (text.length === 0) return fail('说点什么吧')
+      if (picture.error) return fail(picture.error)
+      if (text.length === 0 && !picture.image) return fail('说点什么或加张图吧')
       if (text.length > MAX_COMMENT) return fail(`最多 ${MAX_COMMENT} 个字`)
 
       const moderation = await getSetting(db, 'comment_moderation', 'on')
@@ -4946,9 +4976,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const id = randomHex(8)
       await db
         .prepare(
-          'INSERT INTO comments (id, target_type, target_id, user_id, body, status, parent_id, reply_to_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO comments (id, target_type, target_id, user_id, body, image, status, parent_id, reply_to_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .bind(id, targetType, targetId, me.id, text, status, rootId, replyTo?.name ?? null, nowIso())
+        .bind(id, targetType, targetId, me.id, text, picture.image, status, rootId, replyTo?.name ?? null, nowIso())
         .run()
       await awardPoints(db, me.id, 'comment')
       await grantActionVote(db, me, 'comment', id)
@@ -6865,7 +6895,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (method === 'GET') {
         const rows = await db
           .prepare(
-            `SELECT c.id, c.body, c.created_at, c.user_id, u.name AS author, u.avatar,
+            `SELECT c.id, c.body, c.image, c.created_at, c.user_id, u.name AS author, u.avatar,
                     u.avatar_frame, u.uid
              FROM chapter_comments c JOIN users u ON u.id = c.user_id
              WHERE c.chapter_id = ? ORDER BY c.created_at ASC LIMIT 500`,
@@ -6874,6 +6904,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           .all<{
             id: string
             body: string
+            image: string | null
             created_at: string
             user_id: string
             author: string
@@ -6887,6 +6918,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           comments: rows.map((c) => ({
             id: c.id,
             body: c.body,
+            image: c.image ?? null,
             createdAt: c.created_at,
             author: c.author,
             avatar: c.avatar ?? null,
@@ -6907,14 +6939,16 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
       const text = typeof body.body === 'string' ? body.body.trim() : ''
-      if (!text) return fail('说点什么吧')
+      const picture = commentImageValue(body.image)
+      if (picture.error) return fail(picture.error)
+      if (!text && !picture.image) return fail('说点什么或加张图吧')
       if (text.length > CHAPTER_COMMENT_MAX) return fail(`最多 ${CHAPTER_COMMENT_MAX} 个字`)
       const id = randomHex(8)
       await db
         .prepare(
-          'INSERT INTO chapter_comments (id, chapter_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO chapter_comments (id, chapter_id, user_id, body, image, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         )
-        .bind(id, chapter.id, me.id, text, nowIso())
+        .bind(id, chapter.id, me.id, text, picture.image, nowIso())
         .run()
       await notifyMentions(db, {
         text,

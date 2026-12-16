@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS comments (
   target_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   body TEXT NOT NULL,
+  image TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   parent_id TEXT,
   reply_to_name TEXT,
@@ -443,6 +444,7 @@ CREATE TABLE IF NOT EXISTS chapter_comments (
   chapter_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   body TEXT NOT NULL,
+  image TEXT,
   created_at TEXT NOT NULL
 );
 

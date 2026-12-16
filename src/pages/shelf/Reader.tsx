@@ -34,6 +34,7 @@ import {
 } from '../../lib/shelf'
 import { relativeDay } from '../../lib/format'
 import { useBookshelfVote } from '../../hooks/useBookshelfVote'
+import { CommentImage, CommentImagePicker } from '../../components/CommentImage'
 
 const PAGE_GAP = 0
 
@@ -80,6 +81,7 @@ export function Reader() {
   const [chapter, setChapter] = useState<ShelfChapterDetail | null>(null)
   const [comments, setComments] = useState<ShelfComment[]>([])
   const [commentText, setCommentText] = useState('')
+  const [commentImage, setCommentImage] = useState<string | null>(null)
   const [commentOpen, setCommentOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -374,10 +376,11 @@ export function Reader() {
       return
     }
     const text = commentText.trim()
-    if (!text) return
+    if (!text && !commentImage) return
     try {
-      await api.shelfComment(id, chapterId, text)
+      await api.shelfComment(id, chapterId, text, commentImage ?? undefined)
       setCommentText('')
+      setCommentImage(null)
       await loadComments()
       toast('评论已发出')
     } catch (err) {
@@ -746,6 +749,7 @@ export function Reader() {
                   <p className="reader-comment__body">
                     <RichText text={c.body} mentions={c.mentions} />
                   </p>
+                  <CommentImage src={c.image} />
                   {!c.mine ? (
                     <ReportButton
                       targetType="chapter_comment"
@@ -767,10 +771,11 @@ export function Reader() {
               disabled={!account}
               onChange={setCommentText}
             />
+            <CommentImagePicker value={commentImage} onChange={setCommentImage} />
             <button
               type="button"
               className="btn btn--primary btn--block"
-              disabled={!account || !commentText.trim()}
+              disabled={!account || (!commentText.trim() && !commentImage)}
               onClick={() => void sendComment()}
             >
               发送

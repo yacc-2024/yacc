@@ -263,6 +263,7 @@ export function VotesAdmin() {
           书架「x票」和站内投票活动共用一套票务规则。没有创建活动时，前台不会显示投票入口。
         </p>
 
+        <div className={form ? 'vote-admin-layout' : ''}>
         {form ? (
           <div className="card" style={{ padding: 16, marginBottom: 16 }}>
             <div className="section__head">
@@ -765,6 +766,7 @@ export function VotesAdmin() {
               </div>
             )
           })}
+        </div>
         </div>
       </div>
 

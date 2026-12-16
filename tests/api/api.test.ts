@@ -2106,6 +2106,27 @@ describe('书架 x票与投票活动（v1.1.25）', () => {
     expect(publicResult.body.data.result.options[0].label).toBe('候选人甲')
   })
 
+  it('评论可以只发一张图片', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await makeVoter(admin, '发图的人')
+    await call('POST', '/admin/settings', { moderation: 'off' }, admin)
+    const post = await call('POST', '/posts', { body: '带图评论测试' }, user.token)
+    const res = await call(
+      'POST',
+      '/comments',
+      {
+        targetType: 'post',
+        targetId: post.body.data.id,
+        body: '',
+        image: 'data:image/png;base64,AAAA',
+      },
+      user.token,
+    )
+    expect(res.status).toBe(200)
+    const list = await call('GET', `/comments?targetType=post&targetId=${post.body.data.id}`)
+    expect(list.body.data.comments[0].image).toBe('data:image/png;base64,AAAA')
+  })
+
   it('章末常规点赞可以切换，并返回点赞数', async () => {
     const admin = await bootstrapAdmin()
     const author = await makeVoter(admin, '章节作者')
@@ -2233,6 +2254,7 @@ describe('更新日志自动补齐（v1.6.0）', () => {
     expect(versions).toContain('1.0.15')
     expect(versions).toContain('1.0.9')
     expect(versions).toContain('1.0.0')
+    expect(versions).toContain('1.1.27')
     expect(versions).toContain('1.1.26')
     expect(versions).toContain('1.1.25')
     expect(versions).toContain('1.1.24')

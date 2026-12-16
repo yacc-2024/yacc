@@ -12,6 +12,7 @@ import { MutualBadge } from './MutualBadge'
 import { RichText } from './RichText'
 import { MentionField } from './MentionField'
 import { usePolling } from '../hooks/usePolling'
+import { CommentImage, CommentImagePicker } from './CommentImage'
 
 const MAX = 200
 
@@ -101,6 +102,7 @@ export function Comments({
   const [items, setItems] = useState<CommentItem[]>([])
   const [loading, setLoading] = useState(true)
   const [body, setBody] = useState('')
+  const [image, setImage] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [moderation, setModeration] = useState<'on' | 'off'>('on')
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null)
@@ -154,7 +156,7 @@ export function Comments({
 
   const send = async (parentId?: string) => {
     const text = body.trim()
-    if (!text) return
+    if (!text && !image) return
     if (sending) {
       toast('请勿频繁点击', 'error')
       return
@@ -166,9 +168,16 @@ export function Comments({
     setSending(true)
     try {
       const res = parentId
-        ? await api.replyComment({ targetType, targetId, body: text, parentId })
-        : await api.postComment(targetType, targetId, text)
+        ? await api.replyComment({
+            targetType,
+            targetId,
+            body: text,
+            image: image ?? undefined,
+            parentId,
+          })
+        : await api.postComment(targetType, targetId, text, image ?? undefined)
       setBody('')
+      setImage(null)
       setReplyTo(null)
       if (res.status === 'pending') {
         toast('已提交，审核通过后显示')
@@ -178,6 +187,7 @@ export function Comments({
           const fresh: CommentItem = {
             id: res.id,
             body: text,
+            image,
             createdAt: new Date().toISOString(),
             author: account.name,
             avatar: account.avatar ?? null,
@@ -280,6 +290,7 @@ export function Comments({
       <p className="reply__body">
         <RichText text={c.body} mentions={c.mentions} />
       </p>
+      <CommentImage src={c.image} />
       <div className="comment__actions">
         <button
           type="button"
@@ -314,11 +325,12 @@ export function Comments({
             onChange={setBody}
             onEnter={() => void send(c.id)}
           />
+          <CommentImagePicker value={image} onChange={setImage} />
           <button
             type="button"
             className="btn btn--primary"
             style={{ minHeight: 36, padding: '0 16px' }}
-            disabled={sending || !body.trim()}
+            disabled={sending || (!body.trim() && !image)}
             onClick={() => void send(c.id)}
           >
             发送
@@ -352,6 +364,7 @@ export function Comments({
               onChange={setBody}
               rows={2}
             />
+            <CommentImagePicker value={image} onChange={setImage} />
             <div className="between" style={{ marginTop: 8 }}>
               <span className="t-tag faint">
                 {body.length}/{MAX}
@@ -361,7 +374,7 @@ export function Comments({
                 type="button"
                 className="btn btn--primary"
                 style={{ minHeight: 38, padding: '0 20px' }}
-                disabled={sending || !body.trim()}
+                disabled={sending || (!body.trim() && !image)}
                 onClick={() => void send()}
               >
                 {sending ? '发送中…' : '发布'}
@@ -399,6 +412,7 @@ export function Comments({
                 <p className="comment__body">
                   <RichText text={c.body} mentions={c.mentions} />
                 </p>
+                <CommentImage src={c.image} />
 
                 <div className="comment__actions">
                   <button

@@ -145,6 +145,7 @@ export interface ForumPost {
 export interface CommentItem {
   id: string
   body: string
+  image?: string | null
   createdAt: string
   author: string
   avatar: string | null
@@ -554,6 +555,7 @@ export interface ShelfChapterDetail {
 export interface ShelfComment {
   id: string
   body: string
+  image?: string | null
   createdAt: string
   author: string
   avatar: string | null
@@ -1385,6 +1387,7 @@ export const api = {
     targetType: string
     targetId: string
     body: string
+    image?: string
     parentId: string
   }) => call<{ id: string; status: string }>('/comments', { method: 'POST', body: input }),
 
@@ -1447,10 +1450,10 @@ export const api = {
   readNotifications: () =>
     call<Record<string, never>>('/notifications/read', { method: 'POST' }),
 
-  postComment: (targetType: string, targetId: string, body: string) =>
+  postComment: (targetType: string, targetId: string, body: string, image?: string) =>
     call<{ id: string; status: string }>('/comments', {
       method: 'POST',
-      body: { targetType, targetId, body },
+      body: { targetType, targetId, body, image },
     }),
 
   deleteComment: (id: string) =>
@@ -1601,10 +1604,10 @@ export const api = {
   shelfComments: (novelId: string, chapterId: string) =>
     call<{ comments: ShelfComment[] }>(`/novels/${novelId}/chapters/${chapterId}/comments`),
 
-  shelfComment: (novelId: string, chapterId: string, body: string) =>
+  shelfComment: (novelId: string, chapterId: string, body: string, image?: string) =>
     call<{ id: string }>(`/novels/${novelId}/chapters/${chapterId}/comments`, {
       method: 'POST',
-      body: { body },
+      body: { body, image },
     }),
 
   adminShelfQueue: (kind: 'book' | 'chapter' = 'book', status = 'pending') =>
