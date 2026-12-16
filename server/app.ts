@@ -218,7 +218,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-16b'
+const SCHEMA_VERSION = '2026-12-16c'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -289,6 +289,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN reply_to_name TEXT',
         'ALTER TABLE comments ADD COLUMN image TEXT',
         'ALTER TABLE chapter_comments ADD COLUMN image TEXT',
+        'ALTER TABLE users ADD COLUMN signup_keyless INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
         'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
         'ALTER TABLE users ADD COLUMN primary_device_id TEXT',
@@ -310,6 +311,13 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       }
       await normaliseLegacyUids(db)
       await backfillPrimaryDevices(db)
+      // 历史无密钥账号：当时注册都没有 verified，且不是 bootstrap 管理员
+      await db
+        .prepare(
+          `UPDATE users SET signup_keyless = 1
+           WHERE verified = 0 AND COALESCE(signup_ip, '') <> 'bootstrap'`,
+        )
+        .run()
       await ensureSuperadmin(db, createSuper)
       await ensureChangelogSeed(db)
       await repairSystemMessageTargets(db)
@@ -2817,6 +2825,21 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
             return fail('这台设备今天注册的账号太多了，明天再来或找负责人要认证密钥', 429)
           }
         }
+        // 同一设备最多保留一个无密钥账号；认证密钥注册不受影响
+        if (primaryKey) {
+          const deviceCount = await db
+            .prepare(
+              'SELECT COUNT(*) AS n FROM users WHERE signup_keyless = 1 AND primary_device_id = ?',
+            )
+            .bind(primaryKey)
+            .first<{ n: number }>()
+          if (Number(deviceCount?.n ?? 0) >= 1) {
+            return fail(
+              '这台设备已经创建过无密钥账号了。需要新的账号，请找负责人领取认证密钥，或换一台设备。',
+              429,
+            )
+          }
+        }
       }
 
       const exists = await db
@@ -2864,7 +2887,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       await db
         .prepare(
-          'INSERT INTO users (id, uid, name, password_hash, salt, role, perms, verified, created_at, signup_ip, member_id, primary_device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO users (id, uid, name, password_hash, salt, role, perms, verified, signup_keyless, created_at, signup_ip, member_id, primary_device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
         .bind(
           user.id,
@@ -2875,6 +2898,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           role,
           isAdminSignup ? JSON.stringify(adminPerms) : null,
           verified,
+          key ? 0 : 1,
           nowIso(),
           clientIp(request),
           spec.kind === 'crew' && spec.memberId ? spec.memberId : null,

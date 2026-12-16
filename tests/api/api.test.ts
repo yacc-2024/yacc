@@ -2010,6 +2010,38 @@ describe('论坛与关注（v1.6.0）', () => {
 })
 
 
+describe('无密钥账号设备限制', () => {
+  it('同一设备只能有一个无密钥账号，认证密钥注册不受影响', async () => {
+    const admin = await bootstrapAdmin()
+    const first = await call('POST', '/auth/register', {
+      name: '设备甲一',
+      password: 'abc123',
+      device: '测试设备',
+      deviceId: 'keyless-device-test',
+    })
+    expect(first.status).toBe(200)
+
+    const second = await call('POST', '/auth/register', {
+      name: '设备甲二',
+      password: 'abc123',
+      device: '测试设备',
+      deviceId: 'keyless-device-test',
+    })
+    expect(second.status).toBe(429)
+    expect(second.body.error).toContain('设备')
+
+    const key = await makeKey(admin, 'visitor')
+    const keyed = await call('POST', '/auth/register', {
+      name: '设备甲密钥号',
+      password: 'abc123',
+      key,
+      device: '测试设备',
+      deviceId: 'keyless-device-test',
+    })
+    expect(keyed.status).toBe(200)
+  })
+})
+
 describe('书架 x票与投票活动（v1.1.25）', () => {
   const iso = (offset: number) => new Date(Date.now() + offset).toISOString()
 
