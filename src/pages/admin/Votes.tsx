@@ -320,23 +320,27 @@ export function VotesAdmin() {
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
             </Field>
-            <div className="row gap-2">
-              <Field label="开始时间">
-                <input
-                  className="input"
-                  type="datetime-local"
-                  value={toInput(form.startAt)}
-                  onChange={(e) => setForm({ ...form, startAt: fromInput(e.target.value) })}
-                />
-              </Field>
-              <Field label="截止时间">
-                <input
-                  className="input"
-                  type="datetime-local"
-                  value={toInput(form.endAt)}
-                  onChange={(e) => setForm({ ...form, endAt: fromInput(e.target.value) })}
-                />
-              </Field>
+            <div className="row gap-2" style={{ alignItems: 'flex-start' }}>
+              <div className="grow">
+                <Field label="开始时间">
+                  <input
+                    className="input"
+                    type="datetime-local"
+                    value={toInput(form.startAt)}
+                    onChange={(e) => setForm({ ...form, startAt: fromInput(e.target.value) })}
+                  />
+                </Field>
+              </div>
+              <div className="grow">
+                <Field label="截止时间">
+                  <input
+                    className="input"
+                    type="datetime-local"
+                    value={toInput(form.endAt)}
+                    onChange={(e) => setForm({ ...form, endAt: fromInput(e.target.value) })}
+                  />
+                </Field>
+              </div>
             </div>
 
             <p className="form-section">获得票的方式</p>

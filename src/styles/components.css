@@ -7640,3 +7640,14 @@ html[data-legacy="1"] .app {
   font-size: 12px;
   line-height: 22px;
 }
+
+/* 投票管理：日期并排时让两边输入框各自收缩，避免重叠 */
+.vote-admin-layout input[type="datetime-local"] {
+  min-width: 0;
+}
+
+/* 固定发放模式是「一次性 / 周期发放」，给下拉框留出文字宽度 */
+.vote-admin-rules select.vote-admin-number {
+  width: 118px;
+  flex: none;
+}
