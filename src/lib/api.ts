@@ -1873,6 +1873,7 @@ export const api = {
           avatar: string | null
           role: string
           verified: boolean
+          novelReviewExempt?: boolean
           label: string
           titles: string[]
           perms: string[]
@@ -1900,6 +1901,7 @@ export const api = {
         name?: string
         password?: string
         verified?: boolean
+        novelReviewExempt?: boolean
         titles?: string[]
         memberId?: string | null
         perms?: string[]

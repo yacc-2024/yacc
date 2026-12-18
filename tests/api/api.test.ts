@@ -2184,6 +2184,39 @@ describe('书架 x票与投票活动（v1.1.25）', () => {
     expect(inbox.body.data.notifications.some((n: { type: string }) => n.type === 'edit')).toBe(true)
   })
 
+  it('管理员可以给单个创作者免除书架审核', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await makeVoter(admin, '免审作者')
+    await call(
+      'POST',
+      '/me/agreements',
+      { agreements: ['bookshelf_author', 'privacy'] },
+      user.token,
+    )
+    const novel = await call('POST', '/novels', { title: '免审作品' }, user.token)
+    await call(
+      'POST',
+      `/novels/${novel.body.data.id}/chapters`,
+      { title: '第一章', content: '免审正文' },
+      user.token,
+    )
+    const flag = await call(
+      'POST',
+      `/admin/users/${user.id}`,
+      { novelReviewExempt: true },
+      admin,
+    )
+    expect(flag.status).toBe(200)
+    const submitted = await call(
+      'POST',
+      `/novels/${novel.body.data.id}/submit`,
+      {},
+      user.token,
+    )
+    expect(submitted.status).toBe(200)
+    expect(submitted.body.data.status).toBe('published')
+  })
+
   it('管理员审核修改作品内容会通知原作者', async () => {
     const admin = await bootstrapAdmin()
     const author = await makeVoter(admin, '被改文作者')

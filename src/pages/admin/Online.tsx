@@ -828,6 +828,7 @@ interface AdminUser {
   avatar: string | null
   role: string
   verified: boolean
+  novelReviewExempt: boolean
   label: string
   titles: string[]
   memberId: string | null
@@ -985,6 +986,11 @@ export function UsersPanel() {
                   <span className="list__sub t-num">
                     {u.uid} · {u.label || (u.verified ? '认证访客' : '普通访客')}
                   </span>
+                  {u.novelReviewExempt ? (
+                    <span className="t-tag" style={{ display: 'block', color: 'var(--accent)' }}>
+                      免书架审核
+                    </span>
+                  ) : null}
                   {(u.titles ?? []).length > 0 ? (
                     <span className="t-tag" style={{ display: 'block', color: 'var(--accent)' }}>
                       {(u.titles ?? []).length} 个称号
@@ -1080,6 +1086,7 @@ function UserForm({
   const [titleDraft, setTitleDraft] = useState('')
   const [password, setPassword] = useState('')
   const [verified, setVerified] = useState(user.verified)
+  const [novelReviewExempt, setNovelReviewExempt] = useState(Boolean(user.novelReviewExempt))
   const [busy, setBusy] = useState(false)
 
   const save = async () => {
@@ -1089,6 +1096,7 @@ function UserForm({
         name?: string
         password?: string
         verified?: boolean
+        novelReviewExempt?: boolean
         titles?: string[]
         memberId?: string | null
         perms?: string[]
@@ -1110,6 +1118,9 @@ function UserForm({
       if (name.trim() && name.trim() !== user.name) patch.name = name.trim()
       if (password.trim()) patch.password = password.trim()
       if (verified !== user.verified) patch.verified = verified
+      if (novelReviewExempt !== Boolean(user.novelReviewExempt)) {
+        patch.novelReviewExempt = novelReviewExempt
+      }
       const sameTitles =
         titleList.length === (user.titles ?? []).length &&
         titleList.every((t, i) => t === (user.titles ?? [])[i])
@@ -1725,6 +1736,15 @@ function UserForm({
           onChange={(e) => setVerified(e.target.checked)}
         />
         <span className="t-body">认证访客（可以评论、点赞）</span>
+      </label>
+
+      <label className="check" style={{ marginTop: 8 }}>
+        <input
+          type="checkbox"
+          checked={novelReviewExempt}
+          onChange={(e) => setNovelReviewExempt(e.target.checked)}
+        />
+        <span className="t-body">免书架审核（提交作品和章节后直接发布）</span>
       </label>
 
       {canDelete ? (

@@ -218,7 +218,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-18b'
+const SCHEMA_VERSION = '2026-12-18c'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -290,6 +290,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN image TEXT',
         'ALTER TABLE chapter_comments ADD COLUMN image TEXT',
         'ALTER TABLE users ADD COLUMN signup_keyless INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE users ADD COLUMN novel_review_exempt INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE novels ADD COLUMN category TEXT NOT NULL DEFAULT \'\'',
         'ALTER TABLE novels ADD COLUMN views INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
@@ -2142,6 +2143,14 @@ function parseTags(raw: string | null): string[] {
 }
 
 /** 书架作者与互动权限：密钥注册用户（学校认证、剧组认证都算）与管理员 */
+async function isNovelReviewExempt(db: DB, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT novel_review_exempt FROM users WHERE id = ?')
+    .bind(userId)
+    .first<{ novel_review_exempt: number | null }>()
+  return Number(row?.novel_review_exempt ?? 0) === 1
+}
+
 function canWriteBooks(me: User | null): boolean {
   if (!me) return false
   return me.verified || me.role === 'admin' || me.role === 'superadmin'
@@ -6582,12 +6591,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       const moderation = await getSetting(db, 'novel_moderation', 'on')
       const mode = await getSetting(db, 'novel_review_mode', 'book')
-      if (moderation === 'on' && mode === 'chapter') {
+      const exempt = await isNovelReviewExempt(db, me.id)
+      if (moderation === 'on' && mode === 'chapter' && !exempt) {
         return fail('现在是章节审核模式，请逐章提交', 400)
       }
 
       const at = nowIso()
-      if (moderation === 'off') {
+      if (moderation === 'off' || exempt) {
         await db
           .prepare(
             "UPDATE novel_chapters SET status = 'published', review_note = NULL, updated_at = ? WHERE novel_id = ? AND status <> 'published'",
@@ -6762,9 +6772,10 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       let reviewNote: string | null = null
       if (changed && !canManageChapter) {
         const moderation = await getSetting(db, 'novel_moderation', 'on')
-        if (chapter.status === 'published' && moderation === 'on') {
+        const exempt = await isNovelReviewExempt(db, me.id)
+        if (chapter.status === 'published' && moderation === 'on' && !exempt) {
           status = 'pending'
-        } else if (chapter.status === 'rejected') {
+        } else if (chapter.status === 'rejected' && !exempt) {
           status = 'draft'
         }
       }
@@ -6858,12 +6869,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       const moderation = await getSetting(db, 'novel_moderation', 'on')
       const mode = await getSetting(db, 'novel_review_mode', 'book')
-      if (moderation === 'on' && mode === 'book') {
+      const exempt = await isNovelReviewExempt(db, me.id)
+      if (moderation === 'on' && mode === 'book' && !exempt) {
         return fail('现在是整本审核模式，请整本提交', 400)
       }
 
       const at = nowIso()
-      if (moderation === 'off') {
+      if (moderation === 'off' || exempt) {
         await db
           .prepare(
             "UPDATE novel_chapters SET status = 'published', review_note = NULL, updated_at = ? WHERE id = ?",
@@ -7979,6 +7991,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
                   u.badge_style, u.title_styles, u.avatar_frame, u.avatar_frame_until,
                   u.plates, u.title_expires, u.plate_expires, u.sponsor_until, u.member_id,
                   u.warnings, u.interaction_until, u.publish_until, u.frozen_until,
+                  u.novel_review_exempt,
                   IFNULL(s.points, 0) AS points, IFNULL(s.member_points, 0) AS member_points,
                   k.code AS key_code
            FROM users u
@@ -7996,6 +8009,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           avatar: (r.avatar as string | null) ?? null,
           role: r.role,
           verified: r.verified === 1,
+          novelReviewExempt: Number(r.novel_review_exempt ?? 0) === 1,
           label: (r.title as string | null) || describeUid(r.uid as number | null).label,
           perms: parsePerms(r.perms as string | null),
           badgeStyle: (r.badge_style as string | null) ?? null,
@@ -8074,6 +8088,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         await db
           .prepare('UPDATE users SET verified = ? WHERE id = ?')
           .bind(body.verified ? 1 : 0, target.id)
+          .run()
+      }
+      if (typeof body.novelReviewExempt === 'boolean') {
+        await db
+          .prepare('UPDATE users SET novel_review_exempt = ? WHERE id = ?')
+          .bind(body.novelReviewExempt ? 1 : 0, target.id)
           .run()
       }
 
