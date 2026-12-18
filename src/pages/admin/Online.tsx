@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
 import { NavBar, Segmented, EmptyState, useConfirm, Avatar, Sheet } from '../../components/ui'
 import { useBulk, Pick, BulkBar, useBulkDelete } from '../../components/BulkSelect'
@@ -1003,6 +1004,16 @@ export function UsersPanel() {
                   ) : null}
                 </span>
                 </button>
+                {!bulk.selecting ? (
+                  <Link
+                    to={`/u/${u.uid}`}
+                    className="linklike"
+                    style={{ flex: 'none', fontSize: 12 }}
+                    aria-label={`查看 ${u.name} 的主页`}
+                  >
+                    主页
+                  </Link>
+                ) : null}
                 <Icon name="chevron-right" size={18} />
               </div>
             ))}
@@ -1219,6 +1230,13 @@ function UserForm({
       }
     >
       <p className="form-section">基本信息</p>
+      <Link
+        to={`/u/${user.uid}`}
+        className="linklike"
+        style={{ display: 'inline-block', marginBottom: 12 }}
+      >
+        查看 TA 的主页和头像
+      </Link>
 
       <div className="field" style={{ marginTop: 0 }}>
         <label className="field__label" htmlFor="user-uid">
