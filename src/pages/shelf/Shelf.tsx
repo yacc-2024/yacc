@@ -39,6 +39,9 @@ export function NovelCard({ novel }: { novel: ShelfNovel }) {
         <span>
           <Icon name="bookmark" size={13} /> {novel.favorites}
         </span>
+        <span>
+          <Icon name="eye" size={13} /> {novel.views}
+        </span>
       </span>
     </Link>
   )

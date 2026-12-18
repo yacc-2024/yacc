@@ -205,6 +205,9 @@ export function ShelfDetail() {
               <span>
                 <Icon name="bookmark" size={14} /> {novel.favorites}
               </span>
+              <span>
+                <Icon name="eye" size={14} /> {novel.views}
+              </span>
             </div>
             {novel.visibility === 'verified' ? (
               <p className="shelf-private">

@@ -218,7 +218,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-18'
+const SCHEMA_VERSION = '2026-12-18b'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -291,6 +291,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE chapter_comments ADD COLUMN image TEXT',
         'ALTER TABLE users ADD COLUMN signup_keyless INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE novels ADD COLUMN category TEXT NOT NULL DEFAULT \'\'',
+        'ALTER TABLE novels ADD COLUMN views INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
         'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
         'ALTER TABLE users ADD COLUMN primary_device_id TEXT',
@@ -733,6 +734,13 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.29',
+    date: '2026-12-18',
+    items: [
+      '书架作品新增浏览量，在书架和作品详情中展示',
+    ],
+  },
   {
     version: '1.1.28',
     date: '2026-12-18',
@@ -2160,6 +2168,7 @@ interface NovelRow {
   cover_seed: string | null
   cover_key: string | null
   category: string
+  views?: number
   tags: string
   visibility: string
   status: string
@@ -2187,6 +2196,7 @@ function shapeNovel(row: NovelRow) {
     hasCover: Boolean(row.cover_key),
     coverVersion: row.cover_key ? row.updated_at : null,
     category: row.category || '其他',
+    views: Number(row.views ?? 0),
     tags: parseTags(row.tags),
     visibility: row.visibility,
     status: row.status,
@@ -6239,6 +6249,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!owner && row.status !== 'published') return fail('作品不在了', 404)
       if (!owner && row.visibility === 'verified' && !me?.verified) {
         return me ? fail('这本作品仅认证成员可读', 403) : fail('登录并完成认证后才能阅读', 401)
+      }
+
+      // 作者和管理员查看自己的作品不增加浏览量
+      if (!me || (me.id !== row.author_id && me.role !== 'admin' && me.role !== 'superadmin')) {
+        await db.prepare('UPDATE novels SET views = COALESCE(views, 0) + 1 WHERE id = ?').bind(row.id).run()
+        row.views = Number(row.views ?? 0) + 1
       }
 
       const [chapters, liked, favorited, progress] = await Promise.all([

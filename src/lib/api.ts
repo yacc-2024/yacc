@@ -495,6 +495,7 @@ export interface ShelfNovel {
   coverVersion: string | null
   tags: string[]
   category: string
+  views: number
   visibility: ShelfVisibility
   status: ShelfStatus
   reviewNote: string | null
