@@ -127,3 +127,21 @@ export function novelCoverUrl(
   const version = coverVersion ? encodeURIComponent(coverVersion) : ''
   return `/api/novel-covers/${id}${version ? `?v=${version}` : ''}`
 }
+
+
+/** 书架固定分类：由管理员按主题 / 文本类型设置，不使用作者标签 */
+export const SHELF_CATEGORIES = [
+  '小说',
+  '散文',
+  '随笔',
+  '诗歌',
+  '剧本',
+  '纪实',
+  '校园',
+  '青春',
+  '成长',
+  '友情',
+  '家庭',
+  '社会',
+  '其他',
+] as const

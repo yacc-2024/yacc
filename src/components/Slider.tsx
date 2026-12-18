@@ -2,8 +2,8 @@ import { useRef } from 'react'
 
 /**
  * 自定义滑块：
- * - 按住轨道任意位置即可拖动
- * - 拖动时手指上下移动也不会中断（指针被捕获）
+ * - 按住轨道拖动
+ * - 先用水平位移判断，再接管手势；上下滑动交给设置面板滚动
  */
 export function Slider({
   value,
@@ -21,6 +21,12 @@ export function Slider({
   label: string
 }) {
   const trackRef = useRef<HTMLDivElement>(null)
+  const drag = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    active: boolean
+  } | null>(null)
 
   const setFromX = (clientX: number) => {
     const el = trackRef.current
@@ -37,14 +43,43 @@ export function Slider({
   return (
     <div
       className="slider"
+      ref={trackRef}
       onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId)
-        setFromX(e.clientX)
+        if (e.pointerType === 'mouse' && e.button !== 0) return
+        drag.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          active: false,
+        }
       }}
       onPointerMove={(e) => {
-        if (e.buttons === 1 || e.pointerType === 'touch') setFromX(e.clientX)
+        const current = drag.current
+        if (!current || current.pointerId !== e.pointerId) return
+        const dx = e.clientX - current.startX
+        const dy = e.clientY - current.startY
+        if (!current.active) {
+          // 上下滑动是滚动设置面板，不把手指按在字号上当成拖动
+          if (Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
+            drag.current = null
+            return
+          }
+          if (Math.abs(dx) <= 6) return
+          current.active = true
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }
+        setFromX(e.clientX)
       }}
-      ref={trackRef}
+      onPointerUp={(e) => {
+        const current = drag.current
+        drag.current = null
+        if (!current || current.pointerId !== e.pointerId) return
+        // 没移动的点击仍可点到轨道定位；有移动时已经实时更新过
+        if (!current.active) setFromX(e.clientX)
+      }}
+      onPointerCancel={() => {
+        drag.current = null
+      }}
     >
       <input
         className="slider__input"

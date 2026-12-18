@@ -181,8 +181,13 @@ export function ShelfDetail() {
               <span className="shelf-dot">·</span>
               <span>{formatWords(novel.wordCount)}</span>
             </div>
-            {novel.tags.length > 0 ? (
+            {novel.category || novel.tags.length > 0 ? (
               <div className="shelf-tags">
+                {novel.category ? (
+                  <span className="shelf-tag" title="书架分类">
+                    {novel.category}
+                  </span>
+                ) : null}
                 {novel.tags.map((t) => (
                   <span key={t} className="shelf-tag">
                     {t}

@@ -4833,7 +4833,7 @@ html[data-motion="performance"] .ptr__spinner--busy {
   height: 44px;
   display: flex;
   align-items: center;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: pointer;
   user-select: none;
 }
@@ -4904,6 +4904,7 @@ html[data-motion="performance"] .ptr__spinner--busy {
 .slider__input {
   position: absolute;
   inset: 0;
+  touch-action: pan-y;
   width: 100%;
   height: 100%;
   opacity: 0;
@@ -7676,4 +7677,59 @@ html[data-legacy="1"] .app {
 
 .reader--tablet .reader__flow {
   max-width: none;
+}
+
+/* 平板 / 大屏书架翻页：先让页宽完整利用阅读区域，再做 3D 翻页动效 */
+.reader--tablet .reader__stage,
+.reader--tablet .reader__clip {
+  width: 100%;
+}
+
+.reader__clip {
+  perspective: 1800px;
+}
+
+.reader__page {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.reader__page--next {
+  transform-origin: left center;
+  animation: reader-page-next 420ms cubic-bezier(0.2, 0.72, 0.25, 1) both;
+}
+
+.reader__page--prev {
+  transform-origin: right center;
+  animation: reader-page-prev 420ms cubic-bezier(0.2, 0.72, 0.25, 1) both;
+}
+
+@keyframes reader-page-next {
+  from {
+    transform: perspective(1800px) rotateY(-68deg) translateX(8px);
+    opacity: 0.3;
+  }
+  to {
+    transform: perspective(1800px) rotateY(0deg) translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes reader-page-prev {
+  from {
+    transform: perspective(1800px) rotateY(68deg) translateX(-8px);
+    opacity: 0.3;
+  }
+  to {
+    transform: perspective(1800px) rotateY(0deg) translateX(0);
+    opacity: 1;
+  }
+}
+
+/* 翻页由外层 reader__page 做 3D 动效，底层不再平移滑动 */
+.reader__flow {
+  transition: none !important;
 }

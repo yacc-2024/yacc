@@ -11,7 +11,7 @@ import { Icon } from '../../components/Icon'
 import { ShelfCover } from '../../components/ShelfCover'
 import { Spinner } from '../../components/PullToRefresh'
 import { api, type ShelfChapter, type ShelfNovel } from '../../lib/api'
-import { formatWords, novelCoverUrl, statusText } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, statusText, SHELF_CATEGORIES } from '../../lib/shelf'
 
 type Kind = 'book' | 'chapter'
 
@@ -32,6 +32,7 @@ type EditTarget = {
 export function ShelfReview() {
   const { toast } = useApp()
   const [kind, setKind] = useState<Kind>('book')
+  const [queueStatus, setQueueStatus] = useState<'pending' | 'published'>('pending')
   const [novels, setNovels] = useState<ShelfNovel[]>([])
   const [chapters, setChapters] = useState<ShelfChapter[]>([])
   const [loading, setLoading] = useState(true)
@@ -43,6 +44,7 @@ export function ShelfReview() {
   const [editing, setEditing] = useState<EditTarget | null>(null)
   const [editTitle, setEditTitle] = useState('')
   const [editIntro, setEditIntro] = useState('')
+  const [editCategory, setEditCategory] = useState('其他')
   const [editChapters, setEditChapters] = useState<
     Array<{ id: string; title: string; content: string }>
   >([])
@@ -61,7 +63,7 @@ export function ShelfReview() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await api.adminShelfQueue(kind, 'pending')
+      const res = await api.adminShelfQueue(kind, queueStatus)
       setNovels(res?.novels ?? [])
       setChapters(res?.chapters ?? [])
     } catch (err) {
@@ -70,7 +72,7 @@ export function ShelfReview() {
     } finally {
       setLoading(false)
     }
-  }, [kind, toast])
+  }, [kind, queueStatus, toast])
 
   useEffect(() => {
     void load()
@@ -157,6 +159,7 @@ export function ShelfReview() {
       const res = await api.adminNovelEdit(target.novelId)
       setEditTitle(res.novel.title)
       setEditIntro(res.novel.intro)
+      setEditCategory(res.novel.category || '其他')
       setEditChapters(res.chapters.map((c) => ({ id: c.id, title: c.title, content: c.content })))
     } catch (err) {
       toast(err instanceof Error ? err.message : '加载内容失败', 'error')
@@ -174,7 +177,9 @@ export function ShelfReview() {
         ? editChapters.filter((c) => c.id === editing.chapterId)
         : editChapters
       const res = await api.adminSaveNovelEdit(editing.novelId, {
-        ...(editing.chapterId ? {} : { title: editTitle, intro: editIntro }),
+        ...(editing.chapterId
+          ? {}
+          : { title: editTitle, intro: editIntro, category: editCategory }),
         chapters: selected.map((c) => ({ id: c.id, title: c.title, content: c.content })),
       })
       toast(res.changed ? '已修改，原作者会收到通知' : '没有改动')
@@ -238,6 +243,17 @@ export function ShelfReview() {
               { value: 'chapter', label: '章节' },
             ]}
           />
+          <div style={{ marginTop: 10 }}>
+            <Segmented<'pending' | 'published'>
+              label="内容状态"
+              value={queueStatus}
+              onChange={setQueueStatus}
+              options={[
+                { value: 'pending', label: '待审核' },
+                { value: 'published', label: '已发布' },
+              ]}
+            />
+          </div>
         </div>
 
         {loading ? (
@@ -245,8 +261,14 @@ export function ShelfReview() {
         ) : pendingCount === 0 ? (
           <EmptyState
             icon="check"
-            title="没有待审内容"
-            desc={kind === 'book' ? '整本提交的作品会出现在这里。' : '逐章提交的章节会出现在这里。'}
+            title={queueStatus === 'pending' ? '没有待审内容' : '还没有已发布内容'}
+            desc={
+              queueStatus === 'pending'
+                ? kind === 'book'
+                  ? '整本提交的作品会出现在这里。'
+                  : '逐章提交的章节会出现在这里。'
+                : '已发布的作品可以在这里调整分类和文字内容。'
+            }
           />
         ) : kind === 'book' ? (
           <div className="shelf-review-list">
@@ -287,7 +309,7 @@ export function ShelfReview() {
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"
-                      disabled={busy}
+                      disabled={busy || queueStatus !== 'pending'}
                       onClick={() => void approveNovel(novel)}
                     >
                       通过
@@ -354,7 +376,7 @@ export function ShelfReview() {
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"
-                      disabled={busy}
+                      disabled={busy || queueStatus !== 'pending'}
                       onClick={() => void approveChapter(chapter)}
                     >
                       通过
@@ -462,6 +484,21 @@ export function ShelfReview() {
                     value={editIntro}
                     onChange={(e) => setEditIntro(e.target.value)}
                   />
+                </div>
+                <div className="field">
+                  <span className="field__label">书架分类</span>
+                  <select
+                    className="input"
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                  >
+                    {SHELF_CATEGORIES.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="field__hint">分类由管理员设置，作者标签只显示在作品简介里。</p>
                 </div>
               </>
             ) : null}

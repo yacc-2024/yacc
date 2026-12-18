@@ -494,6 +494,7 @@ export interface ShelfNovel {
   hasCover: boolean
   coverVersion: string | null
   tags: string[]
+  category: string
   visibility: ShelfVisibility
   status: ShelfStatus
   reviewNote: string | null
@@ -1492,7 +1493,7 @@ export const api = {
   /* ---------- 书架 ---------- */
 
   shelfNovels: (
-    params: { sort?: string; tag?: string; q?: string; limit?: number; offset?: number } = {},
+    params: { sort?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
   ) => {
     const qs = new URLSearchParams()
     for (const [key, value] of Object.entries(params)) {
@@ -1635,7 +1636,7 @@ export const api = {
 
   adminNovelEdit: (id: string) =>
     call<{
-      novel: { id: string; title: string; intro: string; status: string; word_count: number }
+      novel: { id: string; title: string; intro: string; category: string; status: string; word_count: number }
       chapters: Array<{ id: string; title: string; content: string; sort: number; status: string }>
     }>(`/admin/novels/${id}/edit`),
 
@@ -1644,6 +1645,7 @@ export const api = {
     payload: {
       title?: string
       intro?: string
+      category?: string
       chapters?: Array<{ id: string; title: string; content: string }>
     },
   ) => call<{ changed: boolean }>(`/admin/novels/${id}/edit`, { method: 'POST', body: payload }),

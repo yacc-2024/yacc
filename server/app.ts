@@ -218,7 +218,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-16c'
+const SCHEMA_VERSION = '2026-12-18'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -290,6 +290,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE comments ADD COLUMN image TEXT',
         'ALTER TABLE chapter_comments ADD COLUMN image TEXT',
         'ALTER TABLE users ADD COLUMN signup_keyless INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE novels ADD COLUMN category TEXT NOT NULL DEFAULT \'\'',
         'ALTER TABLE novel_chapters ADD COLUMN review_note TEXT',
         'ALTER TABLE system_message_responses ADD COLUMN snapshot TEXT',
         'ALTER TABLE users ADD COLUMN primary_device_id TEXT',
@@ -317,6 +318,9 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
           `UPDATE users SET signup_keyless = 1
            WHERE verified = 0 AND COALESCE(signup_ip, '') <> 'bootstrap'`,
         )
+        .run()
+      await db
+        .prepare("UPDATE novels SET category = '其他' WHERE COALESCE(category, '') = ''")
         .run()
       await ensureSuperadmin(db, createSuper)
       await ensureChangelogSeed(db)
@@ -729,6 +733,15 @@ export async function normaliseLegacyUids(db: DB): Promise<void> {
 const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
+  {
+    version: '1.1.27',
+    date: '2026-12-18',
+    items: [
+      '书架分类改为按主题 / 文本类型归类，作者标签只在作品简介中展示',
+      '修复阅读设置上下滑动时误触字号，以及平板字体切换不生效的问题',
+      '平板翻页页宽铺满屏幕，翻页改为 3D 翻页效果',
+    ],
+  },
   {
     version: '1.1.26',
     date: '2026-12-16',
@@ -2106,6 +2119,7 @@ interface NovelRow {
   intro: string
   cover_seed: string | null
   cover_key: string | null
+  category: string
   tags: string
   visibility: string
   status: string
@@ -2132,6 +2146,7 @@ function shapeNovel(row: NovelRow) {
     coverSeed: row.cover_seed ?? null,
     hasCover: Boolean(row.cover_key),
     coverVersion: row.cover_key ? row.updated_at : null,
+    category: row.category || '其他',
     tags: parseTags(row.tags),
     visibility: row.visibility,
     status: row.status,
@@ -5996,16 +6011,16 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 20))
       const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)
       const sort = url.searchParams.get('sort') ?? 'latest'
-      const tag = (url.searchParams.get('tag') ?? '').trim().slice(0, NOVEL_TAG_MAX)
+      const category = (url.searchParams.get('category') ?? '').trim().slice(0, 20)
       const q = (url.searchParams.get('q') ?? '').trim().slice(0, NOVEL_TITLE_MAX)
       const viewerCanSeeVerified =
         me && (me.verified || me.role === 'admin' || me.role === 'superadmin') ? 1 : 0
 
       const where = ["n.status = 'published'", "(n.visibility = 'public' OR ? = 1)"]
       const params: unknown[] = [viewerCanSeeVerified]
-      if (tag) {
-        where.push('n.tags LIKE ?')
-        params.push(`%"${tag.replace(/[%_]/g, '')}"%`)
+      if (category) {
+        where.push("COALESCE(NULLIF(n.category, ''), '其他') = ?")
+        params.push(category)
       }
       if (q) {
         where.push('n.title LIKE ?')
@@ -7351,12 +7366,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const denied = need('content:publish')
       if (denied) return denied
       const novel = await db
-        .prepare('SELECT id, title, intro, author_id, word_count, status FROM novels WHERE id = ?')
+        .prepare('SELECT id, title, intro, category, author_id, word_count, status FROM novels WHERE id = ?')
         .bind(adminNovelEdit[1])
         .first<{
           id: string
           title: string
           intro: string
+          category: string
           author_id: string
           word_count: number
           status: string
@@ -7375,12 +7391,17 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!body) return fail('请求格式不对')
       const title = body.title === undefined ? novel.title : String(body.title).trim()
       const intro = body.intro === undefined ? novel.intro : String(body.intro).trim()
+      const category =
+        body.category === undefined ? novel.category || '其他' : String(body.category).trim()
+      const allowedCategories = ['小说', '散文', '随笔', '诗歌', '剧本', '纪实', '校园', '青春', '成长', '友情', '家庭', '社会', '其他']
+      if (!allowedCategories.includes(category)) return fail('分类不对')
       if (!title) return fail('标题不能为空')
       if (title.length > NOVEL_TITLE_MAX) return fail(`书名最多 ${NOVEL_TITLE_MAX} 个字`)
       if (intro.length > NOVEL_INTRO_MAX) return fail(`简介最多 ${NOVEL_INTRO_MAX} 个字`)
       const changed: string[] = []
       if (title !== novel.title) changed.push('标题')
       if (intro !== novel.intro) changed.push('简介')
+      if (category !== (novel.category || '其他')) changed.push('分类')
       const at = nowIso()
       for (const raw of Array.isArray(body.chapters) ? body.chapters : []) {
         const item = raw as Record<string, unknown>
@@ -7405,11 +7426,11 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (changed.length === 0) return ok({ changed: false })
       await db
         .prepare(
-          `UPDATE novels SET title = ?, intro = ?, updated_at = ?,
+          `UPDATE novels SET title = ?, intro = ?, category = ?, updated_at = ?,
              word_count = (SELECT COALESCE(SUM(word_count), 0) FROM novel_chapters WHERE novel_id = ?)
            WHERE id = ?`,
         )
-        .bind(title, intro, at, novel.id, novel.id)
+        .bind(title, intro, category, at, novel.id, novel.id)
         .run()
       if (novel.author_id !== me!.id) {
         await db
@@ -7428,7 +7449,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           )
           .run()
       }
-      return ok({ changed: true, title, intro, chapters: changed })
+      return ok({ changed: true, title, intro, category, chapters: changed })
     }
 
     // 整本审核

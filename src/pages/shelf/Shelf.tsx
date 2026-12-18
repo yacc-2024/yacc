@@ -7,7 +7,7 @@ import { ShelfCover } from '../../components/ShelfCover'
 import { ContentSwitch } from '../../components/ContentSwitch'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type ShelfNovel, type ShelfContinueItem, type VoteEventView } from '../../lib/api'
-import { formatWords, novelCoverUrl, percentOf } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, percentOf, SHELF_CATEGORIES } from '../../lib/shelf'
 
 type Sort = 'latest' | 'hot' | 'updated'
 
@@ -74,11 +74,11 @@ export function Shelf() {
   const [continueItems, setContinueItems] = useState<ShelfContinueItem[]>([])
   const [loading, setLoading] = useState(mode !== 'online' ? false : !shelfCache)
   const [sort, setSort] = useState<Sort>('latest')
-  const [tag, setTag] = useState('')
+  const [category, setCategory] = useState('')
   const [q, setQ] = useState('')
   const [draftQ, setDraftQ] = useState('')
   const [hasMore, setHasMore] = useState(false)
-  const [tagOptions, setTagOptions] = useState<string[]>([])
+  const [categoryOptions, setCategoryOptions] = useState<string[]>([])
   const [voteEvent, setVoteEvent] = useState<(VoteEventView & { myBalance: number | null }) | null>(null)
   const requestSeq = useRef(0)
 
@@ -91,21 +91,13 @@ export function Shelf() {
       const seq = ++requestSeq.current
       if (!append) setLoading(true)
       try {
-        const res = await api.shelfNovels({ sort, tag, q, limit: 24, offset })
+        const res = await api.shelfNovels({ sort, category, q, limit: 24, offset })
         if (seq !== requestSeq.current) return
         const list = res?.novels ?? []
         setHasMore(list.length >= 24)
-        if (!append && !tag && !q) {
-          const count = new Map<string, number>()
-          for (const novel of list) {
-            for (const t of novel.tags) count.set(t, (count.get(t) ?? 0) + 1)
-          }
-          setTagOptions(
-            [...count.entries()]
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 10)
-              .map(([t]) => t),
-          )
+        if (!append && !category && !q) {
+          const present = new Set(list.map((novel) => novel.category || '其他'))
+          setCategoryOptions(SHELF_CATEGORIES.filter((item) => present.has(item)))
         }
         setNovels((prev) => {
           const next = append ? [...prev, ...list] : list
@@ -118,7 +110,7 @@ export function Shelf() {
         if (seq === requestSeq.current) setLoading(false)
       }
     },
-    [mode, sort, tag, q],
+    [mode, sort, category, q],
   )
 
   useEffect(() => {
@@ -158,7 +150,7 @@ export function Shelf() {
     return () => window.clearTimeout(timer)
   }, [draftQ])
 
-  const tags = tagOptions
+  const categories = categoryOptions
 
   return (
     <>
@@ -247,14 +239,18 @@ export function Shelf() {
           />
         </div>
 
-        {tags.length > 0 ? (
-          <div className="chips" style={{ marginTop: 10 }} role="group" aria-label="按标签筛选">
-            <Chip active={!tag} onClick={() => setTag('')}>
+        {categories.length > 0 ? (
+          <div className="chips" style={{ marginTop: 10 }} role="group" aria-label="按分类筛选">
+            <Chip active={!category} onClick={() => setCategory('')}>
               全部
             </Chip>
-            {tags.map((t) => (
-              <Chip key={t} active={tag === t} onClick={() => setTag(tag === t ? '' : t)}>
-                {t}
+            {categories.map((item) => (
+              <Chip
+                key={item}
+                active={category === item}
+                onClick={() => setCategory(category === item ? '' : item)}
+              >
+                {item}
               </Chip>
             ))}
           </div>
@@ -271,10 +267,10 @@ export function Shelf() {
         ) : novels.length === 0 ? (
           <EmptyState
             icon="book"
-            title={q || tag ? '没有找到' : '书架还是空的'}
+            title={q || category ? '没有找到' : '书架还是空的'}
             desc={
-              q || tag
-                ? '换个关键词或标签再试试。'
+              q || category
+                ? '换个关键词或分类再试试。'
                 : '认证成员可以把自己的小说和文章放上来。'
             }
             action={

@@ -52,6 +52,12 @@ const FONTS: Array<{ value: ReaderFont; label: string }> = [
   { value: 'kai', label: '楷体' },
 ]
 
+const FONT_STACKS: Record<ReaderFont, string> = {
+  system: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif',
+  serif: '"Songti SC", "STSong", "SimSun", "Noto Serif SC", "Source Han Serif SC", serif',
+  kai: '"Kaiti SC", "KaiTi", "STKaiti", "BiauKai", "Noto Serif SC", serif',
+}
+
 function Paragraphs({ text }: { text: string }) {
   const parts = useMemo(
     () =>
@@ -97,6 +103,8 @@ export function Reader() {
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(1)
   const [pageWidth, setPageWidth] = useState(0)
+  const [pageTurn, setPageTurn] = useState<{ key: number; direction: 1 | -1 } | null>(null)
+  const pageTurnTimer = useRef<number | null>(null)
 
   const clipRef = useRef<HTMLDivElement | null>(null)
   const flowRef = useRef<HTMLElement | null>(null)
@@ -272,10 +280,19 @@ export function Reader() {
         return true
       }
       setPage((prev) => Math.max(0, Math.min(pages - 1, prev + delta)))
+      setPageTurn({ key: Date.now(), direction: delta > 0 ? 1 : -1 })
+      if (pageTurnTimer.current) window.clearTimeout(pageTurnTimer.current)
+      pageTurnTimer.current = window.setTimeout(() => setPageTurn(null), 430)
       return true
     },
     [settings.mode, page, pages, chapter, goChapter],
   )
+
+  useEffect(() => {
+    return () => {
+      if (pageTurnTimer.current) window.clearTimeout(pageTurnTimer.current)
+    }
+  }, [])
 
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget
@@ -399,6 +416,7 @@ export function Reader() {
   }
 
   const style = {
+    fontFamily: FONT_STACKS[settings.fontFamily],
     '--reader-font-size': `${settings.fontSize}px`,
     '--reader-line-height': String(settings.lineHeight),
     '--reader-paragraph-gap': `${settings.paragraphGap}em`,
@@ -501,18 +519,25 @@ export function Reader() {
             onClick={() => turnPage(-1)}
           />
           <div className="reader__clip" ref={clipRef}>
-            <article
-              className="reader__article reader__flow"
-              ref={flowRef}
-              style={{
-                columnWidth: pageWidth ? `${pageWidth}px` : undefined,
-                columnGap: `${PAGE_GAP}px`,
-                width: pageWidth ? `${pageWidth}px` : '100%',
-                transform: `translateX(-${page * (pageWidth + PAGE_GAP)}px)`,
-              }}
+            <div
+              key={pageTurn?.key ?? 0}
+              className={`reader__page${
+                pageTurn ? ` reader__page--${pageTurn.direction > 0 ? 'next' : 'prev'}` : ''
+              }`}
             >
-              {body}
-            </article>
+              <article
+                className="reader__article reader__flow"
+                ref={flowRef}
+                style={{
+                  columnWidth: pageWidth ? `${pageWidth}px` : undefined,
+                  columnGap: `${PAGE_GAP}px`,
+                  width: pageWidth ? `${pageWidth}px` : '100%',
+                  transform: `translateX(-${page * (pageWidth + PAGE_GAP)}px)`,
+                }}
+              >
+                {body}
+              </article>
+            </div>
           </div>
           <button
             type="button"
