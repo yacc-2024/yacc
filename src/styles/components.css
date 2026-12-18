@@ -7651,3 +7651,29 @@ html[data-legacy="1"] .app {
   width: 118px;
   flex: none;
 }
+
+/* 审核时修改全文 */
+.shelf-admin-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shelf-admin-edit__chapter {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.shelf-admin-edit__body {
+  min-height: 42vh;
+}
+
+/* 平板阅读：正文与翻页页宽跟随屏幕，不再被 720px 的正文宽度限制 */
+.reader--tablet .reader__article {
+  max-width: none;
+}
+
+.reader--tablet .reader__flow {
+  max-width: none;
+}

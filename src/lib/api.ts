@@ -378,11 +378,21 @@ async function request<T>(
   const token = options.token ?? getToken()
   if (token) headers.authorization = `Bearer ${token}`
 
-  const res = await fetch(`${API_BASE}/api${path}`, {
+  const requestInit: RequestInit = {
     method: options.method ?? 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  })
+  }
+  let res = await fetch(`${API_BASE}/api${path}`, requestInit)
+  // GET 遇到短暂的 502/503/504（例如函数冷启动或平台抖动）时重试一次；
+  // 不要在写请求上自动重试，避免重复审核、重复发帖。
+  if (
+    (options.method ?? 'GET').toUpperCase() === 'GET' &&
+    [502, 503, 504].includes(res.status)
+  ) {
+    await new Promise((resolve) => window.setTimeout(resolve, 350))
+    res = await fetch(`${API_BASE}/api${path}`, requestInit)
+  }
 
   let payload: unknown = null
   try {
@@ -799,7 +809,9 @@ export const api = {
           }
           return true
         }
-      } catch {
+      } catch (err) {
+        // 503/502 是服务端短暂抖动，不代表要切到离线模式；否则已登录管理员会被误判成未登录
+        if (err instanceof ApiError && err.status >= 500 && err.status < 600) return true
         /* 冷启动可能第一次超时，重试一次 */
       }
       if (attempt === 0) await new Promise((r) => setTimeout(r, 800))
@@ -1610,10 +1622,31 @@ export const api = {
       body: { body, image },
     }),
 
+  adminEditComment: (id: string, body: string) =>
+    call<{ changed: boolean }>(`/admin/comments/${id}`, {
+      method: 'POST',
+      body: { body },
+    }),
+
   adminShelfQueue: (kind: 'book' | 'chapter' = 'book', status = 'pending') =>
     call<{ novels?: ShelfNovel[]; chapters?: ShelfChapter[] }>(
       `/admin/novels?kind=${kind}&status=${status}`,
     ),
+
+  adminNovelEdit: (id: string) =>
+    call<{
+      novel: { id: string; title: string; intro: string; status: string; word_count: number }
+      chapters: Array<{ id: string; title: string; content: string; sort: number; status: string }>
+    }>(`/admin/novels/${id}/edit`),
+
+  adminSaveNovelEdit: (
+    id: string,
+    payload: {
+      title?: string
+      intro?: string
+      chapters?: Array<{ id: string; title: string; content: string }>
+    },
+  ) => call<{ changed: boolean }>(`/admin/novels/${id}/edit`, { method: 'POST', body: payload }),
 
   adminReviewNovel: (id: string, action: 'approve' | 'reject', note = '') =>
     call<{ status: ShelfStatus }>(`/admin/novels/${id}/review`, {

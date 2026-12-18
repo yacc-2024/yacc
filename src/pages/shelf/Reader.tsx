@@ -34,6 +34,7 @@ import {
 } from '../../lib/shelf'
 import { relativeDay } from '../../lib/format'
 import { useBookshelfVote } from '../../hooks/useBookshelfVote'
+import { useIsTablet } from '../../hooks/useMediaQuery'
 import { CommentImage, CommentImagePicker } from '../../components/CommentImage'
 
 const PAGE_GAP = 0
@@ -76,6 +77,7 @@ function Paragraphs({ text }: { text: string }) {
 export function Reader() {
   const { id = '', chapterId = '' } = useParams()
   const { account, mode: appMode, toast } = useApp()
+  const isTablet = useIsTablet()
   const navigate = useNavigate()
 
   const [chapter, setChapter] = useState<ShelfChapterDetail | null>(null)
@@ -467,7 +469,7 @@ export function Reader() {
 
   return (
     <div
-      className={`reader reader--${settings.theme} reader--${settings.mode} reader--font-${settings.fontFamily}`}
+      className={`reader reader--${settings.theme} reader--${settings.mode} reader--font-${settings.fontFamily}${isTablet ? ' reader--tablet' : ''}`}
       style={style}
       data-no-refresh
     >

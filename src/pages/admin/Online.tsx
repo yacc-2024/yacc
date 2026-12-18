@@ -537,6 +537,9 @@ export function CommentsAdmin() {
   const [items, setItems] = useState<AdminComment[]>([])
   const [loading, setLoading] = useState(true)
   const [moderation, setModeration] = useState<'on' | 'off'>('on')
+  const [editing, setEditing] = useState<AdminComment | null>(null)
+  const [editBody, setEditBody] = useState('')
+  const [editBusy, setEditBusy] = useState(false)
 
   const load = useCallback(async () => {
     if (mode !== 'online') {
@@ -612,6 +615,21 @@ export function CommentsAdmin() {
       toast(next === 'on' ? '已开启先审后发' : '已关闭审核，评论直接可见')
     } catch (err) {
       toast(err instanceof Error ? err.message : '设置失败', 'error')
+    }
+  }
+
+  const saveEdit = async () => {
+    if (!editing) return
+    setEditBusy(true)
+    try {
+      const res = await api.adminEditComment(editing.id, editBody.trim())
+      toast(res.changed ? '已修改，原作者会收到通知' : '没有改动')
+      setEditing(null)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setEditBusy(false)
     }
   }
 
@@ -698,7 +716,40 @@ export function CommentsAdmin() {
               <div key={c.id} className="card" style={{ marginBottom: 10, padding: 16 }}>
                 <div className="between">
                   <span className="row gap-2">
-                    {bulk.selecting ? (
+                    <Sheet
+        open={!!editing}
+        title="修改评论"
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn--ghost" onClick={() => setEditing(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={editBusy || !editBody.trim()}
+              onClick={() => void saveEdit()}
+            >
+              {editBusy ? '保存中…' : '保存修改'}
+            </button>
+          </>
+        }
+      >
+        <div className="field">
+          <span className="field__label">评论内容</span>
+          <textarea
+            className="textarea"
+            rows={6}
+            value={editBody}
+            maxLength={200}
+            onChange={(e) => setEditBody(e.target.value)}
+          />
+          <p className="field__hint">保存后会通知原作者。</p>
+        </div>
+      </Sheet>
+
+      {bulk.selecting ? (
                       <Pick
                         checked={bulk.has(c.id)}
                         onChange={() => bulk.toggle(c.id)}
@@ -735,6 +786,17 @@ export function CommentsAdmin() {
                       隐藏
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    style={{ minHeight: 40, padding: '0 18px' }}
+                    onClick={() => {
+                      setEditing(c)
+                      setEditBody(c.body)
+                    }}
+                  >
+                    修改
+                  </button>
                 </div>
               </div>
             ))

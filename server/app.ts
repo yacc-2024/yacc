@@ -7345,6 +7345,92 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({ novels: rows.map(shapeNovel) })
     }
 
+    // 管理员审核时修改整本 / 章节文字内容
+    const adminNovelEdit = /^\/admin\/novels\/([a-z0-9]+)\/edit$/.exec(path)
+    if (adminNovelEdit && (method === 'GET' || method === 'POST')) {
+      const denied = need('content:publish')
+      if (denied) return denied
+      const novel = await db
+        .prepare('SELECT id, title, intro, author_id, word_count, status FROM novels WHERE id = ?')
+        .bind(adminNovelEdit[1])
+        .first<{
+          id: string
+          title: string
+          intro: string
+          author_id: string
+          word_count: number
+          status: string
+        }>()
+      if (!novel) return fail('作品不在了', 404)
+      const chapters = await db
+        .prepare(
+          'SELECT id, title, content, sort, status FROM novel_chapters WHERE novel_id = ? ORDER BY sort ASC, created_at ASC',
+        )
+        .bind(novel.id)
+        .all<{ id: string; title: string; content: string; sort: number; status: string }>()
+      if (method === 'GET') {
+        return ok({ novel, chapters })
+      }
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const title = body.title === undefined ? novel.title : String(body.title).trim()
+      const intro = body.intro === undefined ? novel.intro : String(body.intro).trim()
+      if (!title) return fail('标题不能为空')
+      if (title.length > NOVEL_TITLE_MAX) return fail(`书名最多 ${NOVEL_TITLE_MAX} 个字`)
+      if (intro.length > NOVEL_INTRO_MAX) return fail(`简介最多 ${NOVEL_INTRO_MAX} 个字`)
+      const changed: string[] = []
+      if (title !== novel.title) changed.push('标题')
+      if (intro !== novel.intro) changed.push('简介')
+      const at = nowIso()
+      for (const raw of Array.isArray(body.chapters) ? body.chapters : []) {
+        const item = raw as Record<string, unknown>
+        const chapterId = String(item.id ?? '')
+        const old = chapters.find((c) => c.id === chapterId)
+        if (!old) return fail('章节不在了', 404)
+        const nextTitle = item.title === undefined ? old.title : String(item.title).trim()
+        const nextContent = item.content === undefined ? old.content : String(item.content)
+        if (!nextTitle) return fail('章节标题不能为空')
+        if (nextTitle.length > CHAPTER_TITLE_MAX) return fail(`章节标题最多 ${CHAPTER_TITLE_MAX} 个字`)
+        if (nextContent.length > CHAPTER_BODY_MAX) return fail('这一章太长了')
+        if (nextTitle !== old.title || nextContent !== old.content) {
+          changed.push(`章节「${nextTitle}」`)
+          await db
+            .prepare(
+              'UPDATE novel_chapters SET title = ?, content = ?, word_count = ?, updated_at = ? WHERE id = ? AND novel_id = ?',
+            )
+            .bind(nextTitle, nextContent, countWords(nextContent), at, old.id, novel.id)
+            .run()
+        }
+      }
+      if (changed.length === 0) return ok({ changed: false })
+      await db
+        .prepare(
+          `UPDATE novels SET title = ?, intro = ?, updated_at = ?,
+             word_count = (SELECT COALESCE(SUM(word_count), 0) FROM novel_chapters WHERE novel_id = ?)
+           WHERE id = ?`,
+        )
+        .bind(title, intro, at, novel.id, novel.id)
+        .run()
+      if (novel.author_id !== me!.id) {
+        await db
+          .prepare(
+            `INSERT INTO notifications
+               (id, user_id, type, target_type, target_id, actor_name, body, category, created_at)
+             VALUES (?, ?, 'edit', 'novel', ?, ?, ?, 'system', ?)`,
+          )
+          .bind(
+            randomHex(8),
+            novel.author_id,
+            novel.id,
+            me!.name,
+            `管理员在审核时修改了你的作品《${title}》的${Array.from(new Set(changed)).join('、')}`,
+            at,
+          )
+          .run()
+      }
+      return ok({ changed: true, title, intro, chapters: changed })
+    }
+
     // 整本审核
     const reviewNovel = /^\/admin\/novels\/([a-z0-9]+)\/review$/.exec(path)
     if (reviewNovel && method === 'POST') {
@@ -7694,7 +7780,6 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         await db.prepare('DELETE FROM comments WHERE id = ?').bind(moderate[1]).run()
         return ok()
       }
-      if (!['published', 'hidden', 'pending'].includes(status)) return fail('参数不对')
       const comment = await db
         .prepare(
           `SELECT c.body, c.user_id, c.target_type, c.target_id, c.status, u.name AS author
@@ -7710,6 +7795,38 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           author: string
         }>()
       if (!comment) return fail('评论不在了', 404)
+      const nextBody =
+        body.body === undefined && body.text === undefined
+          ? undefined
+          : String(body.body ?? body.text ?? '').trim()
+      if (nextBody !== undefined) {
+        if (!nextBody) return fail('评论内容不能为空')
+        if (nextBody.length > MAX_COMMENT) return fail(`最多 ${MAX_COMMENT} 个字`)
+        if (nextBody !== comment.body) {
+          await db.prepare('UPDATE comments SET body = ? WHERE id = ?').bind(nextBody, moderate[1]).run()
+          if (comment.user_id !== me!.id) {
+            await db
+              .prepare(
+                `INSERT INTO notifications
+                   (id, user_id, type, target_type, target_id, actor_name, body, category, created_at)
+                 VALUES (?, ?, 'edit', ?, ?, ?, ?, 'system', ?)`,
+              )
+              .bind(
+                randomHex(8),
+                comment.user_id,
+                comment.target_type,
+                comment.target_id,
+                me!.name,
+                '管理员在审核时修改了你的评论',
+                nowIso(),
+              )
+              .run()
+          }
+          return ok({ changed: true })
+        }
+        if (!status) return ok({ changed: false })
+      }
+      if (!['published', 'hidden', 'pending'].includes(status)) return fail('参数不对')
       await db
         .prepare('UPDATE comments SET status = ? WHERE id = ?')
         .bind(status, moderate[1])

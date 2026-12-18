@@ -2159,6 +2159,69 @@ describe('书架 x票与投票活动（v1.1.25）', () => {
     expect(list.body.data.comments[0].image).toBe('data:image/png;base64,AAAA')
   })
 
+  it('管理员修改评论会通知原作者', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await makeVoter(admin, '被改评论者')
+    await call('POST', '/admin/settings', { moderation: 'off' }, admin)
+    const post = await call('POST', '/posts', { body: '评论修改测试' }, user.token)
+    const comment = await call(
+      'POST',
+      '/comments',
+      { targetType: 'post', targetId: post.body.data.id, body: '原评论' },
+      user.token,
+    )
+    const edited = await call(
+      'POST',
+      `/admin/comments/${comment.body.data.id}`,
+      { body: '管理员改过的评论' },
+      admin,
+    )
+    expect(edited.status).toBe(200)
+    expect(edited.body.data.changed).toBe(true)
+    const list = await call('GET', `/comments?targetType=post&targetId=${post.body.data.id}`)
+    expect(list.body.data.comments[0].body).toBe('管理员改过的评论')
+    const inbox = await call('GET', '/notifications', undefined, user.token)
+    expect(inbox.body.data.notifications.some((n: { type: string }) => n.type === 'edit')).toBe(true)
+  })
+
+  it('管理员审核修改作品内容会通知原作者', async () => {
+    const admin = await bootstrapAdmin()
+    const author = await makeVoter(admin, '被改文作者')
+    const now = new Date().toISOString()
+    await env.db
+      .prepare(
+        `INSERT INTO novels (id, author_id, title, intro, status, created_at, updated_at)
+         VALUES ('nedit', ?, '原标题', '原简介', 'pending', ?, ?)`,
+      )
+      .bind(author.id, now, now)
+      .run()
+    await env.db
+      .prepare(
+        `INSERT INTO novel_chapters (id, novel_id, title, content, status, created_at, updated_at)
+         VALUES ('cedit', 'nedit', '原章节', '原正文', 'pending', ?, ?)`,
+      )
+      .bind(now, now)
+      .run()
+    const loaded = await call('GET', '/admin/novels/nedit/edit', undefined, admin)
+    expect(loaded.status).toBe(200)
+    expect(loaded.body.data.chapters[0].content).toBe('原正文')
+
+    const saved = await call(
+      'POST',
+      '/admin/novels/nedit/edit',
+      {
+        title: '新标题',
+        intro: '新简介',
+        chapters: [{ id: 'cedit', title: '新章节', content: '新正文' }],
+      },
+      admin,
+    )
+    expect(saved.status).toBe(200)
+    expect(saved.body.data.changed).toBe(true)
+    const inbox = await call('GET', '/notifications', undefined, author.token)
+    expect(inbox.body.data.notifications.some((n: { type: string }) => n.type === 'edit')).toBe(true)
+  })
+
   it('章末常规点赞可以切换，并返回点赞数', async () => {
     const admin = await bootstrapAdmin()
     const author = await makeVoter(admin, '章节作者')

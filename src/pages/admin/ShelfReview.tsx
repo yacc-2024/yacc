@@ -22,6 +22,13 @@ type RejectTarget = {
   title: string
 }
 
+type EditTarget = {
+  kind: Kind
+  novelId: string
+  chapterId?: string
+  title: string
+}
+
 export function ShelfReview() {
   const { toast } = useApp()
   const [kind, setKind] = useState<Kind>('book')
@@ -33,6 +40,13 @@ export function ShelfReview() {
   const [rejecting, setRejecting] = useState<RejectTarget | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<EditTarget | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editIntro, setEditIntro] = useState('')
+  const [editChapters, setEditChapters] = useState<
+    Array<{ id: string; title: string; content: string }>
+  >([])
+  const [editLoading, setEditLoading] = useState(false)
 
   const loadSettings = useCallback(async () => {
     try {
@@ -51,9 +65,8 @@ export function ShelfReview() {
       setNovels(res?.novels ?? [])
       setChapters(res?.chapters ?? [])
     } catch (err) {
-      toast(err instanceof Error ? err.message : '加载失败', 'error')
-      setNovels([])
-      setChapters([])
+      // 503 等临时错误保留旧列表，不要让审核队列突然变空
+      toast(err instanceof Error ? err.message : '加载失败，请稍后重试', 'error')
     } finally {
       setLoading(false)
     }
@@ -137,6 +150,47 @@ export function ShelfReview() {
     }
   }
 
+  const openEditor = async (target: EditTarget) => {
+    setEditing(target)
+    setEditLoading(true)
+    try {
+      const res = await api.adminNovelEdit(target.novelId)
+      setEditTitle(res.novel.title)
+      setEditIntro(res.novel.intro)
+      setEditChapters(res.chapters.map((c) => ({ id: c.id, title: c.title, content: c.content })))
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载内容失败', 'error')
+      setEditing(null)
+    } finally {
+      setEditLoading(false)
+    }
+  }
+
+  const saveEditor = async () => {
+    if (!editing) return
+    setBusy(true)
+    try {
+      const selected = editing.chapterId
+        ? editChapters.filter((c) => c.id === editing.chapterId)
+        : editChapters
+      const res = await api.adminSaveNovelEdit(editing.novelId, {
+        ...(editing.chapterId ? {} : { title: editTitle, intro: editIntro }),
+        chapters: selected.map((c) => ({ id: c.id, title: c.title, content: c.content })),
+      })
+      toast(res.changed ? '已修改，原作者会收到通知' : '没有改动')
+      setEditing(null)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const setChapterField = (index: number, patch: { title?: string; content?: string }) => {
+    setEditChapters((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)))
+  }
+
   const pendingCount = kind === 'book' ? novels.length : chapters.length
 
   return (
@@ -218,6 +272,20 @@ export function ShelfReview() {
                     </Link>
                     <button
                       type="button"
+                      className="btn btn--ghost btn--sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void openEditor({
+                          kind: 'book',
+                          novelId: novel.id,
+                          title: novel.title,
+                        })
+                      }
+                    >
+                      修改
+                    </button>
+                    <button
+                      type="button"
                       className="btn btn--primary btn--sm"
                       disabled={busy}
                       onClick={() => void approveNovel(novel)}
@@ -268,6 +336,21 @@ export function ShelfReview() {
                     >
                       查看
                     </Link>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void openEditor({
+                          kind: 'chapter',
+                          novelId: chapter.novelId,
+                          chapterId: chapter.id,
+                          title: chapter.title,
+                        })
+                      }
+                    >
+                      修改
+                    </button>
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"
@@ -335,6 +418,79 @@ export function ShelfReview() {
           />
           <p className="field__hint">必填，最多 200 字。</p>
         </div>
+      </Sheet>
+
+      <Sheet
+        open={!!editing}
+        title={editing ? `修改「${editing.title}」` : '修改内容'}
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn--ghost" onClick={() => setEditing(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy || editLoading}
+              onClick={() => void saveEditor()}
+            >
+              {busy ? '保存中…' : '保存修改'}
+            </button>
+          </>
+        }
+      >
+        {editLoading ? (
+          <Spinner label="正在加载内容" />
+        ) : (
+          <div className="shelf-admin-edit">
+            {editing?.kind === 'book' ? (
+              <>
+                <div className="field">
+                  <span className="field__label">作品标题</span>
+                  <input
+                    className="input"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <span className="field__label">作品简介</span>
+                  <textarea
+                    className="textarea"
+                    rows={4}
+                    value={editIntro}
+                    onChange={(e) => setEditIntro(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
+            {editChapters.map((chapter, index) => {
+              if (editing?.chapterId && chapter.id !== editing.chapterId) return null
+              return (
+                <div key={chapter.id} className="shelf-admin-edit__chapter">
+                  <div className="field">
+                    <span className="field__label">章节标题</span>
+                    <input
+                      className="input"
+                      value={chapter.title}
+                      onChange={(e) => setChapterField(index, { title: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <span className="field__label">章节正文</span>
+                    <textarea
+                      className="textarea shelf-admin-edit__body"
+                      value={chapter.content}
+                      onChange={(e) => setChapterField(index, { content: e.target.value })}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+            <p className="field__hint">保存后修改会同步到作品，并通知原作者。</p>
+          </div>
+        )}
       </Sheet>
     </>
   )
