@@ -270,7 +270,8 @@ export function Reader() {
         toast('已经是最后一章了')
         return
       }
-      navigate(`/shelf/${id}/read/${next}`)
+      // 章节切换不累积历史记录，退出阅读时可以直接回到作品页
+      navigate(`/shelf/${id}/read/${next}`, { replace: true })
     },
     [id, navigate, toast],
   )
@@ -535,7 +536,7 @@ export function Reader() {
       data-no-refresh
     >
       <header className="reader__bar">
-        <button type="button" className="reader__icon" aria-label="返回作品" onClick={() => navigate(`/shelf/${id}`)}>
+        <button type="button" className="reader__icon" aria-label="返回作品" onClick={() => navigate(`/shelf/${id}`, { replace: true })}>
           <Icon name="chevron-left" size={24} />
         </button>
         <span className="reader__bar-title clamp-1">{chapter.novel.title}</span>
