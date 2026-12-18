@@ -1646,7 +1646,7 @@ export const api = {
       title?: string
       intro?: string
       category?: string
-      chapters?: Array<{ id: string; title: string; content: string }>
+      chapters?: Array<{ id: string; title: string; content: string; sort?: number }>
     },
   ) => call<{ changed: boolean }>(`/admin/novels/${id}/edit`, { method: 'POST', body: payload }),
 

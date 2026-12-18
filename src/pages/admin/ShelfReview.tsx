@@ -46,7 +46,7 @@ export function ShelfReview() {
   const [editIntro, setEditIntro] = useState('')
   const [editCategory, setEditCategory] = useState('其他')
   const [editChapters, setEditChapters] = useState<
-    Array<{ id: string; title: string; content: string }>
+    Array<{ id: string; title: string; content: string; sort: number }>
   >([])
   const [editLoading, setEditLoading] = useState(false)
 
@@ -160,7 +160,14 @@ export function ShelfReview() {
       setEditTitle(res.novel.title)
       setEditIntro(res.novel.intro)
       setEditCategory(res.novel.category || '其他')
-      setEditChapters(res.chapters.map((c) => ({ id: c.id, title: c.title, content: c.content })))
+      setEditChapters(
+        res.chapters.map((c) => ({
+          id: c.id,
+          title: c.title,
+          content: c.content,
+          sort: c.sort,
+        })),
+      )
     } catch (err) {
       toast(err instanceof Error ? err.message : '加载内容失败', 'error')
       setEditing(null)
@@ -180,7 +187,12 @@ export function ShelfReview() {
         ...(editing.chapterId
           ? {}
           : { title: editTitle, intro: editIntro, category: editCategory }),
-        chapters: selected.map((c) => ({ id: c.id, title: c.title, content: c.content })),
+        chapters: selected.map((c) => ({
+          id: c.id,
+          title: c.title,
+          content: c.content,
+          sort: c.sort,
+        })),
       })
       toast(res.changed ? '已修改，原作者会收到通知' : '没有改动')
       setEditing(null)
@@ -194,6 +206,16 @@ export function ShelfReview() {
 
   const setChapterField = (index: number, patch: { title?: string; content?: string }) => {
     setEditChapters((prev) => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)))
+  }
+
+  const moveChapter = (index: number, direction: -1 | 1) => {
+    setEditChapters((prev) => {
+      const target = index + direction
+      if (target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next.map((chapter, i) => ({ ...chapter, sort: i }))
+    })
   }
 
   const pendingCount = kind === 'book' ? novels.length : chapters.length
@@ -507,7 +529,27 @@ export function ShelfReview() {
               return (
                 <div key={chapter.id} className="shelf-admin-edit__chapter">
                   <div className="field">
-                    <span className="field__label">章节标题</span>
+                    <span className="field__label">
+                      章节标题
+                      {editing?.kind === 'book' ? (
+                        <span className="shelf-admin-order">
+                          <button
+                            type="button"
+                            disabled={index === 0}
+                            onClick={() => moveChapter(index, -1)}
+                          >
+                            上移
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === editChapters.length - 1}
+                            onClick={() => moveChapter(index, 1)}
+                          >
+                            下移
+                          </button>
+                        </span>
+                      ) : null}
+                    </span>
                     <input
                       className="input"
                       value={chapter.title}

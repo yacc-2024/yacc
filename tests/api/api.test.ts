@@ -2212,12 +2212,14 @@ describe('书架 x票与投票活动（v1.1.25）', () => {
       {
         title: '新标题',
         intro: '新简介',
+        category: '校园',
         chapters: [{ id: 'cedit', title: '新章节', content: '新正文' }],
       },
       admin,
     )
     expect(saved.status).toBe(200)
     expect(saved.body.data.changed).toBe(true)
+    expect(saved.body.data.category).toBe('校园')
     const inbox = await call('GET', '/notifications', undefined, author.token)
     expect(inbox.body.data.notifications.some((n: { type: string }) => n.type === 'edit')).toBe(true)
   })

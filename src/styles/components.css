@@ -4910,6 +4910,7 @@ html[data-motion="performance"] .ptr__spinner--busy {
   opacity: 0;
   margin: 0;
   cursor: pointer;
+  pointer-events: none;
 }
 
 /* 大标题连续缩放并移动到导航栏中央 */
@@ -6007,6 +6008,7 @@ html[data-motion="performance"] .ptr__spinner--busy {
 }
 
 .reader__clip {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -7732,4 +7734,122 @@ html[data-legacy="1"] .app {
 /* 翻页由外层 reader__page 做 3D 动效，底层不再平移滑动 */
 .reader__flow {
   transition: none !important;
+}
+
+/* 真正的翻页：旧页作为上层纸张旋转离开，底层新页直接露出 */
+.reader__page {
+  overflow: hidden;
+}
+
+.reader__clip::before,
+.reader__clip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--reader-side-pad, 24px);
+  background: var(--r-bg);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.reader__clip::before {
+  left: 0;
+}
+
+.reader__clip::after {
+  right: 0;
+}
+
+.reader__turn-layer {
+  position: absolute;
+  top: 22px;
+  bottom: 12px;
+  left: var(--reader-side-pad, 24px);
+  right: var(--reader-side-pad, 24px);
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: var(--r-bg);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+
+.reader__turn-layer .reader__flow {
+  transition: none !important;
+}
+
+.reader__turn-layer--next {
+  transform-origin: left center;
+  animation: reader-page-out-next 420ms cubic-bezier(0.25, 0.7, 0.3, 1) both;
+}
+
+.reader__turn-layer--prev {
+  transform-origin: right center;
+  animation: reader-page-out-prev 420ms cubic-bezier(0.25, 0.7, 0.3, 1) both;
+}
+
+@keyframes reader-page-out-next {
+  from {
+    transform: perspective(1800px) rotateY(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: perspective(1800px) rotateY(-88deg) translateX(-4px);
+    opacity: 0.18;
+  }
+}
+
+@keyframes reader-page-out-prev {
+  from {
+    transform: perspective(1800px) rotateY(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: perspective(1800px) rotateY(88deg) translateX(4px);
+    opacity: 0.18;
+  }
+}
+
+.reader__chapter-nav {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 4px 0 22px;
+}
+
+.reader__chapter-nav button {
+  min-width: 92px;
+  padding: 8px 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--r-line);
+  background: transparent;
+  color: var(--r-ink);
+  font-size: 13px;
+}
+
+.reader__chapter-nav button:disabled {
+  opacity: 0.3;
+}
+
+.shelf-admin-order {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: 12px;
+  font-weight: 400;
+}
+
+.shelf-admin-order button {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  padding: 0;
+  font-size: var(--fs-tag);
+}
+
+.shelf-admin-order button:disabled {
+  color: var(--text-3);
+  opacity: 0.4;
 }

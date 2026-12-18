@@ -103,7 +103,12 @@ export function Reader() {
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(1)
   const [pageWidth, setPageWidth] = useState(0)
-  const [pageTurn, setPageTurn] = useState<{ key: number; direction: 1 | -1 } | null>(null)
+  const [pageTurn, setPageTurn] = useState<{
+    key: number
+    direction: 1 | -1
+    page: number
+    html: string
+  } | null>(null)
   const pageTurnTimer = useRef<number | null>(null)
 
   const clipRef = useRef<HTMLDivElement | null>(null)
@@ -279,8 +284,14 @@ export function Reader() {
         goChapter(chapter?.prevId ?? null)
         return true
       }
+      const oldHtml = flowRef.current?.innerHTML ?? ''
       setPage((prev) => Math.max(0, Math.min(pages - 1, prev + delta)))
-      setPageTurn({ key: Date.now(), direction: delta > 0 ? 1 : -1 })
+      setPageTurn({
+        key: Date.now(),
+        direction: delta > 0 ? 1 : -1,
+        page,
+        html: oldHtml,
+      })
       if (pageTurnTimer.current) window.clearTimeout(pageTurnTimer.current)
       pageTurnTimer.current = window.setTimeout(() => setPageTurn(null), 430)
       return true
@@ -302,7 +313,8 @@ export function Reader() {
 
   // 自动翻页
   useEffect(() => {
-    if (!settings.auto || !chapter) return
+    // 打开阅读设置时暂停自动翻页，避免用户在设置时错过内容
+    if (!settings.auto || !chapter || settingsOpen) return
     const timer = window.setInterval(() => {
       if (settings.mode === 'page') {
         turnPage(1)
@@ -318,7 +330,15 @@ export function Reader() {
       }
     }, settings.autoInterval * 1000)
     return () => window.clearInterval(timer)
-  }, [settings.auto, settings.autoInterval, settings.mode, chapter, turnPage, goChapter])
+  }, [
+    settings.auto,
+    settings.autoInterval,
+    settings.mode,
+    settingsOpen,
+    chapter,
+    turnPage,
+    goChapter,
+  ])
 
   // 键盘 / 滑动
   useEffect(() => {
@@ -460,6 +480,22 @@ export function Reader() {
       </p>
       <Paragraphs text={chapter.chapter.content ?? ''} />
       <div className="reader__end">本章完</div>
+      <div className="reader__chapter-nav">
+        <button
+          type="button"
+          disabled={!chapter.prevId}
+          onClick={() => goChapter(chapter.prevId)}
+        >
+          上一章
+        </button>
+        <button
+          type="button"
+          disabled={!chapter.nextId}
+          onClick={() => goChapter(chapter.nextId)}
+        >
+          下一章
+        </button>
+      </div>
       <div className="reader__end-actions">
         <button
           type="button"
@@ -519,12 +555,7 @@ export function Reader() {
             onClick={() => turnPage(-1)}
           />
           <div className="reader__clip" ref={clipRef}>
-            <div
-              key={pageTurn?.key ?? 0}
-              className={`reader__page${
-                pageTurn ? ` reader__page--${pageTurn.direction > 0 ? 'next' : 'prev'}` : ''
-              }`}
-            >
+            <div className="reader__page">
               <article
                 className="reader__article reader__flow"
                 ref={flowRef}
@@ -538,6 +569,26 @@ export function Reader() {
                 {body}
               </article>
             </div>
+            {pageTurn?.html ? (
+              <div
+                key={pageTurn.key}
+                className={`reader__turn-layer reader__turn-layer--${
+                  pageTurn.direction > 0 ? 'next' : 'prev'
+                }`}
+                aria-hidden="true"
+              >
+                <article
+                  className="reader__article reader__flow"
+                  style={{
+                    columnWidth: pageWidth ? `${pageWidth}px` : undefined,
+                    columnGap: `${PAGE_GAP}px`,
+                    width: pageWidth ? `${pageWidth}px` : '100%',
+                    transform: `translateX(-${pageTurn.page * (pageWidth + PAGE_GAP)}px)`,
+                  }}
+                  dangerouslySetInnerHTML={{ __html: pageTurn.html }}
+                />
+              </div>
+            ) : null}
           </div>
           <button
             type="button"

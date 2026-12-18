@@ -7403,6 +7403,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (intro !== novel.intro) changed.push('简介')
       if (category !== (novel.category || '其他')) changed.push('分类')
       const at = nowIso()
+      let sortChanged = false
       for (const raw of Array.isArray(body.chapters) ? body.chapters : []) {
         const item = raw as Record<string, unknown>
         const chapterId = String(item.id ?? '')
@@ -7410,19 +7411,24 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         if (!old) return fail('章节不在了', 404)
         const nextTitle = item.title === undefined ? old.title : String(item.title).trim()
         const nextContent = item.content === undefined ? old.content : String(item.content)
+        const nextSort =
+          item.sort === undefined ? old.sort : Math.floor(Number(item.sort))
         if (!nextTitle) return fail('章节标题不能为空')
         if (nextTitle.length > CHAPTER_TITLE_MAX) return fail(`章节标题最多 ${CHAPTER_TITLE_MAX} 个字`)
         if (nextContent.length > CHAPTER_BODY_MAX) return fail('这一章太长了')
-        if (nextTitle !== old.title || nextContent !== old.content) {
+        if (!Number.isFinite(nextSort) || nextSort < 0) return fail('章节顺序不对')
+        if (nextTitle !== old.title || nextContent !== old.content || nextSort !== old.sort) {
+          if (nextSort !== old.sort) sortChanged = true
           changed.push(`章节「${nextTitle}」`)
           await db
             .prepare(
-              'UPDATE novel_chapters SET title = ?, content = ?, word_count = ?, updated_at = ? WHERE id = ? AND novel_id = ?',
+              'UPDATE novel_chapters SET title = ?, content = ?, sort = ?, word_count = ?, updated_at = ? WHERE id = ? AND novel_id = ?',
             )
-            .bind(nextTitle, nextContent, countWords(nextContent), at, old.id, novel.id)
+            .bind(nextTitle, nextContent, nextSort, countWords(nextContent), at, old.id, novel.id)
             .run()
         }
       }
+      if (sortChanged) changed.push('章节顺序')
       if (changed.length === 0) return ok({ changed: false })
       await db
         .prepare(
