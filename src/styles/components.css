@@ -7881,10 +7881,10 @@ html[data-legacy="1"] .app {
 
 .reader__turn-layer--left {
   left: var(--reader-side-pad, 24px);
-  right: calc(50% + 20px);
+  right: 50%;
 }
 
 .reader__turn-layer--right {
-  left: calc(50% + 20px);
+  left: 50%;
   right: var(--reader-side-pad, 24px);
 }

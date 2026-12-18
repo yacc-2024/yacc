@@ -1522,6 +1522,7 @@ export const api = {
     body: {
       title?: string
       intro?: string
+      category?: string
       tags?: string[]
       visibility?: ShelfVisibility
       coverSeed?: string

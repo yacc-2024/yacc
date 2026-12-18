@@ -737,7 +737,7 @@ const CHANGELOG_CANON = [
     version: '1.1.28',
     date: '2026-12-18',
     items: [
-      '平板横屏翻页改为左右双页书本式翻页，修复翻页时相邻页文字漏出',
+      '平板横屏翻页改为左右半页翻页动画，正文仍为单页排版，修复翻页时下一页文字漏出',
       '自动翻页在打开阅读设置时暂停；章节末尾可直接进入上一章、下一章',
     ],
   },
@@ -1898,6 +1898,38 @@ function mentionsOf(
   return extractMentionNames(text)
     .map((name) => profiles.get(name))
     .filter((item): item is { name: string; uid: string } => Boolean(item))
+}
+
+/** 管理员直接修改作品时静默写入作者通知。 */
+async function notifyAdminNovelEdit(
+  db: DB,
+  novelId: string,
+  authorId: string,
+  actorId: string,
+  actorName: string,
+  what: string,
+): Promise<void> {
+  if (authorId === actorId) return
+  const novel = await db
+    .prepare('SELECT title FROM novels WHERE id = ?')
+    .bind(novelId)
+    .first<{ title: string }>()
+  if (!novel) return
+  await db
+    .prepare(
+      `INSERT INTO notifications
+         (id, user_id, type, target_type, target_id, actor_name, body, category, created_at)
+       VALUES (?, ?, 'edit', 'novel', ?, ?, ?, 'system', ?)`,
+    )
+    .bind(
+      randomHex(8),
+      authorId,
+      novelId,
+      actorName,
+      `管理员修改了你的作品《${novel.title}》的${what}`,
+      nowIso(),
+    )
+    .run()
 }
 
 /** 给被 @ 的人发通知；同一条内容里重复 @ 只提醒一次 */
@@ -6264,7 +6296,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(coverUpload[1])
         .first<{ author_id: string; cover_key: string | null }>()
       if (!novel) return fail('作品不在了', 404)
-      if (novel.author_id !== me.id) return fail('只能改自己的作品封面', 403)
+      if (novel.author_id !== me.id && me.role !== 'admin' && me.role !== 'superadmin') {
+        return fail('只能改自己的作品封面', 403)
+      }
       const storage = pickStorage(db)
       const key = `novel-cover:${coverUpload[1]}`
 
@@ -6305,7 +6339,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(novelOne[1])
         .first<NovelRow>()
       if (!row) return fail('作品不在了', 404)
-      if (row.author_id !== me.id) return fail('只能改自己的作品', 403)
+      const canManage = me.role === 'admin' || me.role === 'superadmin'
+      if (row.author_id !== me.id && !canManage) return fail('只能改自己的作品', 403)
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
 
@@ -6319,6 +6354,13 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (body.intro !== undefined) {
         intro = typeof body.intro === 'string' ? body.intro.trim() : ''
         if (intro.length > NOVEL_INTRO_MAX) return fail(`简介最多 ${NOVEL_INTRO_MAX} 个字`)
+      }
+      let category = row.category || '其他'
+      if (body.category !== undefined && canManage) {
+        category = String(body.category).trim()
+        if (!['小说', '散文', '随笔', '诗歌', '剧本', '纪实', '校园', '青春', '成长', '友情', '家庭', '社会', '其他'].includes(category)) {
+          return fail('分类不对')
+        }
       }
       const visibility =
         body.visibility !== undefined
@@ -6343,11 +6385,22 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
 
       await db
         .prepare(
-          `UPDATE novels SET title = ?, intro = ?, visibility = ?, tags = ?, cover_seed = ?,
+          `UPDATE novels SET title = ?, intro = ?, category = ?, visibility = ?, tags = ?, cover_seed = ?,
              upload_mode = ?, updated_at = ? WHERE id = ?`,
         )
-        .bind(title, intro, visibility, tags, coverSeed, uploadMode, nowIso(), row.id)
+        .bind(title, intro, category, visibility, tags, coverSeed, uploadMode, nowIso(), row.id)
         .run()
+      if (canManage && row.author_id !== me.id) {
+        const changed: string[] = []
+        if (title !== row.title) changed.push('标题')
+        if (intro !== row.intro) changed.push('简介')
+        if (category !== (row.category || '其他')) changed.push('分类')
+        if (visibility !== row.visibility) changed.push('阅读范围')
+        if (tags !== row.tags) changed.push('标签')
+        if (changed.length > 0) {
+          await notifyAdminNovelEdit(db, row.id, row.author_id, me.id, me.name, changed.join('、'))
+        }
+      }
       return ok({ id: row.id })
     }
 
@@ -6409,7 +6462,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       }
 
       if (!me) return fail('未登录', 401)
-      if (novel.author_id !== me.id) return fail('只能给自己的作品加章节', 403)
+      const canManageChapter = me.role === 'admin' || me.role === 'superadmin'
+      if (novel.author_id !== me.id && !canManageChapter) return fail('只能给自己的作品加章节', 403)
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
       const title = typeof body.title === 'string' ? body.title.trim() : ''
@@ -6440,6 +6494,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(novel.id, at, novel.id)
         .run()
+      if (canManageChapter && novel.author_id !== me.id) {
+        await notifyAdminNovelEdit(db, novel.id, novel.author_id, me.id, me.name, `章节「${title}」`)
+      }
       return ok({ id, sort })
     }
 
@@ -6452,7 +6509,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(chapterOrder[1])
         .first<{ author_id: string }>()
       if (!novel) return fail('作品不在了', 404)
-      if (novel.author_id !== me.id) return fail('只能整理自己的作品', 403)
+      const canOrder = me.role === 'admin' || me.role === 'superadmin'
+      if (novel.author_id !== me.id && !canOrder) return fail('只能整理自己的作品', 403)
       const body = await readJson(request)
       if (!body) return fail('请求格式不对')
       const ids = Array.isArray(body.ids)
@@ -6477,6 +6535,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .prepare('UPDATE novels SET updated_at = ? WHERE id = ?')
         .bind(nowIso(), chapterOrder[1])
         .run()
+      if (canOrder && novel.author_id !== me.id) {
+        await notifyAdminNovelEdit(db, chapterOrder[1], novel.author_id, me.id, me.name, '章节顺序')
+      }
       return ok({ count: unique.length })
     }
 
@@ -6648,7 +6709,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(chapterOne[1])
         .first<{ author_id: string }>()
       if (!novel) return fail('作品不在了', 404)
-      if (novel.author_id !== me.id) return fail('只能改自己的作品', 403)
+      const canManageChapter = me.role === 'admin' || me.role === 'superadmin'
+      if (novel.author_id !== me.id && !canManageChapter) return fail('只能改自己的作品', 403)
       const chapter = await db
         .prepare('SELECT * FROM novel_chapters WHERE id = ? AND novel_id = ?')
         .bind(chapterOne[2], chapterOne[1])
@@ -6682,7 +6744,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const changed = content !== chapter.content || title !== chapter.title
       let status = chapter.status
       let reviewNote: string | null = null
-      if (changed) {
+      if (changed && !canManageChapter) {
         const moderation = await getSetting(db, 'novel_moderation', 'on')
         if (chapter.status === 'published' && moderation === 'on') {
           status = 'pending'
@@ -6706,6 +6768,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(chapterOne[1], at, chapterOne[1])
         .run()
+      if (canManageChapter && novel.author_id !== me.id && changed) {
+        const what = [title !== chapter.title ? '章节标题' : '', content !== chapter.content ? '章节正文' : '', sort !== Number(chapter.sort) ? '章节顺序' : '']
+          .filter(Boolean)
+          .join('、')
+        await notifyAdminNovelEdit(db, chapterOne[1], novel.author_id, me.id, me.name, what || '章节内容')
+      }
       return ok({ id: chapter.id, status })
     }
 
@@ -6717,7 +6785,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         .bind(chapterOne[1])
         .first<{ author_id: string }>()
       if (!novel) return fail('作品不在了', 404)
-      if (novel.author_id !== me.id) return fail('只能删自己作品的章节', 403)
+      const canManageChapter = me.role === 'admin' || me.role === 'superadmin'
+      if (novel.author_id !== me.id && !canManageChapter) return fail('只能删自己作品的章节', 403)
+      const deletingChapter = await db
+        .prepare('SELECT title FROM novel_chapters WHERE id = ? AND novel_id = ?')
+        .bind(chapterOne[2], chapterOne[1])
+        .first<{ title: string }>()
       await db
         .prepare('DELETE FROM chapter_comments WHERE chapter_id = ?')
         .bind(chapterOne[2])
@@ -6738,6 +6811,9 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(chapterOne[1], nowIso(), chapterOne[1])
         .run()
+      if (canManageChapter && novel.author_id !== me.id) {
+        await notifyAdminNovelEdit(db, chapterOne[1], novel.author_id, me.id, me.name, `章节「${deletingChapter?.title ?? ''}」`)
+      }
       return ok()
     }
 

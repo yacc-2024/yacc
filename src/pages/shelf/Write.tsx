@@ -19,7 +19,7 @@ import {
   type ShelfDetail,
   type ShelfVisibility,
 } from '../../lib/api'
-import { formatWords, novelCoverUrl, statusText } from '../../lib/shelf'
+import { formatWords, novelCoverUrl, statusText, SHELF_CATEGORIES } from '../../lib/shelf'
 import { parseDocx, type DocxChapter } from '../../lib/docx'
 import { ImageCropper } from '../../components/ImageCropper'
 
@@ -41,7 +41,8 @@ type PreviewChapter = DocxChapter & { enabled: boolean }
 
 export function WriteNovel() {
   const { id = '' } = useParams()
-  const { toast, mode } = useApp()
+  const { toast, mode, account } = useApp()
+  const isAdmin = account?.role === 'admin' || account?.role === 'superadmin'
   const navigate = useNavigate()
   const confirm = useConfirm()
 
@@ -53,6 +54,7 @@ export function WriteNovel() {
 
   const [title, setTitle] = useState('')
   const [intro, setIntro] = useState('')
+  const [category, setCategory] = useState('其他')
   const [tagText, setTagText] = useState('')
   const [visibility, setVisibility] = useState<ShelfVisibility>('public')
   const [savingMeta, setSavingMeta] = useState(false)
@@ -99,6 +101,7 @@ export function WriteNovel() {
         setData(res)
         setTitle(res.novel.title)
         setIntro(res.novel.intro)
+        setCategory(res.novel.category || '其他')
         setTagText(res.novel.tags.join('，'))
         setVisibility(res.novel.visibility)
         setError('')
@@ -195,6 +198,7 @@ export function WriteNovel() {
       await api.shelfUpdateNovel(id, {
         title: title.trim(),
         intro: intro.trim(),
+        ...(isAdmin ? { category } : {}),
         tags,
         visibility,
       })
@@ -617,6 +621,25 @@ export function WriteNovel() {
               onChange={(e) => setIntro(e.target.value)}
             />
           </div>
+          {isAdmin ? (
+            <div className="field">
+              <label className="field__label" htmlFor="write-category">
+                书架分类
+              </label>
+              <select
+                id="write-category"
+                className="input"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                {SHELF_CATEGORIES.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <div className="field">
             <label className="field__label" htmlFor="write-tags">
               标签
@@ -650,7 +673,7 @@ export function WriteNovel() {
             >
               {savingMeta ? '保存中…' : '保存信息'}
             </button>
-            {moderation === 'on' && reviewMode === 'chapter' ? (
+            {isAdmin ? null : moderation === 'on' && reviewMode === 'chapter' ? (
               <span className="t-caption faint">逐章提交</span>
             ) : (
               <button
@@ -726,7 +749,8 @@ export function WriteNovel() {
                     </span>
                   </button>
                   <div className="shelf-chapter__ops">
-                    {chapter.status !== 'published' &&
+                    {!isAdmin &&
+                    chapter.status !== 'published' &&
                     (moderation === 'off' || reviewMode === 'chapter') ? (
                       <button
                         type="button"

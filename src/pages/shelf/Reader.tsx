@@ -34,11 +34,10 @@ import {
 } from '../../lib/shelf'
 import { relativeDay } from '../../lib/format'
 import { useBookshelfVote } from '../../hooks/useBookshelfVote'
-import { useIsTablet, useMediaQuery } from '../../hooks/useMediaQuery'
+import { useIsTablet } from '../../hooks/useMediaQuery'
 import { CommentImage, CommentImagePicker } from '../../components/CommentImage'
 
 const PAGE_GAP = 0
-const SPREAD_GAP = 40
 
 const THEMES: Array<{ value: ReaderTheme; label: string }> = [
   { value: 'paper', label: '纸白' },
@@ -85,7 +84,6 @@ export function Reader() {
   const { id = '', chapterId = '' } = useParams()
   const { account, mode: appMode, toast } = useApp()
   const isTablet = useIsTablet()
-  const useSpread = useMediaQuery('(orientation: landscape) and (min-width: 900px)')
   const navigate = useNavigate()
 
   const [chapter, setChapter] = useState<ShelfChapterDetail | null>(null)
@@ -210,20 +208,12 @@ export function Reader() {
       const clip = clipRef.current
       const flow = flowRef.current
       if (!clip || !flow) return
-      const contentWidth = clip.clientWidth - settings.pagePadding * 2
-      const width = Math.max(
-        200,
-        useSpread ? Math.floor((contentWidth - SPREAD_GAP) / 2) : contentWidth,
-      )
-      const gap = useSpread ? SPREAD_GAP : PAGE_GAP
+      const width = Math.max(200, clip.clientWidth - settings.pagePadding * 2)
       setPageWidth(width)
       const total = flow.scrollWidth
-      const count = Math.max(1, Math.round((total + gap) / (width + gap)))
+      const count = Math.max(1, Math.round((total + PAGE_GAP) / (width + PAGE_GAP)))
       setPages(count)
-      setPage((prev) => {
-        const next = Math.min(prev, count - 1)
-        return useSpread ? Math.floor(next / 2) * 2 : next
-      })
+      setPage((prev) => Math.min(prev, count - 1))
     }
     const timer = window.setTimeout(measure, 80)
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
@@ -244,7 +234,6 @@ export function Reader() {
     settings.paragraphGap,
     settings.indent,
     settings.pagePadding,
-    useSpread,
     pageWidth,
     chapter,
   ])
@@ -264,12 +253,9 @@ export function Reader() {
       if (!chapter || pages <= 1 || restoreRef.current === null) return
       const value = restoreRef.current
       restoreRef.current = null
-      if (value > 0) {
-        const next = Math.min(pages - 1, Math.floor((value / 100) * pages))
-        setPage(useSpread ? Math.floor(next / 2) * 2 : next)
-      }
+      if (value > 0) setPage(Math.min(pages - 1, Math.floor((value / 100) * pages)))
     }
-  }, [settings.mode, chapter, pages, useSpread])
+  }, [settings.mode, chapter, pages])
 
   useEffect(() => {
     if (settings.mode !== 'page' || pages <= 1) return
@@ -292,8 +278,7 @@ export function Reader() {
   const turnPage = useCallback(
     (delta: number): boolean => {
       if (settings.mode !== 'page') return false
-      const step = useSpread ? 2 : 1
-      if (delta > 0 && page + step >= pages) {
+      if (delta > 0 && page >= pages - 1) {
         goChapter(chapter?.nextId ?? null)
         return true
       }
@@ -302,24 +287,19 @@ export function Reader() {
         return true
       }
       const oldHtml = flowRef.current?.innerHTML ?? ''
-      const side = useSpread ? (delta > 0 ? 'right' : 'left') : 'full'
-      const overlayPage = useSpread && delta > 0 ? page + 1 : page
-      setPage((prev) => {
-        const next = Math.max(0, Math.min(pages - 1, prev + delta * step))
-        return useSpread ? Math.floor(next / 2) * 2 : next
-      })
+      setPage((prev) => Math.max(0, Math.min(pages - 1, prev + delta)))
       setPageTurn({
         key: Date.now(),
         direction: delta > 0 ? 1 : -1,
-        page: overlayPage,
-        side,
+        page,
+        side: delta > 0 ? 'right' : 'left',
         html: oldHtml,
       })
       if (pageTurnTimer.current) window.clearTimeout(pageTurnTimer.current)
       pageTurnTimer.current = window.setTimeout(() => setPageTurn(null), 430)
       return true
     },
-    [settings.mode, page, pages, chapter, goChapter, useSpread],
+    [settings.mode, page, pages, chapter, goChapter],
   )
 
   useEffect(() => {
@@ -458,11 +438,9 @@ export function Reader() {
     setSettings({ ...DEFAULT_READER })
   }
 
-  const pageGap = useSpread ? SPREAD_GAP : PAGE_GAP
-  const flowWidth = useSpread ? pageWidth * 2 + SPREAD_GAP : pageWidth
-  const pageLabel = useSpread
-    ? `${page + 1}–${Math.min(page + 2, pages)} / ${pages}`
-    : `${page + 1} / ${pages}`
+  const pageGap = PAGE_GAP
+  const flowWidth = pageWidth
+  const pageLabel = `${page + 1} / ${pages}`
 
   const style = {
     fontFamily: FONT_STACKS[settings.fontFamily],
@@ -552,7 +530,7 @@ export function Reader() {
 
   return (
     <div
-      className={`reader reader--${settings.theme} reader--${settings.mode} reader--font-${settings.fontFamily}${isTablet ? ' reader--tablet' : ''}${useSpread ? ' reader--spread' : ''}`}
+      className={`reader reader--${settings.theme} reader--${settings.mode} reader--font-${settings.fontFamily}${isTablet ? ' reader--tablet' : ''}`}
       style={style}
       data-no-refresh
     >
@@ -618,7 +596,10 @@ export function Reader() {
                     columnWidth: pageWidth ? `${pageWidth}px` : undefined,
                     columnGap: `${pageGap}px`,
                     width: pageWidth ? `${flowWidth}px` : '100%',
-                    transform: `translateX(-${pageTurn.page * (pageWidth + pageGap)}px)`,
+                    transform: `translateX(-${
+                      pageTurn.page * (pageWidth + pageGap) +
+                      (pageTurn.side === 'right' ? pageWidth / 2 : 0)
+                    }px)`,
                   }}
                   dangerouslySetInnerHTML={{ __html: pageTurn.html }}
                 />
