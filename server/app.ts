@@ -219,6 +219,8 @@ const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
 const SCHEMA_VERSION = '2026-12-18c'
+const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
+const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
 function ensureSchema(db: DB, createSuper = true): Promise<void> {
   let promise = schemas.get(db)
@@ -227,22 +229,44 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       .map((s) => s.trim())
       .filter(Boolean)
     promise = (async () => {
-      for (const sql of statements) {
-        await db.prepare(sql).run()
+      // 先确认数据库版本：已经升级过的库不再在冷启动时跑上百条 CREATE TABLE
+      let mark: { value?: string } | null = null
+      try {
+        mark = await db
+          .prepare("SELECT value FROM settings WHERE key = 'schema_version'")
+          .first<{ value: string }>()
+      } catch {
+        // 新库还没有 settings 表，继续执行完整建表
       }
-
-      // 结构已经升级过：跳过后面几十条 ALTER，冷启动秒开
-      const mark = await db
-        .prepare("SELECT value FROM settings WHERE key = 'schema_version'")
-        .first<{ value: string }>()
       if (mark?.value === SCHEMA_VERSION) {
         await ensureSuperadmin(db, createSuper)
-        // 每次启动都校准更新日志
         await ensureChangelogSeed(db)
-        await repairSystemMessageTargets(db)
-        await repairFollowNotifications(db)
-        await repairShadowFollows(db)
+        const repairMark = await db
+          .prepare('SELECT value FROM settings WHERE key = ?')
+          .bind(STARTUP_REPAIR_KEY)
+          .first<{ value: string }>()
+        if (repairMark?.value !== STARTUP_REPAIR_VERSION) {
+          await repairSystemMessageTargets(db)
+          await repairFollowNotifications(db)
+          await repairShadowFollows(db)
+          await db
+            .prepare(
+              `INSERT INTO settings (key, value) VALUES (?, ?)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+            )
+            .bind(STARTUP_REPAIR_KEY, STARTUP_REPAIR_VERSION)
+            .run()
+        }
         return
+      }
+
+      try {
+        // D1 / 本地 SQLite 都支持一次执行多条建表语句，减少冷启动的数据库往返
+        await db.exec(SCHEMA_SQL)
+      } catch {
+        for (const sql of statements) {
+          await db.prepare(sql).run()
+        }
       }
 
       // 老库补列：新库这两条会报「duplicate column」，忽略
@@ -329,6 +353,13 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await repairSystemMessageTargets(db)
       await repairFollowNotifications(db)
       await repairShadowFollows(db)
+      await db
+        .prepare(
+          `INSERT INTO settings (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        )
+        .bind(STARTUP_REPAIR_KEY, STARTUP_REPAIR_VERSION)
+        .run()
       await ensureStoreSeed(db)
       await ensureIdentityTitles(db)
       await db
@@ -1360,7 +1391,13 @@ const CHANGELOG_SEED = [
  * 已经存在的版本以线上为准，不覆盖。
  */
 export async function ensureChangelogSeed(db: DB): Promise<void> {
-  // 每次都校验一次：发现线上日志和标准清单不一致就自动修正
+  // 冷启动频繁时不必每次都把整份内容文档解析一遍；标准清单版本变化时才重跑
+  const revision = CHANGELOG_CANON[0]?.version ?? '1'
+  const mark = await db
+    .prepare('SELECT value FROM settings WHERE key = ?')
+    .bind(CHANGELOG_KEY)
+    .first<{ value: string }>()
+  if (mark?.value === revision) return
 
   const latest = await db
     .prepare('SELECT version, content FROM documents ORDER BY version DESC LIMIT 1')
@@ -1482,7 +1519,7 @@ export async function ensureChangelogSeed(db: DB): Promise<void> {
     .prepare(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     )
-    .bind(CHANGELOG_KEY, '1')
+    .bind(CHANGELOG_KEY, revision)
     .run()
 }
 
@@ -7469,7 +7506,12 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         )
         .bind(status)
         .all<NovelRow>()
-      return ok({ novels: rows.map(shapeNovel) })
+      return ok({
+        novels: rows.map(shapeNovel).map((novel) => ({
+          ...novel,
+          avatar: novel.avatar?.startsWith('data:') ? null : novel.avatar,
+        })),
+      })
     }
 
     // 管理员审核时修改整本 / 章节文字内容
@@ -8006,7 +8048,8 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           id: r.id,
           uid: formatUid(r.uid as number | null),
           name: r.name,
-          avatar: (r.avatar as string | null) ?? null,
+          // 头像可能是 data URL，管理列表不需要完整图片；否则 500 个用户会很慢
+          avatar: (r.avatar as string | null)?.startsWith('data:') ? null : ((r.avatar as string | null) ?? null),
           role: r.role,
           verified: r.verified === 1,
           novelReviewExempt: Number(r.novel_review_exempt ?? 0) === 1,
