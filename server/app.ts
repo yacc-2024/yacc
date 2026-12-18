@@ -734,6 +734,14 @@ const GUEST_MIGRATION_KEY = 'migrate:guest-uid-v3'
 /** 1.1.x 的正式更新日志（以此为准，覆盖旧数据） */
 const CHANGELOG_CANON = [
   {
+    version: '1.1.28',
+    date: '2026-12-18',
+    items: [
+      '平板横屏翻页改为左右双页书本式翻页，修复翻页时相邻页文字漏出',
+      '自动翻页在打开阅读设置时暂停；章节末尾可直接进入上一章、下一章',
+    ],
+  },
+  {
     version: '1.1.27',
     date: '2026-12-18',
     items: [

@@ -7853,3 +7853,38 @@ html[data-legacy="1"] .app {
   color: var(--text-3);
   opacity: 0.4;
 }
+
+/* 平板横屏 / 宽屏：书本式左右两页 */
+.reader--spread .reader__page {
+  position: relative;
+}
+
+.reader--spread .reader__page::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 30px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(0, 0, 0, 0.1),
+    rgba(0, 0, 0, 0.18),
+    rgba(0, 0, 0, 0.1),
+    transparent
+  );
+}
+
+.reader__turn-layer--left {
+  left: var(--reader-side-pad, 24px);
+  right: calc(50% + 20px);
+}
+
+.reader__turn-layer--right {
+  left: calc(50% + 20px);
+  right: var(--reader-side-pad, 24px);
+}
