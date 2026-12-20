@@ -2184,6 +2184,26 @@ describe('书架 x票与投票活动（v1.1.25）', () => {
     expect(inbox.body.data.notifications.some((n: { type: string }) => n.type === 'edit')).toBe(true)
   })
 
+  it('管理员用户列表只返回头像标记，头像分批接口补载 data URL', async () => {
+    const admin = await bootstrapAdmin()
+    const user = await makeVoter(admin, '头像用户')
+    await env.db
+      .prepare('UPDATE users SET avatar = ? WHERE id = ?')
+      .bind('data:image/png;base64,AAAA', user.id)
+      .run()
+    const list = await call('GET', '/admin/users', undefined, admin)
+    const row = list.body.data.users.find((u: { id: string }) => u.id === user.id)
+    expect(row.avatar).toBeNull()
+    expect(row.hasInlineAvatar).toBe(true)
+    const avatars = await call(
+      'GET',
+      `/admin/user-avatars?ids=${encodeURIComponent(user.id)}`,
+      undefined,
+      admin,
+    )
+    expect(avatars.body.data.avatars[user.id]).toBe('data:image/png;base64,AAAA')
+  })
+
   it('管理员可以给单个创作者免除书架审核', async () => {
     const admin = await bootstrapAdmin()
     const user = await makeVoter(admin, '免审作者')

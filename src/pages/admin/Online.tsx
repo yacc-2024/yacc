@@ -830,6 +830,7 @@ interface AdminUser {
   role: string
   verified: boolean
   novelReviewExempt: boolean
+  hasInlineAvatar?: boolean
   label: string
   titles: string[]
   memberId: string | null
@@ -856,6 +857,7 @@ export function UsersPanel() {
   const askBulkDelete = useBulkDelete()
   const [bulkBusy, setBulkBusy] = useState(false)
   const [users, setUsers] = useState<AdminUser[]>([])
+  const [avatarMap, setAvatarMap] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
 
   const filtered = users.filter((u) => {
@@ -887,6 +889,31 @@ export function UsersPanel() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // 首屏先显示 URL 头像 / 姓名首字；进入页面后再分批补载 data URL 头像
+  useEffect(() => {
+    let cancelled = false
+    const pending = users
+      .filter((u) => u.hasInlineAvatar && !avatarMap[u.id])
+      .map((u) => u.id)
+    if (pending.length === 0) return
+    void (async () => {
+      for (let i = 0; i < pending.length; i += 8) {
+        try {
+          const res = await api.admin.userAvatars(pending.slice(i, i + 8))
+          if (cancelled) return
+          if (Object.keys(res.avatars).length > 0) {
+            setAvatarMap((prev) => ({ ...prev, ...res.avatars }))
+          }
+        } catch {
+          /* 头像补载失败不影响账号管理 */
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [users, avatarMap])
 
   if (mode !== 'online') {
     return (
@@ -979,7 +1006,7 @@ export function UsersPanel() {
                   style={{ background: 'none', border: 0, textAlign: 'left' }}
                   onClick={() => (bulk.selecting ? bulk.toggle(u.id) : setEditing(u))}
                 >
-                <Avatar name={u.name} src={u.avatar} size={32} />
+                <Avatar name={u.name} src={u.avatar || avatarMap[u.id] || null} size={32} />
                 <span className="grow" style={{ textAlign: 'left', minWidth: 0 }}>
                   <span className="list__title clamp-1" style={{ display: 'block' }}>
                     {u.name}

@@ -1874,6 +1874,7 @@ export const api = {
           role: string
           verified: boolean
           novelReviewExempt?: boolean
+          hasInlineAvatar?: boolean
           label: string
           titles: string[]
           perms: string[]
@@ -1888,6 +1889,11 @@ export const api = {
           createdAt: string
         }>
       }>('/admin/users'),
+
+    userAvatars: (ids: string[]) =>
+      call<{ avatars: Record<string, string> }>(
+        `/admin/user-avatars?ids=${encodeURIComponent(ids.join(','))}`,
+      ),
 
     setVerified: (id: string, verified: boolean) =>
       call<Record<string, never>>(`/admin/users/${id}`, {

@@ -8053,6 +8053,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           role: r.role,
           verified: r.verified === 1,
           novelReviewExempt: Number(r.novel_review_exempt ?? 0) === 1,
+          hasInlineAvatar: Boolean((r.avatar as string | null)?.startsWith('data:')),
           label: (r.title as string | null) || describeUid(r.uid as number | null).label,
           perms: parsePerms(r.perms as string | null),
           badgeStyle: (r.badge_style as string | null) ?? null,
@@ -8093,6 +8094,26 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           createdAt: r.created_at,
         })),
       })
+    }
+
+    if (path === '/admin/user-avatars' && method === 'GET') {
+      const denied = need('users:view')
+      if (denied) return denied
+      const ids = (url.searchParams.get('ids') ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => /^[a-z0-9]{1,40}$/.test(id))
+        .slice(0, 40)
+      if (ids.length === 0) return ok({ avatars: {} })
+      const rows = await db
+        .prepare(`SELECT id, avatar FROM users WHERE id IN (${ids.map(() => '?').join(',')})`)
+        .bind(...ids)
+        .all<{ id: string; avatar: string | null }>()
+      const avatars: Record<string, string> = {}
+      for (const row of rows) {
+        if (row.avatar?.startsWith('data:')) avatars[row.id] = row.avatar
+      }
+      return ok({ avatars })
     }
 
     const patchUser = /^\/admin\/users\/([a-z0-9]+)$/.exec(path)
