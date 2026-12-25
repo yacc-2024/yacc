@@ -1,0 +1,1876 @@
+/**
+ * 灵宠养成游戏：「抽灵宠 → 养灵宠 → 灵宠对战 → 战力榜 / 封神榜」
+ *
+ * 所有随机、扣分、冷却、对战结算都在这里（服务端）判定，前端只负责展示。
+ * 数值配置以 JSON 存在 settings 表（key = pet_config），管理员后台可改；
+ * 缺省字段用 DEFAULT_PET_CONFIG 补齐。
+ */
+import type { DB } from './db'
+import { randomHex } from './crypto'
+import { formatUid } from './uid'
+import { pickStorage } from './storage'
+import { PET_SPECIES_SEED, PET_SPECIES_SEED_VERSION } from './petSpeciesSeed'
+
+/* ---------------- 基础类型 ---------------- */
+
+export type PetRarity = 'common' | 'rare' | 'epic' | 'legend' | 'collection'
+export type PetElement = 'metal' | 'wood' | 'water' | 'fire' | 'earth' | 'light' | 'dark'
+export type PetMood = 'great' | 'good' | 'normal' | 'bad' | 'awful'
+export type PetForm = 'infant' | 'adult' | 'complete' | 'super' | 'demi' | 'full' | 'over'
+
+const RARITIES: PetRarity[] = ['common', 'rare', 'epic', 'legend', 'collection']
+const ELEMENTS: PetElement[] = ['metal', 'wood', 'water', 'fire', 'earth', 'light', 'dark']
+const MOODS: PetMood[] = ['great', 'good', 'normal', 'bad', 'awful']
+
+const FORM_ORDER: PetForm[] = ['infant', 'adult', 'complete', 'super', 'demi', 'full', 'over']
+
+/* ---------------- 配置 ---------------- */
+
+interface StatRange {
+  atk: [number, number]
+  def: [number, number]
+  hp: [number, number]
+  intel: [number, number]
+}
+
+export interface PetConfig {
+  gacha: {
+    singleCost: number
+    tenCost: number
+    rates: Record<PetRarity, number>
+    tenPity: PetRarity | null
+  }
+  level: {
+    expPerLevel: number
+    caps: Record<PetRarity, number>
+    growthRate: number
+    /** 第一只灵宠到几级开放灵宠小窝 */
+    roomOpenLevel: number
+  }
+  forms: { adult: number; complete: number; super: number; demi: number; full: number; over: number }
+  stats: { initialRanges: Record<PetRarity, StatRange> }
+  power: { hpWeight: number; intelWeight: number }
+  elements: { counterBonus: number; cycle: PetElement[]; opposed: PetElement[] }
+  actions: {
+    meditate: { energy: number; cooldownSec: number; intelMin: number; intelMax: number; expMul: number }
+    train: { energy: number; cooldownSec: number; atkMin: number; atkMax: number; expMul: number }
+    explore: { energy: number; cooldownSec: number; expMul: number }
+  }
+  exploreEvents: Array<{ kind: string; chance: number }>
+  energy: { initial: number }
+  mood: {
+    weights: Record<PetMood, number>
+    multipliers: Record<PetMood, number>
+  }
+  slots: { max: number; unlockCost: number[] }
+  battle: {
+    dailyLimit: number
+    sameOpponentPerDay: number
+    maxRounds: number
+    defenseFactor: number
+    randMin: number
+    randMax: number
+    winExpMul: number
+    winPoints: number
+  }
+  deify: { minLevel: number; minPower: number }
+  starter: { free: boolean }
+  quests: Array<{ key: string; exp: number; need?: number }>
+  naming: { maxLength: number }
+}
+
+export const DEFAULT_PET_CONFIG: PetConfig = {
+  gacha: {
+    singleCost: 20,
+    tenCost: 180,
+    rates: { common: 0.5, rare: 0.25, epic: 0.15, legend: 0.075, collection: 0.025 },
+    tenPity: 'epic',
+  },
+  level: {
+    expPerLevel: 100,
+    caps: { common: 150, rare: 280, epic: 520, legend: 1314, collection: 0 },
+    growthRate: 0.002,
+    roomOpenLevel: 10,
+  },
+  forms: { adult: 120, complete: 520, super: 1000, demi: 1314, full: 1520, over: 2778 },
+  stats: {
+    initialRanges: {
+      common: { atk: [100, 1100], def: [100, 900], hp: [500, 13000], intel: [50, 400] },
+      rare: { atk: [2000, 4400], def: [1500, 4000], hp: [12000, 70000], intel: [1112, 2300] },
+      epic: { atk: [5500, 7500], def: [4000, 5500], hp: [90000, 130000], intel: [3400, 4000] },
+      legend: { atk: [16000, 25000], def: [12000, 18000], hp: [250000, 600000], intel: [6000, 14000] },
+      collection: { atk: [40000, 72000], def: [30000, 55000], hp: [900000, 2000000], intel: [20000, 50000] },
+    },
+  },
+  power: { hpWeight: 0.05, intelWeight: 0.5 },
+  elements: { counterBonus: 0.1, cycle: ['metal', 'wood', 'earth', 'water', 'fire'], opposed: ['light', 'dark'] },
+  actions: {
+    meditate: { energy: 10, cooldownSec: 600, intelMin: 1, intelMax: 3, expMul: 10 },
+    train: { energy: 15, cooldownSec: 600, atkMin: 1, atkMax: 2, expMul: 10 },
+    explore: { energy: 20, cooldownSec: 3600, expMul: 15 },
+  },
+  exploreEvents: [
+    { kind: 'nothing', chance: 0.7 },
+    { kind: 'find', chance: 0.2 },
+    { kind: 'mishap', chance: 0.08 },
+    { kind: 'boon', chance: 0.02 },
+  ],
+  energy: { initial: 100 },
+  mood: {
+    weights: { great: 0.15, good: 0.35, normal: 0.3, bad: 0.15, awful: 0.05 },
+    multipliers: { great: 1.15, good: 1.08, normal: 1, bad: 0.92, awful: 0.85 },
+  },
+  slots: { max: 10, unlockCost: [0, 0, 100, 200, 300, 400, 500, 600, 800, 950, 1100] },
+  battle: {
+    dailyLimit: 5,
+    sameOpponentPerDay: 1,
+    maxRounds: 50,
+    defenseFactor: 0.5,
+    randMin: 0.9,
+    randMax: 1.1,
+    winExpMul: 10,
+    winPoints: 2,
+  },
+  deify: { minLevel: 1000, minPower: 1888888 },
+  starter: { free: true },
+  quests: [
+    { key: 'starter', exp: 300 },
+    { key: 'meditate', exp: 500, need: 2 },
+    { key: 'train', exp: 500, need: 2 },
+    { key: 'explore', exp: 700, need: 2 },
+    { key: 'view_power_rank', exp: 200 },
+    { key: 'view_deify_rank', exp: 200 },
+    { key: 'first_battle', exp: 2100 },
+  ],
+  naming: { maxLength: 12 },
+}
+
+/* ---------------- 小工具 ---------------- */
+
+const nowIso = () => new Date().toISOString()
+
+/** 北京时间的日期键（每天 0 点重置精力 / 心情） */
+function dayKey(): string {
+  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+}
+
+/** 北京时间「今天 0 点」对应的 UTC ISO 字符串（用于按天统计对战次数） */
+function dayStartIso(): string {
+  const key = dayKey()
+  return new Date(`${key}T00:00:00+08:00`).toISOString()
+}
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  })
+}
+
+const ok = (data: unknown = {}) => jsonResponse({ ok: true, data })
+const fail = (error: string, status = 400) => jsonResponse({ ok: false, error }, status)
+
+async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const text = await request.text()
+    if (!text) return {}
+    const parsed = JSON.parse(text)
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 把补丁深合并进默认配置；数组整体替换 */
+function deepMerge<T>(base: T, patch: unknown): T {
+  if (!isPlainObject(base) || !isPlainObject(patch)) {
+    return (patch === undefined ? base : patch) as T
+  }
+  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue
+    const prev = (base as Record<string, unknown>)[key]
+    out[key] = isPlainObject(prev) && isPlainObject(value) ? deepMerge(prev, value) : value
+  }
+  return out as T
+}
+
+export async function getPetConfig(db: DB): Promise<PetConfig> {
+  const row = await db
+    .prepare('SELECT value FROM settings WHERE key = ?')
+    .bind('pet_config')
+    .first<{ value: string }>()
+  if (!row?.value) return DEFAULT_PET_CONFIG
+  try {
+    return deepMerge(DEFAULT_PET_CONFIG, JSON.parse(row.value))
+  } catch {
+    return DEFAULT_PET_CONFIG
+  }
+}
+
+async function savePetConfig(db: DB, config: PetConfig): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    )
+    .bind('pet_config', JSON.stringify(config))
+    .run()
+}
+
+/* ---------------- 随机 ---------------- */
+
+function randomInt(min: number, max: number): number {
+  const lo = Math.ceil(Math.min(min, max))
+  const hi = Math.floor(Math.max(min, max))
+  if (hi <= lo) return lo
+  const span = hi - lo + 1
+  const limit = Math.floor(0x1_0000_0000 / span) * span
+  const buf = new Uint32Array(1)
+  for (;;) {
+    crypto.getRandomValues(buf)
+    if (buf[0] < limit) return lo + (buf[0] % span)
+  }
+}
+
+function randomFloat(): number {
+  const buf = new Uint32Array(1)
+  crypto.getRandomValues(buf)
+  return buf[0] / 0x1_0000_0000
+}
+
+function pickWeighted<K extends string>(weights: Record<K, number>): K {
+  const keys = (Object.keys(weights) as K[]).filter((k) => weights[k] > 0)
+  const total = keys.reduce((sum, k) => sum + weights[k], 0)
+  let roll = randomFloat() * total
+  for (const key of keys) {
+    roll -= weights[key]
+    if (roll < 0) return key
+  }
+  return keys[keys.length - 1] ?? (Object.keys(weights)[0] as K)
+}
+
+function rollRarity(cfg: PetConfig): PetRarity {
+  return pickWeighted(cfg.gacha.rates)
+}
+
+/** 从 min 起的级别里按相对权重抽一个（十连保底用） */
+function rollRarityAtLeast(min: PetRarity, cfg: PetConfig): PetRarity {
+  const start = RARITIES.indexOf(min)
+  const weights = {} as Record<PetRarity, number>
+  for (const r of RARITIES) weights[r] = RARITIES.indexOf(r) >= start ? cfg.gacha.rates[r] : 0
+  return pickWeighted(weights)
+}
+
+function rollMood(cfg: PetConfig): PetMood {
+  return pickWeighted(cfg.mood.weights)
+}
+
+/* ---------------- 数值 ---------------- */
+
+function round(n: number): number {
+  return Math.round(n)
+}
+
+export function powerOf(
+  stats: { atk: number; def: number; hp: number; intel: number },
+  cfg: PetConfig,
+): number {
+  return round(
+    Math.sqrt(Math.max(0, stats.atk) * Math.max(0, stats.def)) +
+      stats.hp * cfg.power.hpWeight +
+      stats.intel * cfg.power.intelWeight,
+  )
+}
+
+export function formOf(level: number, rarity: PetRarity, cfg: PetConfig): PetForm {
+  const f = cfg.forms
+  if (rarity === 'collection' && level >= f.over) return 'over'
+  if (rarity === 'collection' && level >= f.full) return 'full'
+  if (level >= f.demi) return 'demi'
+  if (level >= f.super && (rarity === 'legend' || rarity === 'collection')) return 'super'
+  if (level >= f.complete) return 'complete'
+  if (level >= f.adult) return 'adult'
+  return 'infant'
+}
+
+function formRank(form: PetForm): number {
+  return FORM_ORDER.indexOf(form)
+}
+
+export function expNeeded(level: number, cfg: PetConfig): number {
+  return level * cfg.level.expPerLevel
+}
+
+/* ---------------- 行 + 视图 ---------------- */
+
+interface PetRow {
+  id: string
+  owner_id: string
+  species_id: string | null
+  name: string
+  gender: string
+  element: string
+  rarity: string
+  level: number
+  exp: number
+  atk: number
+  def: number
+  hp: number
+  intel: number
+  energy: number
+  energy_max: number
+  mood: string
+  status: string
+  power: number
+  base_atk: number
+  base_def: number
+  base_hp: number
+  base_intel: number
+  deified_at: string | null
+  artifact: string | null
+  talents: string
+  shown: number
+  daily_date: string | null
+  created_at: string
+  updated_at: string
+}
+
+/* ---------------- 品种（外观） ---------------- */
+
+export interface PetSpeciesRow {
+  id: string
+  name: string
+  image_key: string | null
+  image_url: string | null
+  rarity: string | null
+  description: string
+  active: number
+  sort: number
+  created_at: string
+  updated_at: string
+}
+
+type SpeciesMap = Map<string, PetSpeciesRow>
+
+async function loadSpeciesMap(db: DB): Promise<SpeciesMap> {
+  const rows = await db.prepare('SELECT * FROM pet_species').all<PetSpeciesRow>()
+  return new Map(rows.map((r) => [r.id, r]))
+}
+
+function activeSpeciesList(map: SpeciesMap): PetSpeciesRow[] {
+  return [...map.values()]
+    .filter((s) => s.active === 1)
+    .sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at))
+}
+
+function speciesView(sp: PetSpeciesRow | undefined) {
+  if (!sp) return null
+  return {
+    id: sp.id,
+    name: sp.name,
+    description: sp.description,
+    rarity: sp.rarity,
+    imageUrl: sp.image_key
+      ? `/api/pet-species/${sp.id}/image?v=${encodeURIComponent(sp.updated_at)}`
+      : sp.image_url ?? null,
+  }
+}
+
+function speciesAdminView(sp: PetSpeciesRow) {
+  return {
+    ...speciesView(sp)!,
+    active: sp.active === 1,
+    sort: sp.sort,
+    rarity: sp.rarity,
+    hasImage: Boolean(sp.image_key),
+    createdAt: sp.created_at,
+    updatedAt: sp.updated_at,
+  }
+}
+
+function petView(p: PetRow, cfg: PetConfig, spMap?: SpeciesMap) {
+
+  const cap = cfg.level.caps[p.rarity as PetRarity] ?? 0
+  const atCap = cap > 0 && p.level >= cap
+  return {
+    id: p.id,
+    name: p.name,
+    gender: p.gender,
+    element: p.element,
+    rarity: p.rarity,
+    level: p.level,
+    exp: p.exp,
+    expNext: atCap ? null : expNeeded(p.level, cfg),
+    atk: p.atk,
+    def: p.def,
+    hp: p.hp,
+    intel: p.intel,
+    energy: p.energy,
+    energyMax: p.energy_max,
+    mood: p.mood,
+    status: p.status,
+    power: p.power,
+    form: formOf(p.level, p.rarity as PetRarity, cfg),
+    deifiedAt: p.deified_at,
+    shown: p.shown === 1,
+    createdAt: p.created_at,
+    species: p.species_id
+      ? speciesView(spMap?.get(p.species_id)) ?? {
+          id: p.species_id,
+          name: null,
+          description: '',
+          imageUrl: null,
+        }
+      : null,
+  }
+}
+
+async function petById(db: DB, id: string): Promise<PetRow | null> {
+  return db.prepare('SELECT * FROM pets WHERE id = ?').bind(id).first<PetRow>()
+}
+
+async function countPets(db: DB, userId: string): Promise<number> {
+  const row = await db
+    .prepare('SELECT COUNT(*) AS n FROM pets WHERE owner_id = ?')
+    .bind(userId)
+    .first<{ n: number }>()
+  return Number(row?.n ?? 0)
+}
+
+async function getRoom(
+  db: DB,
+  userId: string,
+): Promise<{ user_id: string; slots_unlocked: number; opened_at: string | null } | null> {
+  return db
+    .prepare('SELECT user_id, slots_unlocked, opened_at FROM pet_rooms WHERE user_id = ?')
+    .bind(userId)
+    .first()
+}
+
+async function slotsFor(db: DB, userId: string): Promise<number> {
+  const room = await getRoom(db, userId)
+  return Number(room?.slots_unlocked ?? 1)
+}
+
+/** 第一只灵宠达到 roomOpenLevel → 开放灵宠小窝，默认解锁 1 格 */
+async function maybeOpenRoom(db: DB, userId: string, cfg: PetConfig): Promise<void> {
+  if (await getRoom(db, userId)) return
+  const first = await db
+    .prepare('SELECT level FROM pets WHERE owner_id = ? ORDER BY created_at ASC, id ASC LIMIT 1')
+    .bind(userId)
+    .first<{ level: number }>()
+  if (!first || Number(first.level) < cfg.level.roomOpenLevel) return
+  await db
+    .prepare(
+      'INSERT OR IGNORE INTO pet_rooms (user_id, slots_unlocked, opened_at, updated_at) VALUES (?, 1, ?, ?)',
+    )
+    .bind(userId, nowIso(), nowIso())
+    .run()
+}
+
+/* ---------------- 每日刷新（精力 + 心情） ---------------- */
+
+async function ensureDaily(db: DB, pet: PetRow, cfg: PetConfig): Promise<PetRow> {
+  const today = dayKey()
+  if (pet.daily_date === today) return pet
+  const mood = rollMood(cfg)
+  const energy = pet.energy_max
+  await db
+    .prepare('UPDATE pets SET energy = ?, mood = ?, daily_date = ?, updated_at = ? WHERE id = ?')
+    .bind(energy, mood, today, nowIso(), pet.id)
+    .run()
+  return { ...pet, energy, mood, daily_date: today }
+}
+
+/* ---------------- 升级 ---------------- */
+
+interface Growable {
+  level: number
+  exp: number
+  atk: number
+  def: number
+  hp: number
+  intel: number
+  energy_max: number
+  base_atk: number
+  base_def: number
+  base_hp: number
+  rarity: string
+}
+
+/** 加经验并处理连续升级（成长随等级升高而变大）。返回升了几级。 */
+function growExp(m: Growable, amount: number, cfg: PetConfig): number {
+  if (amount <= 0) return 0
+  m.exp += amount
+  const cap = cfg.level.caps[m.rarity as PetRarity] ?? 0
+  let levelled = 0
+  for (;;) {
+    if (cap > 0 && m.level >= cap) {
+      m.exp = 0
+      break
+    }
+    const needExp = m.level * cfg.level.expPerLevel
+    if (m.exp < needExp) break
+    m.exp -= needExp
+    const factor = 1 + m.level / 100
+    m.atk += round(m.base_atk * cfg.level.growthRate * factor)
+    m.def += round(m.base_def * cfg.level.growthRate * factor)
+    m.hp += round(m.base_hp * cfg.level.growthRate * factor)
+    m.energy_max += randomInt(1, 2)
+    m.level += 1
+    levelled += 1
+  }
+  return levelled
+}
+
+function maybeDeified(level: number, rarity: PetRarity, power: number, cfg: PetConfig): boolean {
+  if (level < cfg.deify.minLevel) return false
+  if (power < cfg.deify.minPower) return false
+  return formRank(formOf(level, rarity, cfg)) >= formRank('super')
+}
+
+/** 给一只灵宠加经验；会升级、重算战力、检查封神，全部写库。 */
+async function giveExp(db: DB, pet: PetRow, amount: number, cfg: PetConfig): Promise<PetRow> {
+  if (amount <= 0) return pet
+  const m: Growable = { ...pet }
+  growExp(m, amount, cfg)
+  const power = powerOf(m, cfg)
+  let deifiedAt = pet.deified_at
+  if (!deifiedAt && maybeDeified(m.level, m.rarity as PetRarity, power, cfg)) {
+    deifiedAt = nowIso()
+  }
+  const now = nowIso()
+  await db
+    .prepare(
+      `UPDATE pets SET level = ?, exp = ?, atk = ?, def = ?, hp = ?, intel = ?, energy_max = ?,
+         power = ?, deified_at = ?, updated_at = ? WHERE id = ?`,
+    )
+    .bind(m.level, m.exp, m.atk, m.def, m.hp, m.intel, m.energy_max, power, deifiedAt, now, pet.id)
+    .run()
+  await maybeOpenRoom(db, pet.owner_id, cfg)
+  return {
+    ...pet,
+    level: m.level,
+    exp: m.exp,
+    atk: m.atk,
+    def: m.def,
+    hp: m.hp,
+    intel: m.intel,
+    energy_max: m.energy_max,
+    power,
+    deified_at: deifiedAt,
+    updated_at: now,
+  }
+}
+
+/* ---------------- 生成新灵宠 ---------------- */
+
+interface PetSpec {
+  name: string
+  gender: string
+  element: string
+  rarity: string
+  atk: number
+  def: number
+  hp: number
+  intel: number
+  speciesId?: string | null
+}
+
+const NAME_HEADS: Record<string, string[]> = {
+  metal: ['金', '银', '铁', '锋'],
+  wood: ['木', '青', '藤', '叶'],
+  water: ['水', '露', '汐', '澜'],
+  fire: ['火', '焰', '炎', '炽'],
+  earth: ['土', '岩', '砂', '岩'],
+  light: ['光', '曦', '曜', '明'],
+  dark: ['暗', '夜', '影', '幽'],
+}
+const NAME_TAILS = ['灵', '宝', '团', '儿', '兽', '喵', '星', '芽', '露', '尾']
+
+function randomPetName(element: string): string {
+  const heads = NAME_HEADS[element] ?? ['小']
+  return heads[randomInt(0, heads.length - 1)] + NAME_TAILS[randomInt(0, NAME_TAILS.length - 1)]
+}
+
+/**
+ * 按稀有度挑品种：
+ *  - 该级别的专用品种池有货 → 只从里面抽
+ *  - 否则看「不限级别」的品种（rarity 为空）
+ *  - 都没有 → null（退回元素字占位 + 随机名字）
+ */
+function pickSpeciesForRarity(speciesPool: PetSpeciesRow[], rarity: PetRarity): PetSpeciesRow | null {
+  if (speciesPool.length === 0) return null
+  const exact = speciesPool.filter((s) => s.rarity === rarity)
+  if (exact.length > 0) return exact[randomInt(0, exact.length - 1)]
+  const anyRarity = speciesPool.filter((s) => !s.rarity)
+  if (anyRarity.length > 0) return anyRarity[randomInt(0, anyRarity.length - 1)]
+  return null
+}
+
+function rollSpec(cfg: PetConfig, speciesPool: PetSpeciesRow[], minRarity?: PetRarity): PetSpec {
+  const rarity = minRarity ? rollRarityAtLeast(minRarity, cfg) : rollRarity(cfg)
+  const range = cfg.stats.initialRanges[rarity]
+  const element = ELEMENTS[randomInt(0, ELEMENTS.length - 1)]
+  const gender = (['female', 'male', 'neutral'] as const)[randomInt(0, 2)]
+  const species = pickSpeciesForRarity(speciesPool, rarity)
+  return {
+    name: species ? species.name : randomPetName(element),
+    gender,
+    element,
+    rarity,
+    atk: randomInt(range.atk[0], range.atk[1]),
+    def: randomInt(range.def[0], range.def[1]),
+    hp: randomInt(range.hp[0], range.hp[1]),
+    intel: randomInt(range.intel[0], range.intel[1]),
+    speciesId: species?.id ?? null,
+  }
+}
+
+async function insertPet(
+  db: DB,
+  ownerId: string,
+  spec: PetSpec,
+  cfg: PetConfig,
+  opts: { shown?: boolean } = {},
+): Promise<PetRow> {
+  const id = randomHex(8)
+  const now = nowIso()
+  const energyMax = cfg.energy.initial
+  const mood = rollMood(cfg)
+  const power = powerOf(spec, cfg)
+  await db
+    .prepare(
+      `INSERT INTO pets (id, owner_id, species_id, name, gender, element, rarity, level, exp,
+         atk, def, hp, intel, energy, energy_max, mood, status, power,
+         base_atk, base_def, base_hp, base_intel, shown, daily_date, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 'alive', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      id,
+      ownerId,
+      spec.speciesId ?? null,
+      spec.name,
+      spec.gender,
+      spec.element,
+      spec.rarity,
+      spec.atk,
+      spec.def,
+      spec.hp,
+      spec.intel,
+      energyMax,
+      energyMax,
+      mood,
+      power,
+      spec.atk,
+      spec.def,
+      spec.hp,
+      spec.intel,
+      opts.shown ? 1 : 0,
+      dayKey(),
+      now,
+      now,
+    )
+    .run()
+  const row = await petById(db, id)
+  if (!row) throw new Error('灵宠创建失败')
+  return row
+}
+
+/* ---------------- 积分 ---------------- */
+
+async function spendPoints(db: DB, userId: string, cost: number): Promise<boolean> {
+  if (cost <= 0) return true
+  const res = await db
+    .prepare(
+      'UPDATE user_stats SET points = points - ?, updated_at = ? WHERE user_id = ? AND points >= ?',
+    )
+    .bind(cost, nowIso(), userId, cost)
+    .run()
+  return res.changes > 0
+}
+
+async function addPoints(db: DB, userId: string, amount: number): Promise<void> {
+  if (amount <= 0) return
+  await db
+    .prepare(
+      `INSERT INTO user_stats (user_id, points, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET points = points + ?, updated_at = ?`,
+    )
+    .bind(userId, amount, nowIso(), amount, nowIso())
+    .run()
+}
+
+async function addLedger(
+  db: DB,
+  userId: string,
+  delta: number,
+  kind: string,
+  ref: string | null = null,
+): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO pet_point_ledger (id, user_id, delta, kind, ref, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .bind(randomHex(8), userId, delta, kind, ref, nowIso())
+    .run()
+}
+
+async function hasStarter(db: DB, userId: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS x FROM pet_draws WHERE user_id = ? AND kind = 'starter' LIMIT 1")
+    .bind(userId)
+    .first<{ x: number }>()
+  return Boolean(row)
+}
+
+/* ---------------- 新手任务 ---------------- */
+
+async function bumpQuest(db: DB, userId: string, key: string, delta: number, cfg: PetConfig): Promise<void> {
+  const quest = cfg.quests.find((q) => q.key === key)
+  if (!quest) return
+  const need = quest.need ?? 1
+  const row = await db
+    .prepare('SELECT progress, completed_at FROM pet_quests WHERE user_id = ? AND quest_key = ?')
+    .bind(userId, key)
+    .first<{ progress: number; completed_at: string | null }>()
+  if (row?.completed_at) return
+  const nextProgress = Math.min(need, Math.max(Number(row?.progress ?? 0), 0) + delta)
+  await db
+    .prepare(
+      `INSERT INTO pet_quests (user_id, quest_key, progress) VALUES (?, ?, ?)
+       ON CONFLICT(user_id, quest_key) DO UPDATE SET
+         progress = MAX(pet_quests.progress, excluded.progress)`,
+    )
+    .bind(userId, key, nextProgress)
+    .run()
+  if (nextProgress >= need) {
+    const claimed = await db
+      .prepare(
+        'UPDATE pet_quests SET completed_at = ? WHERE user_id = ? AND quest_key = ? AND completed_at IS NULL',
+      )
+      .bind(nowIso(), userId, key)
+      .run()
+    if (claimed.changes > 0 && quest.exp > 0) {
+      const first = await db
+        .prepare('SELECT * FROM pets WHERE owner_id = ? ORDER BY created_at ASC, id ASC LIMIT 1')
+        .bind(userId)
+        .first<PetRow>()
+      if (first) await giveExp(db, first, quest.exp, cfg)
+    }
+  }
+}
+
+async function questView(db: DB, userId: string, cfg: PetConfig) {
+  const rows = await db
+    .prepare('SELECT quest_key, progress, completed_at FROM pet_quests WHERE user_id = ?')
+    .bind(userId)
+    .all<{ quest_key: string; progress: number; completed_at: string | null }>()
+  const map = new Map(rows.map((r) => [r.quest_key, r]))
+  return cfg.quests.map((q) => {
+    const need = q.need ?? 1
+    const row = map.get(q.key)
+    return {
+      key: q.key,
+      exp: q.exp,
+      need,
+      progress: Math.min(need, Number(row?.progress ?? 0)),
+      completed: Boolean(row?.completed_at),
+    }
+  })
+}
+
+/* ---------------- 战斗 ---------------- */
+
+interface BattleSide {
+  id: string
+  name: string
+  level: number
+  atk: number
+  def: number
+  hp: number
+  maxHp: number
+  intel: number
+  element: string
+  power: number
+  rarity: string
+}
+
+interface BattleRound {
+  round: number
+  side: 'attacker' | 'defender'
+  damage: number
+  hpAttacker: number
+  hpDefender: number
+}
+
+function elementMultiplier(attacker: string, defender: string, cfg: PetConfig): number {
+  const cycle = cfg.elements.cycle
+  const i = cycle.indexOf(attacker as PetElement)
+  const j = cycle.indexOf(defender as PetElement)
+  if (i >= 0 && j >= 0 && (i + 1) % cycle.length === j) return 1 + cfg.elements.counterBonus
+  const opp = cfg.elements.opposed
+  if (opp.length === 2) {
+    if ((attacker === opp[0] && defender === opp[1]) || (attacker === opp[1] && defender === opp[0])) {
+      return 1 + cfg.elements.counterBonus
+    }
+  }
+  return 1
+}
+
+function simulateBattle(attacker: BattleSide, defender: BattleSide, cfg: PetConfig) {
+  let hpA = attacker.maxHp
+  let hpD = defender.maxHp
+  const rounds: BattleRound[] = []
+  let first: 'attacker' | 'defender'
+  if (attacker.intel > defender.intel) first = 'attacker'
+  else if (defender.intel > attacker.intel) first = 'defender'
+  else first = randomFloat() < 0.5 ? 'attacker' : 'defender'
+
+  const b = cfg.battle
+  const damageOf = (from: BattleSide, to: BattleSide) => {
+    const raw = from.atk - to.def * b.defenseFactor
+    const mult = elementMultiplier(from.element, to.element, cfg)
+    const roll = b.randMin + randomFloat() * (b.randMax - b.randMin)
+    return Math.max(1, round(raw * mult * roll))
+  }
+
+  let side = first
+  let finished = false
+  for (let round = 1; round <= b.maxRounds && !finished; round += 1) {
+    if (side === 'attacker') {
+      const dmg = damageOf(attacker, defender)
+      hpD -= dmg
+      rounds.push({ round, side: 'attacker', damage: dmg, hpAttacker: Math.max(0, hpA), hpDefender: Math.max(0, hpD) })
+      if (hpD <= 0) finished = true
+    } else {
+      const dmg = damageOf(defender, attacker)
+      hpA -= dmg
+      rounds.push({ round, side: 'defender', damage: dmg, hpAttacker: Math.max(0, hpA), hpDefender: Math.max(0, hpD) })
+      if (hpA <= 0) finished = true
+    }
+    side = side === 'attacker' ? 'defender' : 'attacker'
+  }
+
+  let winnerSide: 'attacker' | 'defender'
+  if (hpD <= 0) winnerSide = 'attacker'
+  else if (hpA <= 0) winnerSide = 'defender'
+  else {
+    const ratioA = hpA / Math.max(1, attacker.maxHp)
+    const ratioD = hpD / Math.max(1, defender.maxHp)
+    if (ratioA > ratioD) winnerSide = 'attacker'
+    else if (ratioD > ratioA) winnerSide = 'defender'
+    else if (attacker.power > defender.power) winnerSide = 'attacker'
+    else if (defender.power > attacker.power) winnerSide = 'defender'
+    else winnerSide = randomFloat() < 0.5 ? 'attacker' : 'defender'
+  }
+
+  return {
+    winnerSide,
+    rounds,
+    firstSide: first,
+    hpAttacker: Math.max(0, hpA),
+    hpDefender: Math.max(0, hpD),
+    maxRounds: b.maxRounds,
+  }
+}
+
+function battleSide(p: PetRow): BattleSide {
+  return {
+    id: p.id,
+    name: p.name,
+    level: p.level,
+    atk: p.atk,
+    def: p.def,
+    hp: p.hp,
+    maxHp: p.hp,
+    intel: p.intel,
+    element: p.element,
+    power: p.power,
+    rarity: p.rarity,
+  }
+}
+
+/* ---------------- 预置品种（400 个） ---------------- */
+
+/** 把 400 个预置品种插进库里（幂等：已有 id 不覆盖，管理员改过的保留） */
+export async function ensurePetSpeciesSeed(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_species_seed'")
+    .first<{ value: string }>()
+  if (mark?.value === PET_SPECIES_SEED_VERSION) return
+
+  const now = nowIso()
+  const chunk = 40
+  for (let i = 0; i < PET_SPECIES_SEED.length; i += chunk) {
+    const rows = PET_SPECIES_SEED.slice(i, i + chunk)
+    const sql = `INSERT OR IGNORE INTO pet_species
+      (id, name, image_url, rarity, description, active, sort, created_at, updated_at)
+      VALUES ${rows.map(() => '(?, ?, ?, ?, ?, 1, ?, ?, ?)').join(', ')}`
+    const binds: (string | number | null)[] = []
+    rows.forEach((sp, idx) => {
+      binds.push(sp.id, sp.name, sp.imageUrl, sp.rarity, sp.description, i + idx, now, now)
+    })
+    await db.prepare(sql).bind(...binds).run()
+  }
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_species_seed', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(PET_SPECIES_SEED_VERSION)
+    .run()
+}
+
+/* ---------------- 配置校验（后台保存时） ---------------- */
+
+function validatePetConfig(cfg: PetConfig): string | null {
+  const sum = RARITIES.reduce((s, r) => s + Number(cfg.gacha.rates[r] ?? 0), 0)
+  if (!(Math.abs(sum - 1) < 0.001)) return '五档概率合计必须等于 100%'
+  for (const r of RARITIES) {
+    if (!Number.isFinite(cfg.gacha.rates[r]) || cfg.gacha.rates[r] < 0) return `${r} 的概率不合法`
+  }
+  if (!(cfg.gacha.singleCost >= 0) || !(cfg.gacha.tenCost >= 0)) return '抽取价格不能为负'
+  if (!(cfg.level.expPerLevel > 0)) return '经验系数必须大于 0'
+  if (!(cfg.level.growthRate >= 0)) return '成长系数不能为负'
+  if (!(cfg.battle.maxRounds > 0)) return '最大回合数必须大于 0'
+  if (!(cfg.battle.dailyLimit >= 0)) return '每日对战次数不能为负'
+  if (!(cfg.deify.minLevel >= 1) || !(cfg.deify.minPower >= 0)) return '封神门槛不合法'
+  if (!(cfg.slots.max >= 1)) return '小窝格数不合法'
+  if (!Array.isArray(cfg.slots.unlockCost) || cfg.slots.unlockCost.length < cfg.slots.max + 1) {
+    return '扩位价格表长度不够'
+  }
+  if (!(cfg.naming.maxLength >= 1)) return '昵称长度不合法'
+  return null
+}
+
+/* ---------------- 路由 ---------------- */
+
+export interface PetActor {
+  id: string
+  name: string
+  uid?: number | null
+  verified: boolean
+  role: string
+  perms: string[]
+}
+
+export interface PetRouteInput {
+  db: DB
+  me: PetActor | null
+  path: string
+  method: string
+  url: URL
+  request: Request
+}
+
+export async function handlePetRoutes(input: PetRouteInput): Promise<Response | null> {
+  const { db, me, path, method, url, request } = input
+  if (
+    !path.startsWith('/pets') &&
+    !path.startsWith('/admin/pets') &&
+    !path.startsWith('/pet-species') &&
+    !path.startsWith('/admin/pet-species')
+  ) {
+    return null
+  }
+
+  const cfg = await getPetConfig(db)
+  const spMap = await loadSpeciesMap(db)
+  const speciesPool = activeSpeciesList(spMap)
+
+  const needLogin = (): Response | null => (me ? null : fail('未登录', 401))
+  const needVerified = (): Response | null => {
+    if (!me) return fail('未登录', 401)
+    if (!me.verified) return fail('只有认证成员才能玩灵宠', 403)
+    return null
+  }
+  const isAdmin = Boolean(me && (me.role === 'admin' || me.role === 'superadmin'))
+
+  /* ----- 公开：榜单 ----- */
+
+  if (path === '/pets/leaderboard' && method === 'GET') {
+    const scope = url.searchParams.get('scope') === 'deify' ? 'deify' : 'power'
+    type BoardRow = PetRow & { owner_name: string; owner_uid: number | null }
+    const rows =
+      scope === 'power'
+        ? await db
+            .prepare(
+              `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
+               FROM pets p JOIN users u ON u.id = p.owner_id
+               ORDER BY p.power DESC, p.level DESC, p.created_at ASC LIMIT 10`,
+            )
+            .all<BoardRow>()
+        : await db
+            .prepare(
+              `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
+               FROM pets p JOIN users u ON u.id = p.owner_id
+               WHERE p.deified_at IS NOT NULL
+               ORDER BY p.deified_at ASC LIMIT 100`,
+            )
+            .all<BoardRow>()
+    if (me && me.verified) {
+      await bumpQuest(db, me.id, scope === 'power' ? 'view_power_rank' : 'view_deify_rank', 1, cfg)
+    }
+    return ok({
+      scope,
+      items: rows.map((r, i) => ({
+        rank: i + 1,
+        ...petView(r, cfg, spMap),
+        owner: { name: r.owner_name, uid: formatUid(r.owner_uid) },
+      })),
+    })
+  }
+
+  /* ----- 公开：某人主页展示的灵宠 ----- */
+
+  const profileMatch = /^\/pets\/profile\/(\d{1,6})$/.exec(path)
+  if (profileMatch && method === 'GET') {
+    const raw = Number(profileMatch[1])
+    const owner = await db
+      .prepare('SELECT id, name, uid, verified FROM users WHERE uid = ?')
+      .bind(raw)
+      .first<{ id: string; name: string; uid: number | null; verified: number }>()
+    if (!owner) return fail('找不到这个账号', 404)
+    const shown = await db
+      .prepare('SELECT * FROM pets WHERE owner_id = ? AND shown = 1 LIMIT 1')
+      .bind(owner.id)
+      .first<PetRow>()
+    return ok({
+      owner: { name: owner.name, uid: formatUid(owner.uid), verified: owner.verified === 1 },
+      pet: shown ? petView(shown, cfg, spMap) : null,
+    })
+  }
+
+  /* ----- 本人数据：/pets/me ----- */
+
+  if (path === '/pets/me' && method === 'GET') {
+    const denied = needLogin()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+
+    const rawPets = await db
+      .prepare('SELECT * FROM pets WHERE owner_id = ? ORDER BY created_at ASC, id ASC')
+      .bind(me.id)
+      .all<PetRow>()
+    const pets: PetRow[] = []
+    for (const p of rawPets) pets.push(await ensureDaily(db, p, cfg))
+    await maybeOpenRoom(db, me.id, cfg)
+
+    const room = await getRoom(db, me.id)
+    const statRow = await db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(me.id)
+      .first<{ points: number }>()
+
+    const pending = await db
+      .prepare("SELECT id, items, created_at FROM pet_batches WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC")
+      .bind(me.id)
+      .all<{ id: string; items: string; created_at: string }>()
+
+    let batches: Array<{ id: string; createdAt: string; items: ReturnType<typeof specView>[] }> = []
+    for (const b of pending) {
+      try {
+        const items = JSON.parse(b.items) as PetSpec[]
+        batches.push({
+          id: b.id,
+          createdAt: b.created_at,
+          items: items.map((s) => specView(s, cfg, spMap)),
+        })
+      } catch {
+        /* 数据坏了就跳过 */
+      }
+    }
+
+    return ok({
+      pets: pets.map((p) => petView(p, cfg, spMap)),
+      room: room
+        ? { open: true, slotsUnlocked: Number(room.slots_unlocked), openedAt: room.opened_at }
+        : { open: false, slotsUnlocked: 1, openedAt: null },
+      starterClaimed: await hasStarter(db, me.id),
+      points: Number(statRow?.points ?? 0),
+      pendingBatches: batches,
+      quests: await questView(db, me.id, cfg),
+      config: cfg,
+      isVerified: me.verified,
+    })
+  }
+
+  /* ----- 领取免费首只 ----- */
+
+  if (path === '/pets/starter' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    if (await hasStarter(db, me.id)) return fail('第一只灵宠已经领过了', 400)
+    const owned = await countPets(db, me.id)
+    if (owned > 0) return fail('已经有了灵宠，不能再领首只', 400)
+
+    const spec = rollSpec(cfg, speciesPool)
+    const pet = await insertPet(db, me.id, spec, cfg, { shown: true })
+    await db
+      .prepare(
+        'INSERT INTO pet_draws (id, user_id, batch_id, kind, rarity, cost, created_at) VALUES (?, ?, NULL, ?, ?, 0, ?)',
+      )
+      .bind(randomHex(8), me.id, 'starter', pet.rarity, nowIso())
+      .run()
+    await bumpQuest(db, me.id, 'starter', 1, cfg)
+    const fresh = await petById(db, pet.id)
+    return ok({ pet: petView(fresh ?? pet, cfg, spMap) })
+  }
+
+  /* ----- 抽卡 ----- */
+
+  if (path === '/pets/draw' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const mode = body.mode === 'ten' ? 'ten' : body.mode === 'single' ? 'single' : ''
+    if (!mode) return fail('请选择单抽或十连')
+
+    if (!(await hasStarter(db, me.id))) return fail('请先领取第一只灵宠', 400)
+    const owned = await countPets(db, me.id)
+    const slots = await slotsFor(db, me.id)
+    if (owned >= slots) {
+      return fail('灵宠小窝没有空位了，先解锁位置或放生一只', 400)
+    }
+
+    const cost = mode === 'single' ? cfg.gacha.singleCost : cfg.gacha.tenCost
+    const paid = await spendPoints(db, me.id, cost)
+    if (!paid) return fail('积分不够', 400)
+
+    try {
+      if (mode === 'single') {
+        const spec = rollSpec(cfg, speciesPool)
+        const pet = await insertPet(db, me.id, spec, cfg, { shown: owned === 0 })
+        await db
+          .prepare(
+            'INSERT INTO pet_draws (id, user_id, batch_id, kind, rarity, cost, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?)',
+          )
+          .bind(randomHex(8), me.id, 'single', pet.rarity, cost, nowIso())
+          .run()
+        await addLedger(db, me.id, -cost, 'draw', pet.id)
+        return ok({ mode: 'single', pet: petView(pet, cfg, spMap), cost })
+      }
+
+      const items: PetSpec[] = []
+      for (let i = 0; i < 10; i += 1) items.push(rollSpec(cfg, speciesPool))
+      if (cfg.gacha.tenPity) {
+        const minimalIndex = RARITIES.indexOf(cfg.gacha.tenPity)
+        const hasHigh = items.some((s) => RARITIES.indexOf(s.rarity as PetRarity) >= minimalIndex)
+        if (!hasHigh) items[9] = rollSpec(cfg, speciesPool, cfg.gacha.tenPity)
+      }
+      const batchId = randomHex(8)
+      await db
+        .prepare(
+          'INSERT INTO pet_batches (id, user_id, items, status, created_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .bind(batchId, me.id, JSON.stringify(items), 'pending', nowIso())
+        .run()
+      await db
+        .prepare(
+          'INSERT INTO pet_draws (id, user_id, batch_id, kind, rarity, cost, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)',
+        )
+        .bind(randomHex(8), me.id, batchId, 'ten', cost, nowIso())
+        .run()
+      await addLedger(db, me.id, -cost, 'draw', batchId)
+      return ok({
+        mode: 'ten',
+        cost,
+        batch: { id: batchId, items: items.map((s) => specView(s, cfg, spMap)) },
+      })
+    } catch (err) {
+      // 出错了把积分还回去
+      await addPoints(db, me.id, cost)
+      await addLedger(db, me.id, cost, 'draw_refund', null)
+      throw err
+    }
+  }
+
+  /* ----- 十连选一 ----- */
+
+  if (path === '/pets/draw/choose' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const batchId = String(body.batchId ?? '')
+    const index = Number(body.index)
+    if (!Number.isInteger(index) || index < 0 || index > 9) return fail('请选择一张卡')
+
+    const batch = await db
+      .prepare('SELECT * FROM pet_batches WHERE id = ? AND user_id = ?')
+      .bind(batchId, me.id)
+      .first<{ id: string; items: string; status: string }>()
+    if (!batch) return fail('找不到这批抽取结果', 404)
+    if (batch.status !== 'pending') return fail('这批已经选过了', 400)
+
+    const owned = await countPets(db, me.id)
+    const slots = await slotsFor(db, me.id)
+    if (owned >= slots) return fail('灵宠小窝没有空位了，先解锁位置或放生一只', 400)
+
+    let items: PetSpec[]
+    try {
+      items = JSON.parse(batch.items) as PetSpec[]
+    } catch {
+      return fail('抽取结果坏掉了', 500)
+    }
+    const spec = items[index]
+    if (!spec) return fail('这张卡不存在', 400)
+
+    const claimed = await db
+      .prepare(
+        "UPDATE pet_batches SET status = 'chosen', chosen_index = ? WHERE id = ? AND status = 'pending'",
+      )
+      .bind(index, batchId)
+      .run()
+    if (claimed.changes === 0) return fail('这批已经选过了', 400)
+
+    const pet = await insertPet(db, me.id, spec, cfg, { shown: owned === 0 })
+    await db
+      .prepare('UPDATE pet_batches SET chosen_pet_id = ? WHERE id = ?')
+      .bind(pet.id, batchId)
+      .run()
+    return ok({ pet: petView(pet, cfg, spMap) })
+  }
+
+  /* ----- 解锁小窝位置 ----- */
+
+  if (path === '/pets/slots/unlock' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const room = await getRoom(db, me.id)
+    if (!room) return fail('灵宠小窝还没开放（第一只灵宠到 10 级才开放）', 400)
+    const current = Number(room.slots_unlocked)
+    if (current >= cfg.slots.max) return fail('灵宠小窝已经满格了', 400)
+    const next = current + 1
+    const cost = Number(cfg.slots.unlockCost[next] ?? 100 * (next - 1))
+    const paid = await spendPoints(db, me.id, cost)
+    if (!paid) return fail('积分不够', 400)
+    const upd = await db
+      .prepare(
+        'UPDATE pet_rooms SET slots_unlocked = ?, updated_at = ? WHERE user_id = ? AND slots_unlocked = ?',
+      )
+      .bind(next, nowIso(), me.id, current)
+      .run()
+    if (upd.changes === 0) {
+      await addPoints(db, me.id, cost)
+      return fail('操作冲突，请重试', 409)
+    }
+    await addLedger(db, me.id, -cost, 'slot', String(next))
+    return ok({ slotsUnlocked: next, cost })
+  }
+
+  /* ----- 战报 ----- */
+
+  const battleView = /^\/pets\/battles\/([a-z0-9]+)$/.exec(path)
+  if (battleView && method === 'GET') {
+    const denied = needLogin()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const row = await db
+      .prepare('SELECT * FROM pet_battles WHERE id = ?')
+      .bind(battleView[1])
+      .first<{
+        id: string
+        attacker_user_id: string
+        defender_user_id: string
+        attacker_pet_id: string
+        defender_pet_id: string
+        winner_side: string
+        log: string
+        reward: string | null
+        created_at: string
+      }>()
+    if (!row) return fail('找不到这份战报', 404)
+    if (row.attacker_user_id !== me.id && row.defender_user_id !== me.id && me.role !== 'admin' && me.role !== 'superadmin') {
+      return fail('没有权限查看', 403)
+    }
+    const attackPet = await petById(db, row.attacker_pet_id)
+    const defendPet = await petById(db, row.defender_pet_id)
+    const attackerUser = await db
+      .prepare('SELECT name, uid FROM users WHERE id = ?')
+      .bind(row.attacker_user_id)
+      .first<{ name: string; uid: number | null }>()
+    const defenderUser = await db
+      .prepare('SELECT name, uid FROM users WHERE id = ?')
+      .bind(row.defender_user_id)
+      .first<{ name: string; uid: number | null }>()
+    const trial = row.defender_user_id === '__trial__'
+    return ok({
+      id: row.id,
+      winnerSide: row.winner_side,
+      createdAt: row.created_at,
+      attacker: {
+        user: { name: attackerUser?.name ?? '', uid: formatUid(attackerUser?.uid ?? null) },
+        pet: attackPet ? petView(attackPet, cfg, spMap) : null,
+      },
+      defender: {
+        user: trial
+          ? { name: '试炼木桩', uid: '' }
+          : { name: defenderUser?.name ?? '', uid: formatUid(defenderUser?.uid ?? null) },
+        pet: defendPet ? petView(defendPet, cfg, spMap) : null,
+      },
+      log: JSON.parse(row.log),
+      reward: row.reward ? JSON.parse(row.reward) : null,
+    })
+  }
+
+  /* ----- 灵宠详情 / 行动 / 改名 / 展示 / 放生 / 对战 ----- */
+
+  const actionMatch = /^\/pets\/([a-z0-9]+)\/action$/.exec(path)
+  if (actionMatch && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const kind = String(body.kind ?? '')
+    if (kind !== 'meditate' && kind !== 'train' && kind !== 'explore') return fail('没有这个行动')
+    let pet = await petById(db, actionMatch[1])
+    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    if (pet.status === 'dead') return fail('这只灵宠已经死亡，暂时不能行动', 400)
+    pet = await ensureDaily(db, pet, cfg)
+
+    const act = kind === 'meditate' ? cfg.actions.meditate : kind === 'train' ? cfg.actions.train : cfg.actions.explore
+    const last = await db
+      .prepare(
+        'SELECT created_at FROM pet_actions WHERE pet_id = ? AND kind = ? ORDER BY created_at DESC LIMIT 1',
+      )
+      .bind(pet.id, kind)
+      .first<{ created_at: string }>()
+    if (last && Date.now() - new Date(last.created_at).getTime() < act.cooldownSec * 1000) {
+      const remain = Math.ceil((act.cooldownSec * 1000 - (Date.now() - new Date(last.created_at).getTime())) / 1000)
+      return fail(`冷却中，还要等 ${remain} 秒`)
+    }
+    if (pet.energy < act.energy) return fail('精力不足，先休息到明天吧', 400)
+
+    const paid = await db
+      .prepare(
+        'UPDATE pets SET energy = energy - ?, updated_at = ? WHERE id = ? AND owner_id = ? AND energy >= ? AND status = ?',
+      )
+      .bind(act.energy, nowIso(), pet.id, me.id, act.energy, 'alive')
+      .run()
+    if (paid.changes === 0) return fail('精力不足或状态变化，请刷新重试', 400)
+    pet = { ...pet, energy: pet.energy - act.energy }
+
+    const moodMul = cfg.mood.multipliers[pet.mood as PetMood] ?? 1
+    const levelFactor = 1 + pet.level / 100
+    const gains: Record<string, number | string> = {}
+    let expGain = 0
+
+    if (kind === 'meditate') {
+      const add = Math.max(1, round(randomInt(cfg.actions.meditate.intelMin, cfg.actions.meditate.intelMax) * levelFactor * moodMul))
+      gains.intel = add
+      await db
+        .prepare('UPDATE pets SET intel = intel + ?, updated_at = ? WHERE id = ?')
+        .bind(add, nowIso(), pet.id)
+        .run()
+      expGain = round(pet.level * cfg.actions.meditate.expMul * moodMul)
+    } else if (kind === 'train') {
+      const which = randomFloat() < 0.5 ? 'atk' : 'def'
+      const add = Math.max(
+        1,
+        round(randomInt(cfg.actions.train.atkMin, cfg.actions.train.atkMax) * levelFactor * moodMul),
+      )
+      gains[which] = add
+      await db
+        .prepare(`UPDATE pets SET ${which} = ${which} + ?, updated_at = ? WHERE id = ?`)
+        .bind(add, nowIso(), pet.id)
+        .run()
+      expGain = round(pet.level * cfg.actions.train.expMul * moodMul)
+    } else {
+      expGain = round(pet.level * cfg.actions.explore.expMul * moodMul)
+      const event = pickWeighted(
+        Object.fromEntries(cfg.exploreEvents.map((e) => [e.kind, e.chance])) as Record<string, number>,
+      )
+      gains.event = event
+      if (event === 'find') {
+        const which = (['atk', 'def', 'hp', 'intel'] as const)[randomInt(0, 3)]
+        const statGain = Math.max(1, round(randomInt(1, 2) * levelFactor * moodMul))
+        gains[which] = statGain
+        await db
+          .prepare(`UPDATE pets SET ${which} = ${which} + ?, updated_at = ? WHERE id = ?`)
+          .bind(statGain, nowIso(), pet.id)
+          .run()
+      } else if (event === 'mishap') {
+        const idx = MOODS.indexOf(pet.mood as PetMood)
+        const nextMood = MOODS[Math.min(MOODS.length - 1, idx + 1)] ?? 'bad'
+        gains.mood = nextMood
+        await db.prepare('UPDATE pets SET mood = ?, updated_at = ? WHERE id = ?').bind(nextMood, nowIso(), pet.id).run()
+        pet = { ...pet, mood: nextMood }
+      } else if (event === 'boon') {
+        expGain = expGain * 2
+        gains.expDouble = 1
+      }
+    }
+
+    await db
+      .prepare(
+        'INSERT INTO pet_actions (id, pet_id, user_id, kind, gains, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .bind(randomHex(8), pet.id, me.id, kind, JSON.stringify(gains), nowIso())
+      .run()
+
+    // 重读（智力/攻防等已改），再加经验（会升级 + 重算战力 + 检查封神）
+    let fresh = await petById(db, pet.id)
+    if (!fresh) return fail('找不到这只灵宠', 404)
+    fresh = await giveExp(db, fresh, expGain, cfg)
+
+    await bumpQuest(db, me.id, kind, 1, cfg)
+
+    return ok({
+      pet: petView(fresh, cfg, spMap),
+      gains: { ...gains, exp: expGain },
+      energy: fresh.energy,
+    })
+  }
+
+  const renameMatch = /^\/pets\/([a-z0-9]+)\/rename$/.exec(path)
+  if (renameMatch && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const name = String(body.name ?? '').trim()
+    if (!name) return fail('昵称不能为空')
+    if (name.length > cfg.naming.maxLength) return fail(`昵称最多 ${cfg.naming.maxLength} 个字`)
+    const pet = await petById(db, renameMatch[1])
+    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    await db.prepare('UPDATE pets SET name = ?, updated_at = ? WHERE id = ?').bind(name, nowIso(), pet.id).run()
+    return ok({ id: pet.id, name })
+  }
+
+  const displayMatch = /^\/pets\/([a-z0-9]+)\/display$/.exec(path)
+  if (displayMatch && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    const show = body?.show !== false
+    const pet = await petById(db, displayMatch[1])
+    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    if (show) {
+      await db.prepare('UPDATE pets SET shown = 0 WHERE owner_id = ?').bind(me.id).run()
+      await db.prepare('UPDATE pets SET shown = 1, updated_at = ? WHERE id = ?').bind(nowIso(), pet.id).run()
+    } else {
+      await db.prepare('UPDATE pets SET shown = 0, updated_at = ? WHERE id = ?').bind(nowIso(), pet.id).run()
+    }
+    return ok({ id: pet.id, shown: show })
+  }
+
+  const releaseMatch = /^\/pets\/([a-z0-9]+)\/release$/.exec(path)
+  if (releaseMatch && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const pet = await petById(db, releaseMatch[1])
+    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    await db.prepare('DELETE FROM pets WHERE id = ? AND owner_id = ?').bind(pet.id, me.id).run()
+    return ok({ released: true })
+  }
+
+  const battleMatch = /^\/pets\/([a-z0-9]+)\/battle$/.exec(path)
+  if (battleMatch && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const attackerRaw = await petById(db, battleMatch[1])
+    if (!attackerRaw || attackerRaw.owner_id !== me.id) return fail('找不到你的这只灵宠', 404)
+    if (attackerRaw.status === 'dead') return fail('你的灵宠已经死亡，不能出战', 400)
+    const attacker = await ensureDaily(db, attackerRaw, cfg)
+    const attackerSide = battleSide(attacker)
+
+    const trial = body.trial === true || body.targetPetId === 'trial'
+    let defender: PetRow | null = null
+    let defenderUserId: string | null = null
+    let defenderSide: BattleSide
+    let defenderName = ''
+
+    if (trial) {
+      defenderSide = {
+        id: 'trial',
+        name: '试炼木桩',
+        level: 1,
+        atk: 1,
+        def: 0,
+        hp: 10,
+        maxHp: 10,
+        intel: 0,
+        element: 'earth',
+        power: 0,
+        rarity: 'common',
+      }
+      defenderUserId = '__trial__'
+    } else {
+      const targetId = String(body.targetPetId ?? '')
+      defender = await petById(db, targetId)
+      if (!defender) return fail('找不到对手的灵宠', 404)
+      if (defender.owner_id === me.id) return fail('不能挑战自己的灵宠', 400)
+      if (defender.status === 'dead') return fail('对手的灵宠已经死亡，不能挑战', 400)
+      if (defender.shown !== 1) return fail('对方没有展示这只灵宠', 400)
+      defender = await ensureDaily(db, defender, cfg)
+      defenderUserId = defender.owner_id
+      defenderSide = battleSide(defender)
+    }
+    defenderName = defenderSide.name
+
+    if (!trial) {
+      const start = dayStartIso()
+      const mine = await db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM pet_battles WHERE attacker_user_id = ? AND created_at >= ? AND defender_user_id <> '__trial__'",
+        )
+        .bind(me.id, start)
+        .first<{ n: number }>()
+      if (Number(mine?.n ?? 0) >= cfg.battle.dailyLimit) {
+        return fail('今天挑战次数用完了，明天再来', 400)
+      }
+      const same = await db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM pet_battles WHERE attacker_user_id = ? AND defender_user_id = ? AND created_at >= ? AND defender_user_id <> '__trial__'",
+        )
+        .bind(me.id, defenderUserId, start)
+        .first<{ n: number }>()
+      if (Number(same?.n ?? 0) >= cfg.battle.sameOpponentPerDay) {
+        return fail('今天已经挑战过他了', 400)
+      }
+    }
+
+    const result = simulateBattle(attackerSide, defenderSide, cfg)
+    const winnerSide = result.winnerSide
+    const winnerPetId = winnerSide === 'attacker' ? attacker.id : defender?.id ?? null
+    const loserPetId = winnerSide === 'attacker' ? defender?.id ?? null : attacker.id
+
+    // 胜者奖励
+    const winnerOwner = winnerSide === 'attacker' ? me.id : defenderUserId
+    // 按 PRD：胜者经验 = 对手等级 × winExpMul（对手 = 输的那只）
+    const loserPet = winnerSide === 'attacker' ? defender : attacker
+    const expGain = (loserPet?.level ?? 1) * cfg.battle.winExpMul
+    let pointsGain = 0
+    if (!trial) {
+      pointsGain = cfg.battle.winPoints
+      await addPoints(db, winnerOwner ?? me.id, pointsGain)
+      await addLedger(db, winnerOwner ?? me.id, pointsGain, 'battle_reward', null)
+    }
+
+    // 胜者加经验
+    if (winnerPetId) {
+      const winnerPet = await petById(db, winnerPetId)
+      if (winnerPet && winnerPet.status !== 'dead') await giveExp(db, winnerPet, expGain, cfg)
+    }
+    // 败者死亡
+    if (loserPetId) {
+      await db.prepare("UPDATE pets SET status = 'dead', updated_at = ? WHERE id = ?").bind(nowIso(), loserPetId).run()
+    }
+
+    const battleId = randomHex(8)
+    const reward = { exp: expGain, points: pointsGain, winnerSide }
+    await db
+      .prepare(
+        `INSERT INTO pet_battles (id, attacker_user_id, defender_user_id, attacker_pet_id, defender_pet_id,
+           winner_side, log, reward, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        battleId,
+        me.id,
+        defenderUserId ?? '__trial__',
+        attacker.id,
+        defender ? defender.id : 'trial',
+        winnerSide,
+        JSON.stringify(result),
+        JSON.stringify(reward),
+        nowIso(),
+      )
+      .run()
+
+    if (!trial && defenderUserId && defenderUserId !== me.id) {
+      await db
+        .prepare(
+          `INSERT INTO notifications (id, user_id, type, target_type, target_id, actor_name, body, category, created_at)
+           VALUES (?, ?, 'pet_battle', 'pet_battle', ?, ?, ?, 'system', ?)`,
+        )
+        .bind(
+          randomHex(8),
+          defenderUserId,
+          battleId,
+          me.name,
+          `${me.name} 的灵宠「${attacker.name}」挑战了你的「${defenderName}」`,
+          nowIso(),
+        )
+        .run()
+    }
+
+    await bumpQuest(db, me.id, 'first_battle', 1, cfg)
+
+    return ok({
+      id: battleId,
+      winnerSide,
+      log: result,
+      reward,
+      attackerName: attacker.name,
+      defenderName,
+    })
+  }
+
+  /* ----- 品种（外观）：公开图片 ----- */
+
+  const speciesImg = /^\/pet-species\/([a-z0-9]+)\/image$/.exec(path)
+  if (speciesImg && method === 'GET') {
+    const sp = await db
+      .prepare('SELECT * FROM pet_species WHERE id = ?')
+      .bind(speciesImg[1])
+      .first<PetSpeciesRow>()
+    if (!sp?.image_key) return fail('这个品种还没有图片', 404)
+    const file = await pickStorage(db).get(sp.image_key)
+    if (!file) return fail('图片不在了', 404)
+    return new Response(file.data as unknown as BodyInit, {
+      headers: { 'content-type': file.mime, 'cache-control': 'public, max-age=604800' },
+    })
+  }
+
+  /* ----- 管理员：品种管理 ----- */
+
+  if (path === '/admin/pet-species' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    const rows = await db
+      .prepare('SELECT * FROM pet_species ORDER BY sort ASC, created_at ASC')
+      .all<PetSpeciesRow>()
+    return ok({ items: rows.map(speciesAdminView) })
+  }
+
+  if (path === '/admin/pet-species' && method === 'POST') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const id = String(body.id ?? '')
+    const name = String(body.name ?? '').trim()
+    const description = String(body.description ?? '').trim().slice(0, 120)
+    const sortNum = Number(body.sort)
+    const sort = Number.isFinite(sortNum) ? sortNum : 0
+    const rawRarity = body.rarity === undefined ? undefined : String(body.rarity ?? '')
+    if (rawRarity !== undefined && rawRarity !== '' && !RARITIES.includes(rawRarity as PetRarity)) {
+      return fail('稀有度只能是普通/稀有/史诗/传说/典藏或留空')
+    }
+    const rarityValue = rawRarity === undefined ? undefined : rawRarity === '' ? null : rawRarity
+    const now = nowIso()
+
+    if (id) {
+      const old = await db
+        .prepare('SELECT * FROM pet_species WHERE id = ?')
+        .bind(id)
+        .first<PetSpeciesRow>()
+      if (!old) return fail('找不到这个品种', 404)
+      const nextName = name || old.name
+      if (nextName.length > 20) return fail('品种名最多 20 个字')
+      const nextActive = body.active === undefined ? old.active : body.active ? 1 : 0
+      const nextRarity = rarityValue === undefined ? old.rarity : rarityValue
+      await db
+        .prepare(
+          'UPDATE pet_species SET name = ?, description = ?, active = ?, sort = ?, rarity = ?, updated_at = ? WHERE id = ?',
+        )
+        .bind(nextName, description, nextActive, sort, nextRarity, now, id)
+        .run()
+      const fresh = await db
+        .prepare('SELECT * FROM pet_species WHERE id = ?')
+        .bind(id)
+        .first<PetSpeciesRow>()
+      return ok({ species: speciesAdminView(fresh!) })
+    }
+
+    if (!name) return fail('品种名不能为空')
+    if (name.length > 20) return fail('品种名最多 20 个字')
+    const newId = randomHex(8)
+    await db
+      .prepare(
+        `INSERT INTO pet_species (id, name, description, active, sort, rarity, created_at, updated_at)
+         VALUES (?, ?, ?, 1, ?, ?, ?, ?)`,
+      )
+      .bind(newId, name, description, sort, rarityValue ?? null, now, now)
+      .run()
+    const row = await db
+      .prepare('SELECT * FROM pet_species WHERE id = ?')
+      .bind(newId)
+      .first<PetSpeciesRow>()
+    return ok({ species: speciesAdminView(row!) })
+  }
+
+  const speciesImgAdmin = /^\/admin\/pet-species\/([a-z0-9]+)\/image$/.exec(path)
+  if (speciesImgAdmin && (method === 'POST' || method === 'DELETE')) {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const sp = await db
+      .prepare('SELECT * FROM pet_species WHERE id = ?')
+      .bind(speciesImgAdmin[1])
+      .first<PetSpeciesRow>()
+    if (!sp) return fail('找不到这个品种', 404)
+    const storage = pickStorage(db)
+    const key = `pet-species:${sp.id}`
+
+    if (method === 'DELETE') {
+      if (sp.image_key) await storage.delete(sp.image_key)
+      await db
+        .prepare('UPDATE pet_species SET image_key = NULL, updated_at = ? WHERE id = ?')
+        .bind(nowIso(), sp.id)
+        .run()
+      return ok({ hasImage: false })
+    }
+
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const mime = String(body.mime ?? '').toLowerCase()
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+      return fail('品种图片只支持 JPG、PNG 或 WebP')
+    }
+    const content = String(body.content ?? '')
+    if (!content) return fail('图片内容为空')
+    const raw = Buffer.from(content, 'base64')
+    if (raw.length === 0) return fail('图片内容为空')
+    if (raw.length > 1_000_000) return fail('图片超过 1MB')
+    const name = String(body.name ?? 'species').slice(0, 80)
+    await storage.put({ key, data: raw, mime, name })
+    await db
+      .prepare('UPDATE pet_species SET image_key = ?, updated_at = ? WHERE id = ?')
+      .bind(key, nowIso(), sp.id)
+      .run()
+    return ok({ hasImage: true })
+  }
+
+  const speciesOne = /^\/admin\/pet-species\/([a-z0-9]+)$/.exec(path)
+  if (speciesOne && method === 'DELETE') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const sp = await db
+      .prepare('SELECT * FROM pet_species WHERE id = ?')
+      .bind(speciesOne[1])
+      .first<PetSpeciesRow>()
+    if (!sp) return fail('找不到这个品种', 404)
+    const used = await db
+      .prepare('SELECT COUNT(*) AS n FROM pets WHERE species_id = ?')
+      .bind(sp.id)
+      .first<{ n: number }>()
+    if (Number(used?.n ?? 0) > 0) {
+      return fail('还有灵宠是这个品种，先把它停用，不能删除', 400)
+    }
+    if (sp.image_key) await pickStorage(db).delete(sp.image_key)
+    await db.prepare('DELETE FROM pet_species WHERE id = ?').bind(sp.id).run()
+    return ok({ deleted: true })
+  }
+
+  /* ----- 管理员 ----- */
+
+  if (path === '/admin/pets/config' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    return ok({ config: cfg })
+  }
+
+  if (path === '/admin/pets/config' && method === 'POST') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const patch = (body.config ?? body) as Record<string, unknown>
+    const merged = deepMerge(cfg, patch)
+    const error = validatePetConfig(merged)
+    if (error) return fail(error, 400)
+    await savePetConfig(db, merged)
+    return ok({ config: merged })
+  }
+
+  if (path === '/admin/pets' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    const q = (url.searchParams.get('q') ?? '').trim()
+    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50))
+    const like = `%${q}%`
+    const rows = await db
+      .prepare(
+        `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
+         FROM pets p LEFT JOIN users u ON u.id = p.owner_id
+         WHERE (? = '' OR p.name LIKE ? OR u.name LIKE ?)
+         ORDER BY p.created_at DESC LIMIT ?`,
+      )
+      .bind(q, like, like, limit)
+      .all<PetRow & { owner_name: string | null; owner_uid: number | null }>()
+    return ok({
+      items: rows.map((r) => ({
+        ...petView(r, cfg, spMap),
+        owner: { name: r.owner_name ?? '', uid: formatUid(r.owner_uid) },
+      })),
+    })
+  }
+
+  const adminPetMatch = /^\/admin\/pets\/([a-z0-9]+)$/.exec(path)
+  if (adminPetMatch && method === 'POST') {
+    if (!isAdmin) return fail('没有权限', 403)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const pet = await petById(db, adminPetMatch[1])
+    if (!pet) return fail('找不到这只灵宠', 404)
+    if (body.status === 'dead' || body.status === 'alive') {
+      await db
+        .prepare('UPDATE pets SET status = ?, updated_at = ? WHERE id = ?')
+        .bind(body.status, nowIso(), pet.id)
+        .run()
+    }
+    if (body.shown === true || body.shown === false) {
+      await db.prepare('UPDATE pets SET shown = ? WHERE id = ?').bind(body.shown ? 1 : 0, pet.id).run()
+    }
+    const fresh = await petById(db, pet.id)
+    return ok({ pet: fresh ? petView(fresh, cfg, spMap) : null })
+  }
+
+  return null
+}
+
+/* ---------------- 抽卡结果里的「未落地」卡（与 petView 同形） ---------------- */
+
+function specView(spec: PetSpec, cfg: PetConfig, spMap?: SpeciesMap) {
+  return {
+    id: '',
+    name: spec.name,
+    gender: spec.gender,
+    element: spec.element,
+    rarity: spec.rarity,
+    level: 1,
+    exp: 0,
+    expNext: expNeeded(1, cfg),
+    atk: spec.atk,
+    def: spec.def,
+    hp: spec.hp,
+    intel: spec.intel,
+    power: powerOf(spec, cfg),
+    form: formOf(1, spec.rarity as PetRarity, cfg),
+    status: 'alive',
+    shown: false,
+    species: spec.speciesId
+      ? speciesView(spMap?.get(spec.speciesId)) ?? {
+          id: spec.speciesId,
+          name: null,
+          description: '',
+          imageUrl: null,
+        }
+      : null,
+  }
+}

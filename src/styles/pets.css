@@ -1,0 +1,587 @@
+/* ============================================================
+   灵宠养成游戏
+   ============================================================ */
+
+.pets-page {
+  padding-bottom: 48px;
+}
+
+.pet-wallet {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-top: 8px;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-wallet__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pet-wallet__num {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.pet-wallet__label {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+}
+.pet-wallet__btn {
+  margin-left: auto;
+}
+
+.pet-welcome {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pet-welcome__title {
+  font-size: var(--fs-title3);
+  font-weight: 700;
+}
+
+.pet-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-weight: 600;
+}
+.pet-notice__arrow {
+  opacity: 0.5;
+}
+
+.pet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+@media (min-width: 720px) {
+  .pet-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.pet-grid--draft {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 720px) {
+  .pet-grid--draft {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.pet-card {
+  --pc: var(--text-2);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 16px 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--pc);
+  background: var(--card);
+  color: var(--text);
+  text-align: center;
+  text-decoration: none;
+  box-shadow: var(--shadow-card);
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.pet-card:active {
+  transform: scale(0.97);
+}
+.pet-card--common { --pc: #8e8e93; }
+.pet-card--rare { --pc: #3b82f6; }
+.pet-card--epic { --pc: #9b59b6; }
+.pet-card--legend { --pc: #ef8f00; }
+.pet-card--collection { --pc: #e11d48; background-image: linear-gradient(160deg, rgba(225, 29, 72, 0.08), transparent 60%); }
+.pet-card--dead { filter: grayscale(0.7); opacity: 0.68; }
+.pet-card--pick { cursor: pointer; width: 100%; }
+.pet-card__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--pc);
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.pet-card__name {
+  font-size: var(--fs-title3);
+  font-weight: 700;
+  margin-top: 4px;
+}
+.pet-card__meta {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+}
+.pet-card__power {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pet-card__badge {
+  font-size: var(--fs-tag);
+  line-height: 1.4;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-weak);
+  color: var(--text);
+}
+.pet-card__pick {
+  margin-top: 6px;
+  font-size: var(--fs-tag);
+  font-weight: 700;
+  color: var(--pc);
+}
+
+.pet-room {
+  margin-top: 16px;
+}
+.pet-quests {
+  margin-top: 8px;
+}
+.pet-quest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.pet-quest:last-child {
+  border-bottom: none;
+}
+.pet-quest--done {
+  opacity: 0.55;
+}
+.pet-quest__exp {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pet-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 22px;
+}
+.pet-link {
+  text-align: center;
+  font-weight: 600;
+  padding: 14px 10px;
+}
+
+.pet-draw-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+.pet-draw-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pet-rates {
+  margin-top: 8px;
+}
+.pet-rate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-body);
+}
+.pet-rate:last-child {
+  border-bottom: none;
+}
+.pet-rate__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8e8e93;
+}
+.pet-rate__dot--rare { background: #3b82f6; }
+.pet-rate__dot--epic { background: #9b59b6; }
+.pet-rate__dot--legend { background: #ef8f00; }
+.pet-rate__dot--collection { background: #e11d48; }
+
+.pet-hero {
+  --pc: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 16px;
+  margin-top: 8px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--pc);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-hero--common { --pc: #8e8e93; }
+.pet-hero--rare { --pc: #3b82f6; }
+.pet-hero--epic { --pc: #9b59b6; }
+.pet-hero--legend { --pc: #ef8f00; }
+.pet-hero--collection { --pc: #e11d48; }
+.pet-hero__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: var(--pc);
+  color: #fff;
+  font-size: 2.1rem;
+  font-weight: 700;
+}
+.pet-hero__name {
+  font-size: var(--fs-title2);
+  font-weight: 700;
+}
+.pet-hero__power {
+  font-size: var(--fs-title3);
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.pet-dead {
+  margin-top: 12px;
+}
+.pet-dead__title {
+  font-weight: 700;
+}
+
+.pet-bars {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pet-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pet-bar-row__label {
+  width: 32px;
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+}
+.pet-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--control-bg);
+  overflow: hidden;
+}
+.pet-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width var(--dur) var(--ease);
+}
+.pet-bar__fill--energy {
+  background: #e2a33c;
+}
+.pet-bar-row__num {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pet-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.pet-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 4px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-stat__num {
+  font-size: var(--fs-title3);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pet-stat__label {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+}
+
+.pet-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.pet-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.pet-action:disabled {
+  opacity: 0.5;
+}
+.pet-action__name {
+  font-weight: 700;
+}
+.pet-action__desc {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  line-height: 1.35;
+}
+.pet-action__cost {
+  font-size: var(--fs-tag);
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.pet-trial {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.pet-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pet-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-body);
+}
+.pet-setting-row .input {
+  width: 140px;
+}
+
+.pet-rank__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.pet-rank__row:last-child {
+  border-bottom: none;
+}
+.pet-rank__no {
+  width: 22px;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.pet-rank__no--1 { color: #d4a017; }
+.pet-rank__no--2 { color: #9aa0a6; }
+.pet-rank__no--3 { color: #b87333; }
+.pet-rank__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent-weak);
+  font-weight: 700;
+}
+.pet-rank__name {
+  font-weight: 600;
+}
+.pet-rank__power {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pet-battle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 8px;
+  margin-top: 8px;
+  text-align: center;
+}
+.pet-battle-head--win {
+  border: 1px solid var(--accent);
+}
+.pet-battle-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+.pet-battle-side__win {
+  font-weight: 700;
+  color: var(--accent);
+}
+.pet-battle-side__name {
+  font-weight: 700;
+}
+.pet-battle-vs {
+  font-weight: 700;
+  color: var(--text-3);
+}
+.pet-battle-reward {
+  margin-top: 10px;
+  text-align: center;
+  font-weight: 600;
+}
+.pet-battle-log {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pet-battle-round {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  background: var(--card);
+  font-size: var(--fs-caption);
+}
+.pet-battle-round__n {
+  color: var(--text-3);
+  min-width: 26px;
+}
+
+.pet-admin-json {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  overflow: auto;
+}
+
+/* 灵宠卡片 / 抽卡翻牌动效（只做轻量 CSS） */
+@media (prefers-reduced-motion: no-preference) {
+  .pet-card--pick {
+    animation: pet-pop 220ms var(--ease) both;
+  }
+  @keyframes pet-pop {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* 品种图片：卡通动物全身像（透明底，不要圆形头像底） */
+.pet-art {
+  object-fit: contain;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+.pet-card__glyph.pet-art {
+  width: 78px;
+  height: 78px;
+  background: transparent;
+}
+.pet-hero__glyph.pet-art {
+  width: 104px;
+  height: 104px;
+  background: transparent;
+}
+.pet-rank__glyph.pet-art {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+}
+
+/* 品种管理（后台） */
+.pet-species-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pet-species-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pet-species-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-species-thumb {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--control-bg);
+}
+.pet-species-thumb--empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-tag);
+  color: var(--text-3);
+}
+.pet-species-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: var(--fs-caption);
+}
+.pet-species-actions .linklike {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.pet-species-rarity {
+  margin-top: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--fs-tag);
+  width: auto;
+}

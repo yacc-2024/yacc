@@ -23,6 +23,7 @@ const PUBLIC_ROUTES: Array<[string, RegExp]> = [
   ['/legal/privacy', /隐私政策/],
   ['/legal/bookshelf', /书架创作者协议/],
   ['/login', /yacc/],
+  ['/pets', /灵宠/],
 ]
 
 describe('公开路由全部能渲染', () => {
@@ -48,6 +49,7 @@ const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/admin/messages', /系统消息/],
   ['/admin/reports', /举报与处罚/],
   ['/admin/shelf', /书架审核/],
+  ['/admin/pets', /灵宠管理/],
   ['/admin/data', /数据管理/],
   ['/shelf/mine', /我的创作/],
   ['/shelf/favorites', /书架收藏/],

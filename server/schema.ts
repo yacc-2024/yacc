@@ -553,4 +553,138 @@ CREATE TABLE IF NOT EXISTS vote_results (
   published_at TEXT NOT NULL,
   published_by TEXT
 );
+
+-- 灵宠养成：灵宠本体
+CREATE TABLE IF NOT EXISTS pets (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  species_id TEXT,
+  name TEXT NOT NULL,
+  gender TEXT NOT NULL,
+  element TEXT NOT NULL,
+  rarity TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 1,
+  exp INTEGER NOT NULL DEFAULT 0,
+  atk INTEGER NOT NULL,
+  def INTEGER NOT NULL,
+  hp INTEGER NOT NULL,
+  intel INTEGER NOT NULL,
+  energy INTEGER NOT NULL DEFAULT 100,
+  energy_max INTEGER NOT NULL DEFAULT 100,
+  mood TEXT NOT NULL DEFAULT 'normal',
+  status TEXT NOT NULL DEFAULT 'alive',
+  power INTEGER NOT NULL DEFAULT 0,
+  base_atk INTEGER NOT NULL,
+  base_def INTEGER NOT NULL,
+  base_hp INTEGER NOT NULL,
+  base_intel INTEGER NOT NULL,
+  deified_at TEXT,
+  artifact TEXT,
+  talents TEXT NOT NULL DEFAULT '[]',
+  shown INTEGER NOT NULL DEFAULT 0,
+  daily_date TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pets_owner ON pets (owner_id);
+CREATE INDEX IF NOT EXISTS idx_pets_power ON pets (power);
+CREATE INDEX IF NOT EXISTS idx_pets_deified ON pets (deified_at);
+
+-- 灵宠小窝（第一只到 10 级时创建）
+CREATE TABLE IF NOT EXISTS pet_rooms (
+  user_id TEXT PRIMARY KEY,
+  slots_unlocked INTEGER NOT NULL DEFAULT 1,
+  opened_at TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- 十连待选批次
+CREATE TABLE IF NOT EXISTS pet_batches (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  items TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  chosen_index INTEGER,
+  chosen_pet_id TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_batches_user ON pet_batches (user_id, status);
+
+-- 抽卡流水
+CREATE TABLE IF NOT EXISTS pet_draws (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  batch_id TEXT,
+  kind TEXT NOT NULL,
+  rarity TEXT,
+  cost INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_draws_user ON pet_draws (user_id, created_at);
+
+-- 行动记录（冷却判断）
+CREATE TABLE IF NOT EXISTS pet_actions (
+  id TEXT PRIMARY KEY,
+  pet_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  gains TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_actions_pet ON pet_actions (pet_id, kind, created_at);
+
+-- 对战记录
+CREATE TABLE IF NOT EXISTS pet_battles (
+  id TEXT PRIMARY KEY,
+  attacker_user_id TEXT NOT NULL,
+  defender_user_id TEXT NOT NULL,
+  attacker_pet_id TEXT NOT NULL,
+  defender_pet_id TEXT NOT NULL,
+  winner_side TEXT NOT NULL,
+  log TEXT NOT NULL,
+  reward TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_battles_attacker ON pet_battles (attacker_user_id, created_at);
+
+-- 新手任务
+CREATE TABLE IF NOT EXISTS pet_quests (
+  user_id TEXT NOT NULL,
+  quest_key TEXT NOT NULL,
+  progress INTEGER NOT NULL DEFAULT 0,
+  completed_at TEXT,
+  PRIMARY KEY (user_id, quest_key)
+);
+
+-- 灵宠相关的积分流水
+CREATE TABLE IF NOT EXISTS pet_point_ledger (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  delta INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pet_ledger_user ON pet_point_ledger (user_id, created_at);
+
+-- 灵宠品种（外观 + 名字的载体；只定外观，不绑定元素/稀有度）
+CREATE TABLE IF NOT EXISTS pet_species (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  image_key TEXT,
+  image_url TEXT,
+  rarity TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `

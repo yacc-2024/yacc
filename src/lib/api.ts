@@ -327,6 +327,10 @@ function invalidatePersistedFor(path: string): void {
     clearPersisted(['/notifications'])
     return
   }
+  if (path.startsWith('/pets') || path.startsWith('/admin/pets')) {
+    clearPersisted(['/pets', '/users'])
+    return
+  }
   if (path.startsWith('/posts') || path.startsWith('/comments') || path.startsWith('/reactions')) {
     // 帖子/评论互动只会影响个人主页的计数，不动书架、商城这些缓存
     clearPersisted(['/users', '/member-links'])
@@ -437,7 +441,7 @@ async function call<T>(path: string, options: CallOptions = {}): Promise<T> {
 
   // 登录态必须每次问服务端，不能吃缓存，否则别处下线后这边察觉不到
   if (path.startsWith('/auth/')) {
-    const res = await request<Envelope<T>>(path, { method: 'GET', token: options.token })
+  const res = await request<Envelope<T>>(path, { method: 'GET', token: options.token })
     return res.data
   }
 
@@ -783,6 +787,110 @@ export interface VoteCountView {
 export interface AdminVoteEvent extends VoteEventView {
   options: VoteOptionView[]
   counts: VoteCountView[]
+}
+
+/* ---------------- 灵宠 ---------------- */
+
+export interface PetView {
+  id: string
+  name: string
+  gender: string
+  element: string
+  rarity: string
+  level: number
+  exp: number
+  expNext: number | null
+  atk: number
+  def: number
+  hp: number
+  intel: number
+  energy: number | null
+  energyMax: number | null
+  mood: string | null
+  status: string
+  power: number
+  form: string
+  deifiedAt: string | null
+  shown: boolean
+  createdAt?: string
+  species?: {
+    id: string
+    name: string | null
+    description: string
+    imageUrl: string | null
+  } | null
+}
+
+export interface PetSpeciesAdmin {
+  id: string
+  name: string
+  description: string
+  imageUrl: string | null
+  rarity: string | null
+  active: boolean
+  sort: number
+  hasImage: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PetMeData {
+  pets: PetView[]
+  room: { open: boolean; slotsUnlocked: number; openedAt: string | null }
+  starterClaimed: boolean
+  points: number
+  pendingBatches: Array<{ id: string; createdAt: string; items: PetView[] }>
+  quests: Array<{ key: string; exp: number; need: number; progress: number; completed: boolean }>
+  config: {
+    gacha: {
+      singleCost: number
+      tenCost: number
+      rates: Record<string, number>
+      tenPity: string | null
+    }
+    level: {
+      expPerLevel: number
+      caps: Record<string, number>
+      growthRate: number
+      roomOpenLevel: number
+    }
+    forms: Record<string, number>
+    slots: { max: number; unlockCost: number[] }
+    battle: {
+      dailyLimit: number
+      sameOpponentPerDay: number
+      winExpMul: number
+      winPoints: number
+      maxRounds: number
+    }
+    deify: { minLevel: number; minPower: number }
+    naming: { maxLength: number }
+    actions: Record<string, { energy: number; cooldownSec: number }>
+  }
+  isVerified: boolean
+}
+
+export interface PetBattleView {
+  id: string
+  winnerSide: 'attacker' | 'defender'
+  createdAt: string
+  attacker: { user: { name: string; uid: string }; pet: PetView | null }
+  defender: { user: { name: string; uid: string }; pet: PetView | null }
+  log: {
+    winnerSide: string
+    firstSide: string
+    hpAttacker: number
+    hpDefender: number
+    maxRounds: number
+    rounds: Array<{
+      round: number
+      side: 'attacker' | 'defender'
+      damage: number
+      hpAttacker: number
+      hpDefender: number
+    }>
+  }
+  reward: { exp: number; points: number; winnerSide: string } | null
 }
 
 export const api = {
@@ -1683,6 +1791,117 @@ export const api = {
       { method: 'POST', body },
     ),
 
+
+  /* ---------- 灵宠 ---------- */
+
+  petsMe: () => call<PetMeData>('/pets/me'),
+
+  petsStarter: () =>
+    call<{ pet: PetView }>('/pets/starter', { method: 'POST', body: {} }),
+
+  petsDraw: (mode: 'single' | 'ten') =>
+    call<
+      | { mode: 'single'; pet: PetView; cost: number }
+      | { mode: 'ten'; cost: number; batch: { id: string; items: PetView[] } }
+    >('/pets/draw', { method: 'POST', body: { mode } }),
+
+  petsChoose: (batchId: string, index: number) =>
+    call<{ pet: PetView }>('/pets/draw/choose', {
+      method: 'POST',
+      body: { batchId, index },
+    }),
+
+  petsAction: (id: string, kind: 'meditate' | 'train' | 'explore') =>
+    call<{ pet: PetView; gains: Record<string, number | string>; energy: number }>(
+      `/pets/${id}/action`,
+      { method: 'POST', body: { kind } },
+    ),
+
+  petsRename: (id: string, name: string) =>
+    call<{ id: string; name: string }>(`/pets/${id}/rename`, {
+      method: 'POST',
+      body: { name },
+    }),
+
+  petsDisplay: (id: string, show: boolean) =>
+    call<{ id: string; shown: boolean }>(`/pets/${id}/display`, {
+      method: 'POST',
+      body: { show },
+    }),
+
+  petsRelease: (id: string) =>
+    call<{ released: boolean }>(`/pets/${id}/release`, { method: 'POST', body: {} }),
+
+  petsUnlockSlot: () =>
+    call<{ slotsUnlocked: number; cost: number }>('/pets/slots/unlock', {
+      method: 'POST',
+      body: {},
+    }),
+
+  petsBattle: (id: string, targetPetId: string) =>
+    call<{
+      id: string
+      winnerSide: string
+      reward: { exp: number; points: number } | null
+      attackerName: string
+      defenderName: string
+    }>(`/pets/${id}/battle`, { method: 'POST', body: { targetPetId } }),
+
+  petsTrialBattle: (id: string) =>
+    call<{
+      id: string
+      winnerSide: string
+      reward: { exp: number; points: number } | null
+      attackerName: string
+      defenderName: string
+    }>(`/pets/${id}/battle`, { method: 'POST', body: { trial: true } }),
+
+  petsBattleView: (id: string) => call<PetBattleView>(`/pets/battles/${id}`),
+
+  petsLeaderboard: (scope: 'power' | 'deify') =>
+    call<{
+      scope: string
+      items: Array<
+        PetView & { rank: number; owner: { name: string; uid: string } }
+      >
+    }>(`/pets/leaderboard?scope=${scope}`, { ttl: 30_000 }),
+
+  petsProfile: (uid: string) =>
+    call<{
+      owner: { name: string; uid: string; verified: boolean }
+      pet: PetView | null
+    }>(`/pets/profile/${uid}`, { ttl: 30_000 }),
+
+  adminPetConfig: () => call<{ config: unknown }>('/admin/pets/config'),
+
+  saveAdminPetConfig: (config: unknown) =>
+    call<{ config: unknown }>('/admin/pets/config', { method: 'POST', body: { config } }),
+
+  adminPetList: (q = '') =>
+    call<{ items: Array<PetView & { owner: { name: string; uid: string } }> }>(
+      `/admin/pets?q=${encodeURIComponent(q)}`,
+    ),
+
+  adminPetSpecies: () => call<{ items: PetSpeciesAdmin[] }>('/admin/pet-species'),
+
+  saveAdminPetSpecies: (input: {
+    id?: string
+    name: string
+    description?: string
+    active?: boolean
+    sort?: number
+    rarity?: string | null
+  }) => call<{ species: PetSpeciesAdmin }>('/admin/pet-species', { method: 'POST', body: input }),
+
+  uploadPetSpeciesImage: (id: string, payload: { mime: string; content: string; name?: string }) =>
+    call<{ hasImage: boolean }>(`/admin/pet-species/${id}/image`, { method: 'POST', body: payload }),
+
+  deletePetSpeciesImage: (id: string) =>
+    call<{ hasImage: boolean }>(`/admin/pet-species/${id}/image`, { method: 'DELETE', body: {} }),
+
+  deletePetSpecies: (id: string) =>
+    call<{ deleted: boolean }>(`/admin/pet-species/${id}`, { method: 'DELETE', body: {} }),
+
   admin: {
     passwordResets: (status = 'pending') =>
       call<{
@@ -1930,6 +2149,7 @@ export const api = {
         method: 'POST',
         body: { moderation },
       }),
+
   },
 }
 

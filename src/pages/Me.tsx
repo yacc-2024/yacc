@@ -117,6 +117,7 @@ export function Me() {
             />
             <ListRow icon="edit" title="我的创作" to="/shelf/mine" />
             <ListRow icon="coin" title="积分商城" to="/me/store" />
+            <ListRow icon="heart" title="灵宠乐园" sub="抽灵宠 · 养灵宠 · 对战" to="/pets" />
             <ListRow icon="clock" title="观看历史" to="/me/history" />
           </div>
 

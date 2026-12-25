@@ -99,3 +99,34 @@ node node_modules/vitest/vitest.mjs run --pool=forks --poolOptions.forks.singleF
 ## 六、下一步第一件事
 
 书架接口、页面、原创协议、举报处罚和 Word 导入都已上线。新会话说：**「继续做书架收尾」**，按第三节「待做」推进即可。
+
+## 七、灵宠养成（2026-12-25，已实现，待推送上线）
+
+PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试、阶段 全在里面）。
+
+**已落地**
+
+- 数据表（`server/schema.ts`）：`pets`、`pet_rooms`、`pet_batches`、`pet_draws`、`pet_actions`、`pet_battles`、`pet_quests`、`pet_point_ledger`
+- 服务端：`server/pets.ts`（配置 `settings.pet_config` / 抽取 / 十连选一 / 首只 / 行动 / 升级形态 / 小窝扩位 / 放生 / 对战 / 榜单 / 封神 / 新手任务 / 管理端配置）
+- 路由（`src/App.tsx`）：`/pets`、`/pets/draw`、`/pets/:id`、`/pets/rank`、`/pets/battle/:id`、`/admin/pets`
+- 页面：`src/pages/pets/*`（Pets / Draw / PetDetail / Rank / Battle）、`src/pages/admin/Pets.tsx`
+- 入口：`Me.tsx` 加「灵宠乐园」；`UserProfile.tsx` 加「展示灵宠」卡片 + 挑战（选自己的灵宠→发起）；`Notifications.tsx` 支持 `pet_battle` 通知跳转
+- 样式：`src/styles/pets.css`（`main.tsx` 引入）；不用图片资源，元素字 + 稀有度配色
+- `server/db.ts`：`PreparedStatement.run()` 现在返回 `{ changes }`（原子扣分 / 防重复用）
+- `SCHEMA_VERSION` 升到 `2026-12-25a`（老库会自动建新表）
+- 测试：`tests/api/pets.test.ts` 23 条；路由冒烟 `tests/integration/routes.test.tsx` 加 /pets、/admin/pets → 全量 303 通过；`tsc --noEmit` + `vite build` 通过
+
+**关键约定**
+
+- 仅 `verified` 可玩；积分扣 `user_stats.points`
+- 所有数值在 settings `pet_config`（管理后台 /admin/pets 的 JSON 编辑保存，立即生效；概率合计必须 100%）
+- 首只免费 → 新手任务链合计 4500 经验 → 10 级开灵宠小窝（10 格，默认 1 格，扩位 100×n）
+- 升级经验 = 等级×100；上限 150/280/520/1314/不限；战力 = √(攻×防)+血×0.05+智×0.5
+- 十连：10 张选 1，其余消失；保底至少 1 张史诗+
+- 对战：服务端自动回合制，败者 status=dead；每日 5 场，同对手 1 次/天；`trial:true` 是新手试炼木桩（不占次数）
+- 封神：等级≥1000 且 战力≥1888888 且 形态到超级体 → 自动封神
+- **预置品种池（2026-12-25 晚加）**：`server/petSpeciesSeed.ts` 400 个品种（普通 200 / 稀有 100 / 史诗 60 / 传说 40，典藏池空）；图片 `public/pet-art/*.svg` 400 张（`scripts/gen-pet-species.py` 生成）；`ensurePetSpeciesSeed` 自动种库（settings `pet_species_seed`）；`pet_species.rarity` 可选分池 → 抽取时优先同级别池，其次「不限」池；`SCHEMA_VERSION = 2026-12-25c`
+- **品种/图片（2026-12-25 晚加）**：`pet_species` 表 + `pets.species_id`；品种只定外观与默认名（不绑元素/稀有度），抽到从启用品种随机取。`/admin/pets` 有「品种管理」（新增/上传图/停用/删除）。图片存 `file_blobs`（key `pet-species:{id}`），公开读 `GET /api/pet-species/:id/image`。前端 `<PetArt>` 有图用图、无图退回元素字占位。SCHEMA_VERSION → `2026-12-25b`。测试 +5 条（共 28 条 pets API）
+- `daily_date` 按北京时间做每日刷新（精力回满 + 心情重掷），在 /pets/me、行动、对战时懒执行
+
+**下一步**：`git add -A && git commit -m "feat: 灵宠养成" && git push origin main`（Cloudflare 自动构建）。上线后先在 /admin/pets 看一眼配置，再用认证号领首只走一遍新手任务。

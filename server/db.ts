@@ -9,7 +9,8 @@ export interface PreparedStatement {
   bind(...values: unknown[]): PreparedStatement
   first<T = Record<string, unknown>>(): Promise<T | null>
   all<T = Record<string, unknown>>(): Promise<T[]>
-  run(): Promise<void>
+  /** 返回受影响行数（用于原子扣分 / 防重复领取这类判断） */
+  run(): Promise<{ changes: number }>
 }
 
 export interface DB {
@@ -55,8 +56,11 @@ class NodeStatement implements PreparedStatement {
     return this.db.prepare(this.sql).all(...this.bound) as T[]
   }
 
-  async run(): Promise<void> {
-    this.db.prepare(this.sql).run(...this.bound)
+  async run(): Promise<{ changes: number }> {
+    const res = this.db.prepare(this.sql).run(...this.bound) as
+      | { changes?: number | bigint }
+      | undefined
+    return { changes: Number(res?.changes ?? 0) }
   }
 }
 
@@ -110,8 +114,9 @@ class D1Statement implements PreparedStatement {
     const res = await this.stmt.all<T>()
     return res.results ?? []
   }
-  async run(): Promise<void> {
-    await this.stmt.run()
+  async run(): Promise<{ changes: number }> {
+    const res = (await this.stmt.run()) as { meta?: { changes?: number } } | undefined
+    return { changes: Number(res?.meta?.changes ?? 0) }
   }
 }
 

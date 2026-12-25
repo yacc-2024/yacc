@@ -85,6 +85,14 @@ export function AdminIndex() {
               to="/admin/products"
             />
           ) : null}
+          {can('content:publish') ? (
+            <ListRow
+              icon="heart"
+              title="灵宠管理"
+              sub="抽卡概率、数值与全服灵宠"
+              to="/admin/pets"
+            />
+          ) : null}
 
           <p className="form-section">发布与数据</p>
 

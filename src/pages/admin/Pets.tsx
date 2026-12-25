@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useState } from 'react'
+import { useApp } from '../../state/AppContext'
+import { NavBar, useConfirm } from '../../components/ui'
+import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
+import { api, type PetSpeciesAdmin, type PetView } from '../../lib/api'
+import { rarityLabel, formLabel } from '../pets/shared'
+
+type AdminPet = PetView & { owner: { name: string; uid: string } }
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result ?? '')
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : result)
+    }
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
+export function PetsAdmin() {
+  const { toast } = useApp()
+  const confirm = useConfirm()
+  const [configText, setConfigText] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [pets, setPets] = useState<AdminPet[] | null>(null)
+
+  const [species, setSpecies] = useState<PetSpeciesAdmin[] | null>(null)
+  const [spName, setSpName] = useState('')
+  const [spDesc, setSpDesc] = useState('')
+  const [spBusy, setSpBusy] = useState(false)
+  const [spRarity, setSpRarity] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.adminPetConfig()
+      setConfigText(JSON.stringify(res.config, null, 2))
+      setLoading(false)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载配置失败', 'error')
+      setLoading(false)
+    }
+    try {
+      const list = await api.adminPetList()
+      setPets(list.items as AdminPet[])
+    } catch {
+      setPets([])
+    }
+    try {
+      const res = await api.adminPetSpecies()
+      setSpecies(res.items)
+    } catch {
+      setSpecies([])
+    }
+  }, [toast])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+  usePageRefresh(load)
+
+  const save = async () => {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(configText)
+    } catch {
+      toast('不是合法的 JSON', 'error')
+      return
+    }
+    setSaving(true)
+    try {
+      const res = await api.saveAdminPetConfig(parsed)
+      setConfigText(JSON.stringify(res.config, null, 2))
+      toast('已保存，立即生效')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const createSpecies = async () => {
+    const name = spName.trim()
+    if (!name) {
+      toast('先写品种名', 'error')
+      return
+    }
+    setSpBusy(true)
+    try {
+      await api.saveAdminPetSpecies({ name, description: spDesc.trim(), rarity: spRarity || null })
+      toast('品种已添加')
+      setSpName('')
+      setSpDesc('')
+      setSpRarity('')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '添加失败', 'error')
+    } finally {
+      setSpBusy(false)
+    }
+  }
+
+  const changeSpeciesRarity = async (sp: PetSpeciesAdmin, rarity: string) => {
+    setSpBusy(true)
+    try {
+      await api.saveAdminPetSpecies({
+        id: sp.id,
+        name: sp.name,
+        description: sp.description,
+        active: sp.active,
+        sort: sp.sort,
+        rarity: rarity || null,
+      })
+      toast('稀有度归属已更新')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '操作失败', 'error')
+    } finally {
+      setSpBusy(false)
+    }
+  }
+
+  const toggleSpecies = async (sp: PetSpeciesAdmin) => {
+    setSpBusy(true)
+    try {
+      await api.saveAdminPetSpecies({
+        id: sp.id,
+        name: sp.name,
+        description: sp.description,
+        active: !sp.active,
+        sort: sp.sort,
+      })
+      toast(sp.active ? '已停用（以后不会再抽到）' : '已启用')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '操作失败', 'error')
+    } finally {
+      setSpBusy(false)
+    }
+  }
+
+  const uploadSpeciesImage = async (sp: PetSpeciesAdmin, file: File | null) => {
+    if (!file) return
+    if (file.size > 1_000_000) {
+      toast('图片超过 1MB，压一下再传', 'error')
+      return
+    }
+    setSpBusy(true)
+    try {
+      const content = await readAsBase64(file)
+      await api.uploadPetSpeciesImage(sp.id, { mime: file.type, content, name: file.name })
+      toast('品种图片已更新')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '上传失败', 'error')
+    } finally {
+      setSpBusy(false)
+    }
+  }
+
+  const removeSpeciesImage = async (sp: PetSpeciesAdmin) => {
+    setSpBusy(true)
+    try {
+      await api.deletePetSpeciesImage(sp.id)
+      toast('图片已删除')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除失败', 'error')
+    } finally {
+      setSpBusy(false)
+    }
+  }
+
+  const removeSpecies = async (sp: PetSpeciesAdmin) => {
+    const yes = await confirm({
+      title: `删除品种「${sp.name}」？`,
+      message: '已经有灵宠是这个品种时不能删除（可以改成停用）。',
+      confirmText: '删除',
+    })
+    if (!yes) return
+    setSpBusy(true)
+    try {
+      await api.deletePetSpecies(sp.id)
+      toast('已删除')
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除失败', 'error')
+    } finally {
+      setSpBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <NavBar title="灵宠管理" back />
+      <div className="page__body">
+        <h2 className="section__title" style={{ marginTop: 8 }}>
+          品种管理（{species?.length ?? 0}）
+        </h2>
+        <p className="t-caption faint" style={{ marginBottom: 10 }}>
+          品种只决定「外观 + 默认名字」，不绑元素、不绑稀有度。抽到灵宠时会从启用中的品种里随机取一个。
+          图片 ≤1MB，支持 JPG / PNG / WebP，建议 1:1 方图。停用的品种不会再被抽到，已拥有的不受影响。
+        </p>
+
+        <div className="card pet-species-form">
+          <input
+            className="input"
+            placeholder="品种名（如：焰尾狐）"
+            value={spName}
+            maxLength={20}
+            onChange={(e) => setSpName(e.target.value)}
+          />
+          <input
+            className="input"
+            placeholder="一句话简介（可选）"
+            value={spDesc}
+            maxLength={120}
+            onChange={(e) => setSpDesc(e.target.value)}
+          />
+          <select
+            className="input"
+            value={spRarity}
+            onChange={(e) => setSpRarity(e.target.value)}
+            aria-label="稀有度归属"
+          >
+            <option value="">不限稀有度（任何级别都能抽到）</option>
+            <option value="common">普通</option>
+            <option value="rare">稀有</option>
+            <option value="epic">史诗</option>
+            <option value="legend">传说</option>
+            <option value="collection">典藏</option>
+          </select>
+          <button type="button" className="btn btn--primary" disabled={spBusy} onClick={() => void createSpecies()}>
+            新增品种
+          </button>
+        </div>
+
+        {species === null ? (
+          <Spinner label="正在加载品种" />
+        ) : species.length === 0 ? (
+          <p className="t-caption faint" style={{ marginTop: 12 }}>
+            还没有品种。新增一个品种后，新抽到的灵宠就会用它做名字和外观（没上传图片前还是元素字占位）。
+          </p>
+        ) : (
+          <div className="pet-species-list">
+            {species.map((sp) => (
+              <div key={sp.id} className="pet-species-row">
+                {sp.imageUrl ? (
+                  <img className="pet-species-thumb pet-art" src={sp.imageUrl} alt="" loading="lazy" />
+                ) : (
+                  <span className="pet-species-thumb pet-species-thumb--empty">无图</span>
+                )}
+                <div className="grow">
+                  <div className="pet-rank__name">
+                    {sp.name}
+                    <span className="t-caption faint"> · {sp.rarity ? rarityLabel(sp.rarity) : '不限'}</span>
+                    {!sp.active ? <span className="t-caption faint">（已停用）</span> : null}
+                  </div>
+                  <div className="t-caption faint">{sp.description || '没有简介'}</div>
+                  <select
+                    className="input pet-species-rarity"
+                    value={sp.rarity ?? ''}
+                    disabled={spBusy}
+                    aria-label="稀有度归属"
+                    onChange={(e) => void changeSpeciesRarity(sp, e.target.value)}
+                  >
+                    <option value="">不限</option>
+                    <option value="common">普通</option>
+                    <option value="rare">稀有</option>
+                    <option value="epic">史诗</option>
+                    <option value="legend">传说</option>
+                    <option value="collection">典藏</option>
+                  </select>
+                  <div className="pet-species-actions">
+                    <label className="linklike">
+                      上传图片
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null
+                          void uploadSpeciesImage(sp, file)
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                    {sp.hasImage ? (
+                      <button
+                        type="button"
+                        className="linklike"
+                        disabled={spBusy}
+                        onClick={() => void removeSpeciesImage(sp)}
+                      >
+                        删图片
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="linklike"
+                      disabled={spBusy}
+                      onClick={() => void toggleSpecies(sp)}
+                    >
+                      {sp.active ? '停用' : '启用'}
+                    </button>
+                    <button
+                      type="button"
+                      className="linklike"
+                      disabled={spBusy}
+                      onClick={() => void removeSpecies(sp)}
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <h2 className="section__title" style={{ marginTop: 26 }}>
+          数值配置
+        </h2>
+        <p className="t-caption faint" style={{ marginBottom: 10 }}>
+          所有灵宠数值都在这里：抽卡价格 / 概率 / 保底、等级经验、成长、行动、心情、精力、小窝扩位、对战、
+          封神门槛、新手任务。改完保存立即生效。概率合计必须正好 100%。
+        </p>
+        {loading ? (
+          <Spinner label="正在加载配置" />
+        ) : (
+          <>
+            <textarea
+              className="input pet-admin-json"
+              value={configText}
+              onChange={(e) => setConfigText(e.target.value)}
+              spellCheck={false}
+              rows={22}
+            />
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={saving}
+              onClick={() => void save()}
+              style={{ marginTop: 12 }}
+            >
+              保存配置
+            </button>
+          </>
+        )}
+
+        <h2 className="section__title" style={{ marginTop: 26 }}>
+          全服灵宠（{pets?.length ?? 0}）
+        </h2>
+        {pets && pets.length > 0 ? (
+          <div className="list">
+            {pets.slice(0, 50).map((p) => (
+              <div key={p.id} className="pet-rank__row">
+                <span className="grow">
+                  <span className="pet-rank__name">{p.name}</span>
+                  <span className="t-caption faint" style={{ display: 'block' }}>
+                    {rarityLabel(p.rarity)} · {formLabel(p.form)} · Lv.{p.level} · 战力 {p.power} ·{' '}
+                    {p.owner.name}（{p.owner.uid}）· {p.status === 'dead' ? '死亡' : '正常'}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="t-caption faint">还没有灵宠。</p>
+        )}
+      </div>
+    </>
+  )
+}

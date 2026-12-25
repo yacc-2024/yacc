@@ -35,6 +35,7 @@ function noticeIcon(type: string): IconName {
   if (type === 'title' || type === 'reward') return 'coin'
   if (type === 'penalty' || type === 'warning') return 'info'
   if (type === 'mention') return 'at'
+  if (type === 'pet_battle') return 'heart'
   return 'message'
 }
 
@@ -111,6 +112,7 @@ export function Notifications() {
       else if (notice.targetType === 'novel') navigate(`/shelf/${notice.targetId}`)
       else if (notice.targetType === 'user') navigate(`/u/${notice.targetId}`)
       else if (notice.targetType === 'comment') navigate('/forum')
+      else if (notice.targetType === 'pet_battle') navigate(`/pets/battle/${notice.targetId}`)
       else navigate(`/watch/${notice.targetId}`)
     }
   }
@@ -273,7 +275,9 @@ export function Notifications() {
                                 ? ' 发来一条处罚通知'
                                 : entry.notice.type === 'mention'
                                   ? ' 在内容里 @ 了你'
-                                  : entry.notice.category === 'system'
+                                  : entry.notice.type === 'pet_battle'
+                                    ? ' 的灵宠挑战了你'
+                                    : entry.notice.category === 'system'
                                   ? ' 发来一条系统通知'
                                   : ' 回复了你'}
                       </span>

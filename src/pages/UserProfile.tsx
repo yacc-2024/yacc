@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../state/AppContext'
 import { NavBar, Avatar, EmptyState, Sheet, useConfirm } from '../components/ui'
 import { TitleBadges } from '../components/Badge'
@@ -9,9 +9,11 @@ import { PartnerMark } from '../components/PartnerMark'
 import { Spinner, usePageRefresh } from '../components/PullToRefresh'
 import { EpisodeRow } from '../components/media'
 import { Icon } from '../components/Icon'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, type PetView } from '../lib/api'
 import { formatDate, formatDuration } from '../lib/format'
 import { episodesOfSeason, findMember, findSeason } from '../lib/selectors'
+import { elementLabel, formLabel, rarityLabel } from './pets/shared'
+import { PetArt } from './pets/PetArt'
 
 /** 等级分档：1–9 灰蓝、10–19 蓝、20–29 紫、30–39 橙、40+ 红 */
 function tierOf(level: number): number {
@@ -65,8 +67,16 @@ interface PublicUser {
 
 export function UserProfile() {
   const { uid } = useParams()
-  const { mode, content } = useApp()
+  const navigate = useNavigate()
+  const { mode, content, account, toast } = useApp()
   const [user, setUser] = useState<PublicUser | null>(null)
+  const [petProfile, setPetProfile] = useState<{
+    owner: { name: string; uid: string; verified: boolean }
+    pet: PetView | null
+  } | null>(null)
+  const [myPets, setMyPets] = useState<PetView[]>([])
+  const [challengeOpen, setChallengeOpen] = useState(false)
+  const [challengeBusy, setChallengeBusy] = useState(false)
   const [showAllWorks, setShowAllWorks] = useState(false)
   const [showContent, setShowContent] = useState(false)
   const [tab, setTab] = useState<'profile' | 'posts'>('profile')
@@ -89,6 +99,50 @@ export function UserProfile() {
   }, [load])
 
   usePageRefresh(load)
+
+  useEffect(() => {
+    if (mode !== 'online' || !uid) return
+    let alive = true
+    void api
+      .petsProfile(uid)
+      .then((res) => {
+        if (alive) setPetProfile(res)
+      })
+      .catch(() => {
+        if (alive) setPetProfile(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [mode, uid])
+
+  useEffect(() => {
+    if (mode !== 'online' || !account || !petProfile?.pet) return
+    let alive = true
+    void api
+      .petsMe()
+      .then((res) => {
+        if (alive) setMyPets(res.pets)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [mode, account, petProfile?.pet?.id])
+
+  const startChallenge = async (myPetId: string) => {
+    if (!petProfile?.pet) return
+    setChallengeBusy(true)
+    try {
+      const res = await api.petsBattle(myPetId, petProfile.pet.id)
+      setChallengeOpen(false)
+      navigate(`/pets/battle/${res.id}`)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '挑战失败', 'error')
+    } finally {
+      setChallengeBusy(false)
+    }
+  }
 
   if (mode !== 'online') {
     return (
@@ -250,6 +304,39 @@ export function UserProfile() {
               ) : null}
             </div>
 
+            {tab === 'profile' && petProfile?.pet ? (
+              <section className="pet-profile" style={{ marginTop: 22 }}>
+                <h2 className="section__title" style={{ marginBottom: 8 }}>
+                  展示灵宠
+                </h2>
+                <div className={`pet-card pet-card--${petProfile.pet.rarity}`}>
+                  <PetArt pet={petProfile.pet} className="pet-card__glyph" />
+                  <span className="pet-card__name">{petProfile.pet.name}</span>
+                  <span className="pet-card__meta">
+                    {rarityLabel(petProfile.pet.rarity)} · {formLabel(petProfile.pet.form)}
+                  </span>
+                  <span className="pet-card__meta">
+                    Lv.{petProfile.pet.level} · {elementLabel(petProfile.pet.element)}系
+                  </span>
+                  <span className="pet-card__power">战力 {petProfile.pet.power}</span>
+                  {petProfile.pet.deifiedAt ? <span className="pet-card__badge">已封神</span> : null}
+                  {petProfile.pet.status === 'dead' ? (
+                    <span className="pet-card__badge">已死亡</span>
+                  ) : null}
+                </div>
+                {account?.verified && !user.isMe ? (
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    style={{ marginTop: 10, width: '100%' }}
+                    onClick={() => setChallengeOpen(true)}
+                  >
+                    挑战 TA 的灵宠
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
+
             <div className="seg" style={{ marginTop: 20, marginBottom: 4 }}>
               <button
                 type="button"
@@ -376,6 +463,45 @@ export function UserProfile() {
         }
       >
         <ContentList userId={user?.userId ?? ''} />
+      </Sheet>
+
+      <Sheet
+        open={challengeOpen}
+        title="选一只灵宠出战"
+        onClose={() => setChallengeOpen(false)}
+        footer={
+          <button type="button" className="btn btn--ghost" onClick={() => setChallengeOpen(false)}>
+            关闭
+          </button>
+        }
+      >
+        {myPets.filter((p) => p.status !== 'dead').length === 0 ? (
+          <p className="t-caption faint">你还没有能出战的灵宠，去「灵宠」里领一只吧。</p>
+        ) : (
+          <div className="list">
+            {myPets
+              .filter((p) => p.status !== 'dead')
+              .map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="list__row"
+                  disabled={challengeBusy}
+                  onClick={() => void startChallenge(p.id)}
+                >
+                  <span className="grow">
+                    <span className="list__title" style={{ display: 'block' }}>
+                      {p.name}
+                    </span>
+                    <span className="list__sub">
+                      Lv.{p.level} · 战力 {p.power}
+                    </span>
+                  </span>
+                  <span className="t-caption">出战</span>
+                </button>
+              ))}
+          </div>
+        )}
       </Sheet>
     </>
   )

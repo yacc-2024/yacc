@@ -1,0 +1,637 @@
+// @vitest-environment node
+import { describe, it, expect, beforeEach } from 'vitest'
+import { createRequire } from 'node:module'
+import { createNodeDb, type DB } from '../../server/db'
+import { handleApi, type Env } from '../../server/app'
+import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
+import { existsSync } from 'node:fs'
+
+const nodeRequire = createRequire(import.meta.url)
+const { DatabaseSync } = nodeRequire('node:sqlite') as {
+  DatabaseSync: new (path: string) => never
+}
+
+const ADMIN_CODE = 'TEST-ADMIN-CODE'
+
+let env: Env
+let adminToken = ''
+
+beforeEach(async () => {
+  env = {
+    db: createNodeDb(':memory:', DatabaseSync as never) as DB,
+    adminCode: ADMIN_CODE,
+    disableBootstrapSuper: '1',
+  }
+  adminToken = ''
+  // 先触发一次建表 + 种子，然后把预置品种清空，让下面的测试用自己的品种池
+  await call('GET', '/health')
+  await env.db.prepare('DELETE FROM pet_species').run()
+  await env.db.prepare("DELETE FROM settings WHERE key = 'pet_species_seed'").run()
+})
+
+interface Res<T = any> {
+  status: number
+  body: T
+}
+
+async function call<T = any>(
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<Res<T>> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  if (token) headers.authorization = `Bearer ${token}`
+  const res = await handleApi(
+    new Request(`http://localhost/api${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+    env,
+  )
+  return { status: res.status, body: await res.json() }
+}
+
+async function getAdmin(): Promise<string> {
+  if (adminToken) return adminToken
+  const res = await call('POST', '/auth/activate-admin', {
+    code: ADMIN_CODE,
+    name: '导演',
+    password: 'abc123',
+  })
+  expect(res.status).toBe(200)
+  adminToken = res.body.data.token
+  return adminToken
+}
+
+async function makeKey(): Promise<string> {
+  const res = await call('POST', '/admin/keys', { kind: 'member', count: 1, expiresInDays: 30 }, await getAdmin())
+  expect(res.status).toBe(200)
+  return res.body.data.keys[0]
+}
+
+interface Account {
+  token: string
+  id: string
+  name: string
+}
+
+async function registerVerified(name: string): Promise<Account> {
+  const key = await makeKey()
+  const res = await call('POST', '/auth/register', { name, password: 'abc123', key })
+  expect(res.status).toBe(200)
+  const token = res.body.data.token as string
+  const me = await call('GET', '/auth/me', undefined, token)
+  return { token, id: me.body.data.user.id as string, name }
+}
+
+async function registerVisitor(name: string): Promise<Account> {
+  const res = await call('POST', '/auth/register', { name, password: 'abc123' })
+  expect(res.status).toBe(200)
+  const token = res.body.data.token as string
+  const me = await call('GET', '/auth/me', undefined, token)
+  return { token, id: me.body.data.user.id as string, name }
+}
+
+async function setPoints(userId: string, points: number): Promise<void> {
+  await env.db
+    .prepare(
+      `INSERT INTO user_stats (user_id, points, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET points = excluded.points`,
+    )
+    .bind(userId, points, new Date().toISOString())
+    .run()
+}
+
+async function claimStarter(token: string): Promise<any> {
+  const res = await call('POST', '/pets/starter', {}, token)
+  expect(res.status).toBe(200)
+  return res.body.data.pet
+}
+
+/** 让第一只灵宠到 10 级并触发开窝（通过正常 action 路径） */
+async function openRoom(account: Account): Promise<void> {
+  const me = await call('GET', '/pets/me', undefined, account.token)
+  const pet = me.body.data.pets[0]
+  await env.db
+    .prepare('UPDATE pets SET level = 9, exp = 899, energy = 100, energy_max = 100 WHERE id = ?')
+    .bind(pet.id)
+    .run()
+  const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, account.token)
+  expect(res.status).toBe(200)
+}
+
+async function patchPet(id: string, fields: Record<string, unknown>): Promise<void> {
+  const keys = Object.keys(fields)
+  const sql = `UPDATE pets SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`
+  await env.db
+    .prepare(sql)
+    .bind(...keys.map((k) => fields[k]), id)
+    .run()
+}
+
+describe('灵宠：配置与资格', () => {
+  it('榜单公开可看，未登录也能读', async () => {
+    const res = await call('GET', '/pets/leaderboard')
+    expect(res.status).toBe(200)
+    expect(res.body.data.scope).toBe('power')
+    expect(Array.isArray(res.body.data.items)).toBe(true)
+  })
+
+  it('未登录 / 未认证不能领首只', async () => {
+    expect((await call('POST', '/pets/starter', {})).status).toBe(401)
+    const visitor = await registerVisitor('路人甲')
+    const res = await call('POST', '/pets/starter', {}, visitor.token)
+    expect(res.status).toBe(403)
+  })
+
+  it('认证成员免费领第一只，只能领一次', async () => {
+    const a = await registerVerified('玩家一')
+    const pet = await claimStarter(a.token)
+    // 领首只送 300 经验 → 恰好升到 3 级（100 + 200）
+    expect(pet.level).toBe(3)
+    expect(pet.status).toBe('alive')
+    expect(pet.shown).toBe(true)
+    const again = await call('POST', '/pets/starter', {}, a.token)
+    expect(again.status).toBe(400)
+  })
+
+  it('/pets/me 返回默认配置，五档概率合计 100%', async () => {
+    const a = await registerVerified('玩家二')
+    const res = await call('GET', '/pets/me', undefined, a.token)
+    expect(res.status).toBe(200)
+    const cfg = res.body.data.config
+    const sum = Object.values(cfg.gacha.rates as Record<string, number>).reduce((s, n) => s + n, 0)
+    expect(Math.abs(sum - 1)).toBeLessThan(0.001)
+    expect(cfg.gacha.singleCost).toBe(20)
+    expect(cfg.gacha.tenCost).toBe(180)
+    expect(res.body.data.room.open).toBe(false)
+  })
+})
+
+describe('灵宠：抽取与十连选一', () => {
+  it('没领首只不能抽', async () => {
+    const a = await registerVerified('抽卡甲')
+    await setPoints(a.id, 1000)
+    const res = await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    expect(res.status).toBe(400)
+  })
+
+  it('小窝满位时不能抽（领了首只但还没开窝）', async () => {
+    const a = await registerVerified('抽卡乙')
+    await claimStarter(a.token)
+    await setPoints(a.id, 1000)
+    const res = await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    expect(res.status).toBe(400)
+    expect(res.body.error).toContain('空位')
+  })
+
+  it('第一只到 10 级 → 开小窝；积分可解锁下一格', async () => {
+    const a = await registerVerified('抽卡丙')
+    await claimStarter(a.token)
+    await openRoom(a)
+
+    let me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.room.open).toBe(true)
+    expect(me.body.data.room.slotsUnlocked).toBe(1)
+
+    await setPoints(a.id, 500)
+    const unlock = await call('POST', '/pets/slots/unlock', {}, a.token)
+    expect(unlock.status).toBe(200)
+    expect(unlock.body.data.slotsUnlocked).toBe(2)
+    expect(unlock.body.data.cost).toBe(100)
+
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.room.slotsUnlocked).toBe(2)
+  })
+
+  it('单抽扣分、得灵宠；满位 / 积分不足拒绝', async () => {
+    const a = await registerVerified('抽卡丁')
+    await claimStarter(a.token)
+    await openRoom(a)
+
+    await setPoints(a.id, 1000)
+    const unlock = await call('POST', '/pets/slots/unlock', {}, a.token)
+    expect(unlock.status).toBe(200) // 2 格，花 100
+    const res = await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.id).toBeTruthy()
+    expect(res.body.data.cost).toBe(20)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pets.length).toBe(2)
+
+    const stat = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(stat?.points)).toBe(880)
+
+    // 已满 2 格 → 不能再抽
+    const full = await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    expect(full.status).toBe(400)
+
+    // 再开一格，把积分花到不够
+    await setPoints(a.id, 1000)
+    expect((await call('POST', '/pets/slots/unlock', {}, a.token)).status).toBe(200)
+    await setPoints(a.id, 5)
+    const poor = await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    expect(poor.status).toBe(400)
+    expect(poor.body.error).toContain('积分不够')
+  })
+
+  it('十连出 10 张、保底至少 1 张史诗+，只能选 1 张', async () => {
+    const a = await registerVerified('十连甲')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 100000)
+    // 多开几个位置
+    for (let i = 0; i < 3; i += 1) await call('POST', '/pets/slots/unlock', {}, a.token)
+
+    const res = await call('POST', '/pets/draw', { mode: 'ten' }, a.token)
+    expect(res.status).toBe(200)
+    const batch = res.body.data.batch
+    expect(batch.items.length).toBe(10)
+    const high = batch.items.some((it: any) => ['epic', 'legend', 'collection'].includes(it.rarity))
+    expect(high).toBe(true)
+
+    const before = (await call('GET', '/pets/me', undefined, a.token)).body.data.pets.length
+    const chosen = await call('POST', '/pets/draw/choose', { batchId: batch.id, index: 0 }, a.token)
+    expect(chosen.status).toBe(200)
+    const after = (await call('GET', '/pets/me', undefined, a.token)).body.data.pets.length
+    expect(after).toBe(before + 1)
+
+    // 同一批不能再选
+    const twice = await call('POST', '/pets/draw/choose', { batchId: batch.id, index: 1 }, a.token)
+    expect(twice.status).toBe(400)
+
+    // 选完后没有待选批次
+    const me2 = await call('GET', '/pets/me', undefined, a.token)
+    expect(me2.body.data.pendingBatches.length).toBe(0)
+  })
+
+  it('十连后不选，结果仍在待选里', async () => {
+    const a = await registerVerified('十连乙')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 100000)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+
+    const res = await call('POST', '/pets/draw', { mode: 'ten' }, a.token)
+    expect(res.status).toBe(200)
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pendingBatches.length).toBe(1)
+    expect(me.body.data.pendingBatches[0].items.length).toBe(10)
+  })
+})
+
+describe('灵宠：行动、升级与形态', () => {
+  it('冥想耗精力、涨智力、涨经验；冷却中不能重复', async () => {
+    const a = await registerVerified('冥想甲')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.energy).toBe(pet.energy - 10)
+    expect(res.body.data.pet.intel).toBeGreaterThan(pet.intel)
+    expect(res.body.data.pet.exp).toBeGreaterThan(0)
+
+    const again = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(again.status).toBe(400)
+    expect(again.body.error).toContain('冷却')
+  })
+
+  it('精力不足不能行动', async () => {
+    const a = await registerVerified('冥想乙')
+    const pet = await claimStarter(a.token)
+    await patchPet(pet.id, { energy: 0 })
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.status).toBe(400)
+  })
+
+  it('升级：经验 = 等级×100，升级后属性成长、战力重算', async () => {
+    const a = await registerVerified('升级甲')
+    const pet = await claimStarter(a.token) // 领首只 300 经验 → 3 级
+    expect(pet.level).toBe(3)
+    // 3 级升 4 级需要 300；给 280，再加一次冥想的经验就升级
+    await patchPet(pet.id, { exp: 280, base_atk: 100000, base_def: 100000 })
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.level).toBe(4)
+    expect(res.body.data.pet.exp).toBe(res.body.data.gains.exp - 20)
+    expect(res.body.data.pet.atk).toBeGreaterThan(pet.atk)
+    expect(res.body.data.pet.power).toBeGreaterThan(pet.power)
+  })
+
+  it('第一只到 10 级就开小窝', async () => {
+    const a = await registerVerified('升级乙')
+    await claimStarter(a.token)
+    await openRoom(a)
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.room.open).toBe(true)
+  })
+
+  it('不同稀有度等级上限不同；到上限后经验不再增加', async () => {
+    const a = await registerVerified('升级丙')
+    const pet = await claimStarter(a.token)
+    await patchPet(pet.id, { level: 150, exp: 0, rarity: 'common' })
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.level).toBe(150)
+    expect(res.body.data.pet.exp).toBe(0)
+    expect(res.body.data.pet.expNext).toBe(null)
+  })
+})
+
+describe('灵宠：对战', () => {
+  it('挑战成功后败者死亡、胜者得经验与积分、对方收到通知', async () => {
+    const a = await registerVerified('对战甲')
+    const b = await registerVerified('对战乙')
+    const aPet = await claimStarter(a.token)
+    const bPet = await claimStarter(b.token)
+
+    // 把攻击方调成必赢
+    await patchPet(aPet.id, { atk: 999999, def: 999999, hp: 999999, intel: 999999, power: 999999 })
+    await setPoints(a.id, 0)
+
+    const res = await call('POST', `/pets/${aPet.id}/battle`, { targetPetId: bPet.id }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.winnerSide).toBe('attacker')
+
+    const defender = await env.db.prepare('SELECT status FROM pets WHERE id = ?').bind(bPet.id).first<{ status: string }>()
+    expect(defender?.status).toBe('dead')
+
+    const pointsRow = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(pointsRow?.points)).toBe(2)
+
+    const notice = await env.db
+      .prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND type = 'pet_battle'")
+      .bind(b.id)
+      .first<{ n: number }>()
+    expect(Number(notice?.n)).toBe(1)
+
+    // 同一对手今天不能再打
+    const again = await call('POST', `/pets/${aPet.id}/battle`, { targetPetId: bPet.id }, a.token)
+    expect(again.status).toBe(400)
+  })
+
+  it('不能挑战自己 / 死亡灵宠', async () => {
+    const a = await registerVerified('对战丙')
+    const pet = await claimStarter(a.token)
+    const self = await call('POST', `/pets/${pet.id}/battle`, { targetPetId: pet.id }, a.token)
+    expect(self.status).toBe(400)
+
+    await patchPet(pet.id, { status: 'dead' })
+    const dead = await call('POST', `/pets/${pet.id}/battle`, { targetPetId: pet.id }, a.token)
+    expect(dead.status).toBe(400)
+  })
+
+  it('试炼对手：新手首战必赢并推进任务', async () => {
+    const a = await registerVerified('对战丁')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/pets/${pet.id}/battle`, { trial: true }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.winnerSide).toBe('attacker')
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    const quest = me.body.data.quests.find((q: any) => q.key === 'first_battle')
+    expect(quest.completed).toBe(true)
+  })
+})
+
+describe('灵宠：新手任务链', () => {
+  it('首只 → 冥想×2 / 修炼×2 / 探险×2 → 看两个榜 → 首次对战 → 到 10 级并开窝', async () => {
+    const a = await registerVerified('新手甲')
+    const pet = await claimStarter(a.token)
+    expect(pet.level).toBe(3)
+
+    const kinds: Array<'meditate' | 'train' | 'explore'> = ['meditate', 'train', 'explore']
+    for (const kind of kinds) {
+      for (let i = 0; i < 2; i += 1) {
+        // 清掉冷却，方便同一天里连续做完任务
+        await env.db.prepare('DELETE FROM pet_actions WHERE pet_id = ?').bind(pet.id).run()
+        const res = await call('POST', `/pets/${pet.id}/action`, { kind }, a.token)
+        expect(res.status).toBe(200)
+      }
+    }
+
+    expect((await call('GET', '/pets/leaderboard?scope=power', undefined, a.token)).status).toBe(200)
+    expect((await call('GET', '/pets/leaderboard?scope=deify', undefined, a.token)).status).toBe(200)
+    await env.db.prepare('DELETE FROM pet_actions WHERE pet_id = ?').bind(pet.id).run()
+    const battle = await call('POST', `/pets/${pet.id}/battle`, { trial: true }, a.token)
+    expect(battle.status).toBe(200)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.quests.every((q: any) => q.completed)).toBe(true)
+    expect(me.body.data.pets[0].level).toBeGreaterThanOrEqual(10)
+    expect(me.body.data.room.open).toBe(true)
+  })
+})
+
+describe('灵宠：榜单与封神', () => {
+  it('战力榜按战力降序，最多 10 名', async () => {
+    const a = await registerVerified('榜单甲')
+    const pet = await claimStarter(a.token)
+    await patchPet(pet.id, { power: 777777 })
+
+    const res = await call('GET', '/pets/leaderboard?scope=power')
+    expect(res.status).toBe(200)
+    expect(res.body.data.items.length).toBeLessThanOrEqual(10)
+    expect(res.body.data.items[0].power).toBe(777777)
+    expect(res.body.data.items[0].owner.name).toBe('榜单甲')
+  })
+
+  it('等级 1000 + 战力 1888888 + 超级体 → 自动封神', async () => {
+    const a = await registerVerified('封神甲')
+    const pet = await claimStarter(a.token)
+    await patchPet(pet.id, {
+      rarity: 'legend',
+      level: 999,
+      exp: 999 * 100 - 10,
+      atk: 2000000,
+      def: 2000000,
+      hp: 1000000,
+      intel: 1000000,
+      power: 2000000,
+      energy: 100,
+      energy_max: 100,
+    })
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.level).toBe(1000)
+    expect(res.body.data.pet.form).toBe('super')
+    expect(res.body.data.pet.deifiedAt).toBeTruthy()
+
+    const board = await call('GET', '/pets/leaderboard?scope=deify')
+    expect(board.body.data.items.some((p: any) => p.id === pet.id)).toBe(true)
+  })
+})
+
+describe('灵宠：品种与图片', () => {
+  const PNG =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+  it('管理员新增品种、上传图片；抽到的灵宠用品种名与图片', async () => {
+    const admin = await getAdmin()
+    const created = await call(
+      'POST',
+      '/admin/pet-species',
+      { name: '焰尾狐', description: '火红的尾巴' },
+      admin,
+    )
+    expect(created.status).toBe(200)
+    const sp = created.body.data.species
+    expect(sp.name).toBe('焰尾狐')
+
+    const up = await call(
+      'POST',
+      `/admin/pet-species/${sp.id}/image`,
+      { mime: 'image/png', content: PNG, name: 'fox.png' },
+      admin,
+    )
+    expect(up.status).toBe(200)
+
+    const imgRes = await handleApi(
+      new Request(`http://localhost/api/pet-species/${sp.id}/image`),
+      env,
+    )
+    expect(imgRes.status).toBe(200)
+    expect(imgRes.headers.get('content-type')).toContain('image/png')
+
+    const a = await registerVerified('品种甲')
+    const pet = await claimStarter(a.token)
+    expect(pet.species.id).toBe(sp.id)
+    expect(pet.species.name).toBe('焰尾狐')
+    expect(pet.name).toBe('焰尾狐')
+    expect(pet.species.imageUrl).toContain(`/api/pet-species/${sp.id}/image`)
+  })
+
+  it('停用的品种不会被抽到；没有品种时仍用原来的随机名', async () => {
+    const admin = await getAdmin()
+    const created = await call('POST', '/admin/pet-species', { name: '青藤鹿' }, admin)
+    const sp = created.body.data.species
+    await call('POST', '/admin/pet-species', { id: sp.id, name: sp.name, active: false }, admin)
+
+    const a = await registerVerified('品种乙')
+    const pet = await claimStarter(a.token)
+    expect(pet.species).toBe(null)
+    expect(pet.name).not.toBe('青藤鹿')
+  })
+
+  it('非管理员不能新增品种或上传图片', async () => {
+    const a = await registerVerified('品种丙')
+    const create = await call('POST', '/admin/pet-species', { name: '黑名单' }, a.token)
+    expect(create.status).toBe(403)
+    const upload = await call(
+      'POST',
+      '/admin/pet-species/abc/image',
+      { mime: 'image/png', content: PNG },
+      a.token,
+    )
+    expect(upload.status).toBe(403)
+  })
+
+  it('品种图片只接受图片格式，拒绝非图片', async () => {
+    const admin = await getAdmin()
+    const created = await call('POST', '/admin/pet-species', { name: '测试兽' }, admin)
+    const sp = created.body.data.species
+    const bad = await call(
+      'POST',
+      `/admin/pet-species/${sp.id}/image`,
+      { mime: 'text/plain', content: PNG },
+      admin,
+    )
+    expect(bad.status).toBe(400)
+  })
+
+  it('有灵宠在用的品种不能删除', async () => {
+    const admin = await getAdmin()
+    const created = await call('POST', '/admin/pet-species', { name: '云影' }, admin)
+    const sp = created.body.data.species
+    const a = await registerVerified('品种丁')
+    await claimStarter(a.token)
+    const del = await call('DELETE', `/admin/pet-species/${sp.id}`, {}, admin)
+    expect(del.status).toBe(400)
+  })
+})
+
+describe('灵宠：预置品种种子', () => {
+  it('400 个预置品种：普通 200 / 稀有 100 / 史诗 60 / 传说 40', () => {
+    expect(PET_SPECIES_SEED.length).toBe(400)
+    const byRarity: Record<string, number> = {}
+    for (const sp of PET_SPECIES_SEED) byRarity[sp.rarity] = (byRarity[sp.rarity] ?? 0) + 1
+    expect(byRarity.common).toBe(200)
+    expect(byRarity.rare).toBe(100)
+    expect(byRarity.epic).toBe(60)
+    expect(byRarity.legend).toBe(40)
+    // 名字不重名；每个都有图片地址
+    expect(new Set(PET_SPECIES_SEED.map((s) => s.name)).size).toBe(400)
+    expect(PET_SPECIES_SEED.every((s) => s.imageUrl.startsWith('/pet-art/'))).toBe(true)
+    expect(existsSync('public/pet-art/c001.svg')).toBe(true)
+    expect(existsSync('public/pet-art/l040.svg')).toBe(true)
+  })
+
+  it('新库首次访问会自动种下 400 个品种，抽到的灵宠带同档次品种', async () => {
+    const fresh = createNodeDb(':memory:', DatabaseSync as never) as DB
+    const oldEnv = env
+    env = { db: fresh, adminCode: ADMIN_CODE, disableBootstrapSuper: '1' }
+    adminToken = ''
+    try {
+      expect((await call('GET', '/health')).status).toBe(200)
+      const n = await fresh
+        .prepare('SELECT COUNT(*) AS n FROM pet_species')
+        .first<{ n: number }>()
+      expect(Number(n?.n)).toBe(400)
+
+      const a = await registerVerified('种子甲')
+      const pet = await claimStarter(a.token)
+      expect(pet.species).toBeTruthy()
+      expect(pet.species.rarity).toBe(pet.rarity)
+      expect(pet.name).toBe(pet.species.name)
+    } finally {
+      env = oldEnv
+      adminToken = ''
+    }
+  })
+})
+
+describe('灵宠：管理后台', () => {
+  it('普通用户不能改配置；管理员可以改，且其余字段保留', async () => {
+    const a = await registerVerified('配置甲')
+    const deniedGet = await call('GET', '/admin/pets/config', undefined, a.token)
+    expect(deniedGet.status).toBe(403)
+
+    const admin = await getAdmin()
+    const got = await call('GET', '/admin/pets/config', undefined, admin)
+    expect(got.status).toBe(200)
+
+    const changed = await call(
+      'POST',
+      '/admin/pets/config',
+      { config: { gacha: { singleCost: 33 } } },
+      admin,
+    )
+    expect(changed.status).toBe(200)
+    expect(changed.body.data.config.gacha.singleCost).toBe(33)
+    expect(changed.body.data.config.gacha.tenCost).toBe(180)
+    expect(changed.body.data.config.gacha.rates.common).toBe(0.5)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.config.gacha.singleCost).toBe(33)
+  })
+
+  it('概率合计不等于 100% 会被拒绝', async () => {
+    const admin = await getAdmin()
+    const bad = await call(
+      'POST',
+      '/admin/pets/config',
+      { config: { gacha: { rates: { common: 0.9 } } } },
+      admin,
+    )
+    expect(bad.status).toBe(400)
+  })
+})

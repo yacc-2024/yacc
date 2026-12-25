@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useApp } from '../../state/AppContext'
+import { NavBar, EmptyState, Segmented } from '../../components/ui'
+import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
+import { api, type PetView } from '../../lib/api'
+import {
+  elementLabel,
+  formLabel,
+  rarityLabel,
+  shortNum,
+} from './shared'
+import { PetArt } from './PetArt'
+
+type BoardItem = PetView & { rank: number; owner: { name: string; uid: string } }
+
+export function PetRank() {
+  const { mode } = useApp()
+  const [scope, setScope] = useState<'power' | 'deify'>('power')
+  const [items, setItems] = useState<BoardItem[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (mode !== 'online') return
+    try {
+      const res = await api.petsLeaderboard(scope)
+      setItems(res.items as BoardItem[])
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '加载失败')
+    }
+  }, [mode, scope])
+
+  useEffect(() => {
+    setItems(null)
+    void load()
+  }, [load])
+  usePageRefresh(load)
+
+  return (
+    <>
+      <NavBar title="灵宠榜" back />
+      <div className="page__body pets-page">
+        <Segmented
+          label="灵宠榜"
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: 'power', label: '战力榜 Top 10' },
+            { value: 'deify', label: '封神榜' },
+          ]}
+        />
+        <p className="t-caption faint" style={{ margin: '10px 0 14px' }}>
+          {scope === 'power'
+            ? '全服灵宠按战力从高到低，只展示前 10 名。'
+            : '达到门槛自动封神，按封神时间先后排。'}
+        </p>
+
+        {!items ? (
+          error ? (
+            <EmptyState icon="heart" title="加载失败" desc={error} />
+          ) : (
+            <Spinner label="正在加载榜单" />
+          )
+        ) : items.length === 0 ? (
+          <EmptyState icon="heart" title="榜单还是空的" desc="还没有灵宠上榜。" />
+        ) : (
+          <div className="list pet-rank">
+            {items.map((item) => (
+              <div key={item.id} className="pet-rank__row">
+                <span className={`pet-rank__no pet-rank__no--${item.rank}`}>{item.rank}</span>
+                <PetArt pet={item} className="pet-rank__glyph" />
+                <span className="grow">
+                  <span className="pet-rank__name">
+                    {item.name}
+                    <span className="t-caption faint"> · {rarityLabel(item.rarity)}</span>
+                  </span>
+                  <span className="t-caption faint" style={{ display: 'block' }}>
+                    Lv.{item.level} · {formLabel(item.form)} · {elementLabel(item.element)} ·{' '}
+                    <Link to={`/u/${item.owner.uid}`} className="linklike">
+                      {item.owner.name}
+                    </Link>
+                  </span>
+                </span>
+                <span className="pet-rank__power t-num">{shortNum(item.power)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

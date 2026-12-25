@@ -89,6 +89,12 @@ const ShelfReview = lazy(() =>
 )
 const VotesAdmin = lazy(() => import('./pages/admin/Votes').then((m) => ({ default: m.VotesAdmin })))
 const ShelfVote = lazy(() => import('./pages/shelf/ShelfVote').then((m) => ({ default: m.ShelfVote })))
+const Pets = lazy(() => import('./pages/pets/Pets').then((m) => ({ default: m.Pets })))
+const PetDraw = lazy(() => import('./pages/pets/Draw').then((m) => ({ default: m.PetDraw })))
+const PetDetail = lazy(() => import('./pages/pets/PetDetail').then((m) => ({ default: m.PetDetail })))
+const PetRank = lazy(() => import('./pages/pets/Rank').then((m) => ({ default: m.PetRank })))
+const PetBattle = lazy(() => import('./pages/pets/Battle').then((m) => ({ default: m.PetBattle })))
+const PetsAdmin = lazy(() => import('./pages/admin/Pets').then((m) => ({ default: m.PetsAdmin })))
 
 /** 记住每个历史记录项的滚动位置，返回时还原 */
 function ScrollMemory() {
@@ -262,6 +268,11 @@ export function App() {
         <Route path="me/settings/appearance" element={<AppearanceSettings />} />
         <Route path="me/version" element={<Version />} />
         <Route path="device-check" element={<DeviceCheck />} />
+        <Route path="pets" element={<Pets />} />
+        <Route path="pets/draw" element={<PetDraw />} />
+        <Route path="pets/rank" element={<PetRank />} />
+        <Route path="pets/battle/:id" element={<PetBattle />} />
+        <Route path="pets/:id" element={<PetDetail />} />
         <Route path="legal" element={<LegalIndex />} />
         <Route path="legal/:slug" element={<LegalPage />} />
 
@@ -290,6 +301,7 @@ export function App() {
           element={<RequireAdmin><ShelfReview /></RequireAdmin>}
         />
         <Route path="admin/votes" element={<RequireAdmin><VotesAdmin /></RequireAdmin>} />
+        <Route path="admin/pets" element={<RequireAdmin><PetsAdmin /></RequireAdmin>} />
         <Route path="admin/data" element={<RequireAdmin><DataAdmin /></RequireAdmin>} />
         <Route
           path="admin/changelog"

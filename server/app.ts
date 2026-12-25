@@ -35,6 +35,7 @@ import {
   normaliseSpec,
   type IdSpec,
 } from './uid'
+import { ensurePetSpeciesSeed, handlePetRoutes } from './pets'
 
 export interface Env {
   db: DB
@@ -218,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-18c'
+const SCHEMA_VERSION = '2026-12-25c'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
@@ -241,6 +242,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       if (mark?.value === SCHEMA_VERSION) {
         await ensureSuperadmin(db, createSuper)
         await ensureChangelogSeed(db)
+        await ensurePetSpeciesSeed(db)
         const repairMark = await db
           .prepare('SELECT value FROM settings WHERE key = ?')
           .bind(STARTUP_REPAIR_KEY)
@@ -329,6 +331,9 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE follows ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0',
         "ALTER TABLE auth_devices ADD COLUMN mode TEXT NOT NULL DEFAULT 'concurrent'",
         'ALTER TABLE auth_devices ADD COLUMN last_seen_at TEXT',
+        'ALTER TABLE pets ADD COLUMN species_id TEXT',
+        'ALTER TABLE pet_species ADD COLUMN image_url TEXT',
+        'ALTER TABLE pet_species ADD COLUMN rarity TEXT',
       ]) {
         try {
           await db.prepare(sql).run()
@@ -361,6 +366,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         .bind(STARTUP_REPAIR_KEY, STARTUP_REPAIR_VERSION)
         .run()
       await ensureStoreSeed(db)
+      await ensurePetSpeciesSeed(db)
       await ensureIdentityTitles(db)
       await db
         .prepare(
@@ -3575,6 +3581,11 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     /* ---------- 需要登录 ---------- */
 
     const me = await currentUser(db, request)
+
+    /* ---------- 灵宠养成 ---------- */
+
+    const petRes = await handlePetRoutes({ db, me, path, method, url, request })
+    if (petRes) return petRes
 
     if (path === '/auth/me' && method === 'GET') {
       if (!me) return fail('未登录', 401)
