@@ -138,3 +138,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `POST /api/admin/pets/:id` 已改为**全字段 patch**（只改传了的字段）；服务端校验等级上限 / 枚举，自动重算 power、达标自动封神、10 级自动 maybeOpenRoom、shown 同主人唯一
 - 新文件 `src/pages/admin/PetEditForm.tsx`；`api.adminPetList(q, offset, limit)` 返回 `{items,total,offset,limit}`；新增 `api.adminUpdatePet(id, patch)`
 - 测试：pets API 30 → 35 条（管理员数值/校验/权限/品种封神展示/搜索分页），全量 → 315
+
+**玩家改名已关闭（2026-12-26）**
+
+- 玩家不能自由改名：`POST /pets/:id/rename` 直接 400「改名需要使用改名卡，该道具还没开放」；详情页的改名输入框已换成「需要『改名卡』（后续开放）」提示
+- 改名卡道具本期不做；管理员仍可在 /admin/pets 展开面板改名字
+- 测试：pets API 35 → 36 条，全量 → 316

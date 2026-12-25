@@ -559,6 +559,19 @@ describe('灵宠：品种与图片', () => {
   })
 })
 
+describe('灵宠：改名受限（改名卡后续再做）', () => {
+  it('玩家不能自由改名；接口返回需要改名卡', async () => {
+    const a = await registerVerified('改名甲')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/pets/${pet.id}/rename`, { name: '新名字' }, a.token)
+    expect(res.status).toBe(400)
+    expect(res.body.error).toContain('改名卡')
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pets[0].name).toBe(pet.name)
+  })
+})
+
 describe('灵宠：预置品种种子', () => {
   it('400 个预置品种：普通 200 / 稀有 100 / 史诗 60 / 传说 40', () => {
     expect(PET_SPECIES_SEED.length).toBe(400)

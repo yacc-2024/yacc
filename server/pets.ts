@@ -1442,18 +1442,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
 
   const renameMatch = /^\/pets\/([a-z0-9]+)\/rename$/.exec(path)
   if (renameMatch && method === 'POST') {
+    // 玩家不能自由改名：改名要走后续的「改名卡」道具，该道具还没做
     const denied = needVerified()
     if (denied) return denied
-    if (!me) return fail('未登录', 401)
-    const body = await readJson(request)
-    if (!body) return fail('请求格式不对')
-    const name = String(body.name ?? '').trim()
-    if (!name) return fail('昵称不能为空')
-    if (name.length > cfg.naming.maxLength) return fail(`昵称最多 ${cfg.naming.maxLength} 个字`)
-    const pet = await petById(db, renameMatch[1])
-    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
-    await db.prepare('UPDATE pets SET name = ?, updated_at = ? WHERE id = ?').bind(name, nowIso(), pet.id).run()
-    return ok({ id: pet.id, name })
+    return fail('改名需要使用「改名卡」，该道具还没开放', 400)
   }
 
   const displayMatch = /^\/pets\/([a-z0-9]+)\/display$/.exec(path)

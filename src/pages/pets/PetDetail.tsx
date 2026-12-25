@@ -32,7 +32,6 @@ export function PetDetail() {
   const [data, setData] = useState<PetMeData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [nameDraft, setNameDraft] = useState('')
 
   const load = useCallback(async () => {
     if (mode !== 'online' || !account) return
@@ -51,10 +50,6 @@ export function PetDetail() {
   usePageRefresh(load)
 
   const pet = data?.pets.find((p) => p.id === id)
-
-  useEffect(() => {
-    if (pet) setNameDraft(pet.name)
-  }, [pet?.id, pet?.name])
 
   if (mode !== 'online') {
     return (
@@ -108,22 +103,6 @@ export function PetDetail() {
       await load()
     } catch (err) {
       toast(err instanceof Error ? err.message : '行动失败', 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const rename = async () => {
-    if (!pet) return
-    const next = nameDraft.trim()
-    if (!next || next === pet.name) return
-    setBusy(true)
-    try {
-      await api.petsRename(pet.id, next)
-      toast('已改名')
-      await load()
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '改名失败', 'error')
     } finally {
       setBusy(false)
     }
@@ -279,20 +258,7 @@ export function PetDetail() {
         <div className="card pet-settings">
           <div className="pet-setting-row">
             <span className="grow">改名</span>
-            <input
-              className="input"
-              value={nameDraft}
-              maxLength={cfg.naming.maxLength}
-              onChange={(e) => setNameDraft(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn--ghost"
-              disabled={busy || !nameDraft.trim() || nameDraft === pet.name}
-              onClick={() => void rename()}
-            >
-              保存
-            </button>
+            <span className="t-caption faint">需要「改名卡」（后续开放）</span>
           </div>
           <div className="pet-setting-row">
             <span className="grow">在个人主页展示</span>
