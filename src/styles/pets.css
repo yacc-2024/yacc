@@ -1026,3 +1026,24 @@
   font-size: var(--fs-title3);
   font-weight: 700;
 }
+
+/* 十连结果：全部放弃 / 返还 10% */
+.pet-draw-batchbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-draw-batchbar .t-caption {
+  flex: 1;
+}
+.pet-draw-batchbar .btn {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: var(--fs-caption);
+}

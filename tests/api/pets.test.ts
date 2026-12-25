@@ -287,6 +287,81 @@ describe('灵宠：抽取与十连选一', () => {
   })
 })
 
+describe('灵宠：十连全部放弃（返还 10%）', () => {
+  it('十连可全部放弃：返还 10% 积分、批次关闭、不能再选/再放弃', async () => {
+    const a = await registerVerified('放弃甲')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 1000)
+    await call('POST', '/pets/slots/unlock', {}, a.token) // 解锁第 2 格，花 100
+
+    const draw = await call('POST', '/pets/draw', { mode: 'ten' }, a.token)
+    expect(draw.status).toBe(200)
+    const batchId = draw.body.data.batch.id
+
+    const before = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(before?.points)).toBe(720)
+
+    const res = await call('POST', '/pets/draw/abandon', { batchId }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.refunded).toBe(18) // 180 的 10%
+
+    const after = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(after?.points)).toBe(738)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pendingBatches.length).toBe(0)
+    expect(me.body.data.pets.length).toBe(1) // 没有拿到任何新灵宠
+
+    // 放弃了就不能再选
+    expect((await call('POST', '/pets/draw/choose', { batchId, index: 0 }, a.token)).status).toBe(400)
+    // 也不能重复放弃
+    expect((await call('POST', '/pets/draw/abandon', { batchId }, a.token)).status).toBe(400)
+  })
+
+  it('返还比例可以在后台改（改 20% → 返还 36）', async () => {
+    const admin = await getAdmin()
+    const changed = await call(
+      'POST',
+      '/admin/pets/config',
+      { config: { gacha: { tenAbandonRefundRate: 0.2 } } },
+      admin,
+    )
+    expect(changed.status).toBe(200)
+
+    const a = await registerVerified('放弃乙')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 1000)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+
+    const draw = await call('POST', '/pets/draw', { mode: 'ten' }, a.token)
+    const res = await call('POST', '/pets/draw/abandon', { batchId: draw.body.data.batch.id }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.refunded).toBe(36)
+  })
+
+  it('未登录 / 没认证不能放弃；不属于自己的批次也不能放弃', async () => {
+    const a = await registerVerified('放弃丙')
+    const b = await registerVerified('放弃丁')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 1000)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+    const draw = await call('POST', '/pets/draw', { mode: 'ten' }, a.token)
+    const batchId = draw.body.data.batch.id
+
+    expect((await call('POST', '/pets/draw/abandon', { batchId })).status).toBe(401)
+    expect((await call('POST', '/pets/draw/abandon', { batchId }, b.token)).status).toBe(404)
+  })
+})
+
 describe('灵宠：行动、升级与形态', () => {
   it('冥想耗精力、涨智力、涨经验；冷却中不能重复', async () => {
     const a = await registerVerified('冥想甲')

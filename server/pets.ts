@@ -39,6 +39,8 @@ export interface PetConfig {
     tenCost: number
     rates: Record<PetRarity, number>
     tenPity: PetRarity | null
+    /** 十连全部放弃时返还的比例（0.1 = 10%） */
+    tenAbandonRefundRate: number
   }
   level: {
     expPerLevel: number
@@ -85,6 +87,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
     tenCost: 180,
     rates: { common: 0.5, rare: 0.25, epic: 0.15, legend: 0.075, collection: 0.025 },
     tenPity: 'epic',
+    tenAbandonRefundRate: 0.1,
   },
   level: {
     expPerLevel: 100,
@@ -975,6 +978,9 @@ function validatePetConfig(cfg: PetConfig): string | null {
     if (!Number.isFinite(cfg.gacha.rates[r]) || cfg.gacha.rates[r] < 0) return `${r} 的概率不合法`
   }
   if (!(cfg.gacha.singleCost >= 0) || !(cfg.gacha.tenCost >= 0)) return '抽取价格不能为负'
+  if (!(cfg.gacha.tenAbandonRefundRate >= 0) || !(cfg.gacha.tenAbandonRefundRate <= 1)) {
+    return '十连放弃返还比例要在 0~1 之间'
+  }
   if (!(cfg.level.expPerLevel > 0)) return '经验系数必须大于 0'
   if (!(cfg.level.growthRate >= 0)) return '成长系数不能为负'
   if (!(cfg.battle.maxRounds > 0)) return '最大回合数必须大于 0'
@@ -1125,17 +1131,31 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       .first<{ points: number }>()
 
     const pending = await db
-      .prepare("SELECT id, items, created_at FROM pet_batches WHERE user_id = ? AND status = 'pending' ORDER BY created_at DESC")
+      .prepare(
+        `SELECT b.id, b.items, b.created_at,
+           COALESCE((SELECT d.cost FROM pet_draws d WHERE d.batch_id = b.id ORDER BY d.created_at DESC LIMIT 1), 0) AS cost
+         FROM pet_batches b
+         WHERE b.user_id = ? AND b.status = 'pending' ORDER BY b.created_at DESC`,
+      )
       .bind(me.id)
-      .all<{ id: string; items: string; created_at: string }>()
+      .all<{ id: string; items: string; created_at: string; cost: number }>()
 
-    let batches: Array<{ id: string; createdAt: string; items: ReturnType<typeof specView>[] }> = []
+    let batches: Array<{
+      id: string
+      createdAt: string
+      cost: number
+      refund: number
+      items: ReturnType<typeof specView>[]
+    }> = []
     for (const b of pending) {
       try {
         const items = JSON.parse(b.items) as PetSpec[]
+        const cost = Number(b.cost ?? 0)
         batches.push({
           id: b.id,
           createdAt: b.created_at,
+          cost,
+          refund: Math.floor(cost * cfg.gacha.tenAbandonRefundRate),
           items: items.map((s) => specView(s, cfg, spMap)),
         })
       } catch {
@@ -1240,6 +1260,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       return ok({
         mode: 'ten',
         cost,
+        refund: Math.floor(cost * cfg.gacha.tenAbandonRefundRate),
         batch: { id: batchId, items: items.map((s) => specView(s, cfg, spMap)) },
       })
     } catch (err) {
@@ -1296,6 +1317,47 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       .bind(pet.id, batchId)
       .run()
     return ok({ pet: petView(pet, cfg, spMap) })
+  }
+
+  /* ----- 十连全部放弃：返还 10% 积分 ----- */
+
+  if (path === '/pets/draw/abandon' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const batchId = String(body.batchId ?? '')
+
+    const batch = await db
+      .prepare('SELECT id, status FROM pet_batches WHERE id = ? AND user_id = ?')
+      .bind(batchId, me.id)
+      .first<{ id: string; status: string }>()
+    if (!batch) return fail('找不到这批抽取结果', 404)
+    if (batch.status !== 'pending') return fail('这批已经处理过了', 400)
+
+    const draw = await db
+      .prepare(
+        "SELECT cost FROM pet_draws WHERE batch_id = ? AND user_id = ? AND kind = 'ten' LIMIT 1",
+      )
+      .bind(batchId, me.id)
+      .first<{ cost: number }>()
+    const cost = Number(draw?.cost ?? cfg.gacha.tenCost)
+    const refund = Math.floor(cost * cfg.gacha.tenAbandonRefundRate)
+
+    const claimed = await db
+      .prepare(
+        "UPDATE pet_batches SET status = 'abandoned' WHERE id = ? AND user_id = ? AND status = 'pending'",
+      )
+      .bind(batchId, me.id)
+      .run()
+    if (claimed.changes === 0) return fail('这批已经处理过了', 400)
+
+    if (refund > 0) {
+      await addPoints(db, me.id, refund)
+      await addLedger(db, me.id, refund, 'draw_abandon_refund', batchId)
+    }
+    return ok({ refunded: refund })
   }
 
   /* ----- 解锁小窝位置 ----- */

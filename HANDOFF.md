@@ -180,3 +180,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 新增 `ensureNewbieLevel10(db, userId, cfg)`：7 个新手任务全 completed 后，第一只灵宠 <10 级就按差额补齐到 10 级
 - 调用时机：`bumpQuest` 完成任务后 + `GET /pets/me`（可修复历史漏发）
 - 测试：pets API 44 条（全量 325）
+
+**十连可全部放弃（2026-12-26）**
+
+- 新接口 `POST /pets/draw/abandon {batchId}` → 批次 status `abandoned`，按 cost × `gacha.tenAbandonRefundRate`(默认 0.1) floor 返还积分，写 ledger `draw_abandon_refund`
+- `/pets/me` pendingBatches 加 `cost/refund`；`/pets/draw` ten 响应加 `refund`
+- 抽取页十连结果：提示条 + 「全部放弃」按钮 + 确认弹窗
+- 测试：pets API 47 条，全量 328

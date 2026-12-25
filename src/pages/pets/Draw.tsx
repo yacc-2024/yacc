@@ -23,7 +23,12 @@ export function PetDraw() {
 
   const [data, setData] = useState<PetMeData | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [batch, setBatch] = useState<{ id: string; items: PetView[] } | null>(null)
+  const [batch, setBatch] = useState<{
+    id: string
+    items: PetView[]
+    cost?: number
+    refund?: number
+  } | null>(null)
   const [singleResult, setSingleResult] = useState<PetView | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -36,7 +41,14 @@ export function PetDraw() {
       setBatch((prev) => {
         if (prev) return prev
         const pending = next.pendingBatches[0]
-        return pending ? { id: pending.id, items: pending.items } : null
+        return pending
+          ? {
+              id: pending.id,
+              items: pending.items,
+              cost: pending.cost,
+              refund: pending.refund,
+            }
+          : null
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败')
@@ -95,7 +107,7 @@ export function PetDraw() {
       const res = await api.petsDraw(kind)
       if (res.mode === 'ten') {
         setSingleResult(null)
-        setBatch({ id: res.batch.id, items: res.batch.items })
+        setBatch({ id: res.batch.id, items: res.batch.items, refund: res.refund })
         toast('十连出结果了，挑一张留下')
       } else {
         setSingleResult(res.pet)
@@ -118,6 +130,31 @@ export function PetDraw() {
       navigate(`/pets/${res.pet.id}`)
     } catch (err) {
       toast(err instanceof Error ? err.message : '选择失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const abandonBatch = async () => {
+    if (!batch) return
+    const refundAmount =
+      batch.refund ?? Math.floor(cfg.gacha.tenCost * cfg.gacha.tenAbandonRefundRate)
+    const yes = await confirm({
+      title: '全部放弃这 10 张？',
+      message: `将放弃这次十连的全部结果，返还 ${refundAmount} 积分（${Math.round(
+        cfg.gacha.tenAbandonRefundRate * 100,
+      )}%）。放弃后不能恢复。`,
+      confirmText: '全部放弃',
+    })
+    if (!yes) return
+    setBusy(true)
+    try {
+      const res = await api.petsDrawAbandon(batch.id)
+      toast(`已全部放弃，返还 ${res.refunded} 积分`)
+      setBatch(null)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '放弃失败', 'error')
     } finally {
       setBusy(false)
     }
@@ -156,6 +193,22 @@ export function PetDraw() {
             <p className="t-caption faint" style={{ marginBottom: 10 }}>
               选中的会成为你的灵宠，其余 9 张会消失。只能选一次。
             </p>
+            <div className="pet-draw-batchbar">
+              <span className="t-caption faint">
+                也可以全部放弃，返还 10% 积分（约{' '}
+                {batch.refund ??
+                  Math.floor(cfg.gacha.tenCost * cfg.gacha.tenAbandonRefundRate)}{' '}
+                积分）
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={busy}
+                onClick={() => void abandonBatch()}
+              >
+                全部放弃
+              </button>
+            </div>
             <div className="pet-grid pet-grid--draft">
               {batch.items.map((item, index) => (
                 <button

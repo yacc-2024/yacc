@@ -843,7 +843,13 @@ export interface PetMeData {
   room: { open: boolean; slotsUnlocked: number; openedAt: string | null }
   starterClaimed: boolean
   points: number
-  pendingBatches: Array<{ id: string; createdAt: string; items: PetView[] }>
+  pendingBatches: Array<{
+    id: string
+    createdAt: string
+    cost?: number
+    refund?: number
+    items: PetView[]
+  }>
   quests: Array<{ key: string; exp: number; need: number; progress: number; completed: boolean }>
   config: {
     gacha: {
@@ -851,6 +857,7 @@ export interface PetMeData {
       tenCost: number
       rates: Record<string, number>
       tenPity: string | null
+      tenAbandonRefundRate: number
     }
     level: {
       expPerLevel: number
@@ -1830,8 +1837,19 @@ export const api = {
   petsDraw: (mode: 'single' | 'ten') =>
     call<
       | { mode: 'single'; pet: PetView; cost: number }
-      | { mode: 'ten'; cost: number; batch: { id: string; items: PetView[] } }
+      | {
+          mode: 'ten'
+          cost: number
+          refund?: number
+          batch: { id: string; items: PetView[] }
+        }
     >('/pets/draw', { method: 'POST', body: { mode } }),
+
+  petsDrawAbandon: (batchId: string) =>
+    call<{ refunded: number }>('/pets/draw/abandon', {
+      method: 'POST',
+      body: { batchId },
+    }),
 
   petsChoose: (batchId: string, index: number) =>
     call<{ pet: PetView }>('/pets/draw/choose', {

@@ -725,3 +725,15 @@
    - 触发时机：任何新手任务完成时 + 每次 `GET /pets/me`（可修复历史漏发的账号）
 - 正常路径的经验和仍为 4500 = 1→10；此处保底是幂等的差额补齐
 - 测试：pets API 41 → 44 条（未领灵宠看榜不消耗任务 / 漏发后保底 / 五档稀有度都能到 10）
+
+## 21. 十连可全部放弃，返还 10% 积分（2026-12-26）
+
+- 十连结果界面新增「**全部放弃**」按钮（选 1 张留下 之外的第二种选择）
+- 放弃后：整批 10 张作废（batch.status = `abandoned`），**按 `Math.floor(cost × tenAbandonRefundRate)` 返还积分**，默认 10%（180 → **18**）
+- 返还走 `addPoints` + `pet_point_ledger`（kind = `draw_abandon_refund`，ref = batchId）
+- 不可重复放弃；放弃后不能再选卡（choose 会 400）
+- 返还比例可在后台 config 改：`gacha.tenAbandonRefundRate`（0~1）
+- 接口：`POST /api/pets/draw/abandon` `{batchId}` → `{refunded}`
+- `/pets/me` 的 pendingBatches 增加 `cost`、`refund`；`POST /pets/draw` 的 ten 响应增加 `refund`
+- 界面：十连结果提示下方一条「也可以全部放弃，返还 10% 积分（约 18 积分）」+ 「全部放弃」按钮 + 确认弹窗
+- 测试：pets API 44 → 47 条（放弃返还且不可再选/重复放弃、返还可配置、权限与越权）
