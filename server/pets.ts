@@ -907,7 +907,8 @@ export async function ensurePetSpeciesSeed(db: DB): Promise<void> {
   if (mark?.value === PET_SPECIES_SEED_VERSION) return
 
   const now = nowIso()
-  const chunk = 40
+  // Cloudflare D1 每条 SQL 最多 100 个绑定参数：每行 8 个 → 每批 10 行（80 个）最安全
+  const chunk = 10
   for (let i = 0; i < PET_SPECIES_SEED.length; i += chunk) {
     const rows = PET_SPECIES_SEED.slice(i, i + chunk)
     const sql = `INSERT OR IGNORE INTO pet_species
