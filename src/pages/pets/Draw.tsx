@@ -182,19 +182,26 @@ export function PetDraw() {
             <div className="pet-draw-actions">
               <button
                 type="button"
-                className="btn btn--primary"
+                className="pet-draw-btn pet-draw-btn--single"
                 disabled={busy || !canDraw}
                 onClick={() => void doDraw('single')}
               >
-                单抽 · {cfg.gacha.singleCost} 积分
+                <span className="pet-draw-btn__tag">单抽</span>
+                <span className="pet-draw-btn__name">抽 1 只</span>
+                <span className="pet-draw-btn__price">{cfg.gacha.singleCost} 积分</span>
               </button>
               <button
                 type="button"
-                className="btn btn--ghost"
+                className="pet-draw-btn pet-draw-btn--ten"
                 disabled={busy || !canDraw}
                 onClick={() => void doDraw('ten')}
               >
-                十连 · {cfg.gacha.tenCost} 积分
+                <span className="pet-draw-btn__tag">十连</span>
+                <span className="pet-draw-btn__name">10 张选 1</span>
+                <span className="pet-draw-btn__price">{cfg.gacha.tenCost} 积分</span>
+                {cfg.gacha.tenPity ? (
+                  <span className="pet-draw-btn__hint">保底至少 1 张史诗+</span>
+                ) : null}
               </button>
             </div>
 

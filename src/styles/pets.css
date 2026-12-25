@@ -714,3 +714,294 @@
   display: flex;
   gap: 8px;
 }
+
+/* ============================================================
+   UI 优化 2026-12-26：卡片层次、稀有度光晕、进度、召唤按钮
+   ============================================================ */
+
+/* 稀有度：统一给一个浅色底（配合各自的 --pc） */
+.pet-card--common, .pet-hero--common { --pc: #8e8e93; --pc-soft: rgba(142, 142, 147, 0.12); }
+.pet-card--rare, .pet-hero--rare { --pc: #3b82f6; --pc-soft: rgba(59, 130, 246, 0.12); }
+.pet-card--epic, .pet-hero--epic { --pc: #9b59b6; --pc-soft: rgba(155, 89, 182, 0.12); }
+.pet-card--legend, .pet-hero--legend { --pc: #ef8f00; --pc-soft: rgba(239, 143, 0, 0.14); }
+.pet-card--collection, .pet-hero--collection { --pc: #e11d48; --pc-soft: rgba(225, 29, 72, 0.12); }
+
+/* 钱包条：柔光渐变 + 大数字 */
+.pet-wallet {
+  position: relative;
+  overflow: hidden;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 180% at 100% 0%, var(--accent-weak), transparent 55%),
+    var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-wallet::after {
+  content: '';
+  position: absolute;
+  right: -42px;
+  top: -46px;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: var(--accent-weak);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.pet-wallet__num {
+  font-size: 1.7rem;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.pet-wallet__num small {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-left: 1px;
+}
+.pet-wallet__divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--line);
+}
+.pet-wallet__btn {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--r-pill);
+}
+
+/* 灵宠卡片：顶部稀有度色条 + 底色光晕 + 悬浮 */
+.pet-card {
+  overflow: hidden;
+  padding: 22px 10px 12px;
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, var(--pc-soft, transparent), transparent 58%), var(--card);
+  box-shadow: var(--shadow-card), inset 0 4px 0 0 var(--pc);
+}
+@media (hover: hover) {
+  .pet-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-float), inset 0 4px 0 0 var(--pc);
+  }
+}
+.pet-card__lv {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--control-bg);
+  color: var(--text-2);
+  font-size: var(--fs-tag);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pet-card__bar {
+  display: block;
+  width: 78%;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: var(--r-pill);
+  background: var(--control-bg);
+  overflow: hidden;
+}
+.pet-card__bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--pc);
+  transition: width var(--dur) var(--ease);
+}
+.pet-card__power {
+  font-size: var(--fs-caption);
+  font-weight: 700;
+}
+.pet-card__badge {
+  background: var(--control-bg);
+}
+
+/* 小窝格子：10 个圆点 */
+.pet-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.pet-slot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--control-bg);
+}
+.pet-slot--on {
+  background: var(--accent);
+}
+
+/* 新手任务：勾 + 进度条 */
+.pet-quest {
+  gap: 10px;
+  padding: 10px 2px;
+}
+.pet-quest__check {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  color: #fff;
+}
+.pet-quest__check--on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.pet-quest__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pet-quest__name {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.pet-quest__meta {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.pet-quest__bar {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: var(--r-pill);
+  background: var(--control-bg);
+  overflow: hidden;
+}
+.pet-quest__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transition: width var(--dur) var(--ease);
+}
+.pet-quest__exp {
+  font-weight: 700;
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* 抽取按钮：召唤卡 */
+.pet-draw-actions {
+  gap: 12px;
+  margin-top: 10px;
+}
+.pet-draw-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 122px;
+  padding: 14px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.pet-draw-btn:active {
+  transform: scale(0.97);
+}
+.pet-draw-btn:disabled {
+  opacity: 0.5;
+}
+.pet-draw-btn--ten {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), #4f7f78);
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(110, 143, 136, 0.32);
+}
+.pet-draw-btn__tag {
+  font-size: var(--fs-tag);
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+}
+.pet-draw-btn__name {
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.pet-draw-btn__price {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  opacity: 0.92;
+  font-variant-numeric: tabular-nums;
+}
+.pet-draw-btn__hint {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 10px;
+}
+
+/* 详情页 hero：大图 + 稀有度光晕 */
+.pet-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 18px;
+  border: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  background: linear-gradient(160deg, var(--pc-soft, transparent), transparent 60%), var(--card);
+  box-shadow: var(--shadow-card), inset 0 4px 0 0 var(--pc);
+}
+.pet-hero__name {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.pet-hero__power {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+.pet-hero__glyph.pet-art {
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.12));
+}
+.pet-stat {
+  padding: 14px 4px;
+}
+.pet-stat__num {
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+/* 榜单前三：podium 底色 */
+.pet-rank__row--top {
+  margin-bottom: 4px;
+  padding: 12px 10px;
+  border-bottom: none;
+  border-radius: var(--r-md);
+}
+.pet-rank__row--1 {
+  background: linear-gradient(90deg, rgba(212, 160, 23, 0.18), transparent 70%);
+}
+.pet-rank__row--2 {
+  background: linear-gradient(90deg, rgba(154, 160, 166, 0.18), transparent 70%);
+}
+.pet-rank__row--3 {
+  background: linear-gradient(90deg, rgba(184, 115, 51, 0.18), transparent 70%);
+}
+.pet-rank__row--top .pet-rank__no {
+  font-size: var(--fs-title3);
+  font-weight: 800;
+}

@@ -4,7 +4,7 @@ import { useApp } from '../../state/AppContext'
 import { NavBar, EmptyState, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type PetMeData } from '../../lib/api'
-import { QUEST_LABEL, formLabel, rarityLabel, shortNum } from './shared'
+import { QUEST_LABEL, elementLabel, formLabel, rarityLabel, shortNum } from './shared'
 import { PetArt } from './PetArt'
 
 export function Pets() {
@@ -103,7 +103,7 @@ export function Pets() {
   return (
     <>
       <NavBar
-        title="灵宠"
+        title="灵宠系统"
         back
         action={
           <Link to="/pets/rank" className="linklike">
@@ -114,17 +114,19 @@ export function Pets() {
       <div className="page__body pets-page">
         <div className="pet-wallet">
           <div className="pet-wallet__item">
+            <span className="pet-wallet__label">我的积分</span>
             <span className="pet-wallet__num t-num">{data.points}</span>
-            <span className="pet-wallet__label">积分</span>
           </div>
+          <span className="pet-wallet__divider" aria-hidden="true" />
           <div className="pet-wallet__item">
+            <span className="pet-wallet__label">灵宠小窝</span>
             <span className="pet-wallet__num t-num">
-              {data.pets.length}/{data.room.slotsUnlocked}
+              {data.pets.length}
+              <small>/{data.room.slotsUnlocked}</small>
             </span>
-            <span className="pet-wallet__label">小窝已用</span>
           </div>
           <Link to="/pets/draw" className="btn btn--primary pet-wallet__btn">
-            去抽取
+            去抽取 →
           </Link>
         </div>
 
@@ -162,13 +164,21 @@ export function Pets() {
                   to={`/pets/${p.id}`}
                   className={`pet-card pet-card--${p.rarity}${p.status === 'dead' ? ' pet-card--dead' : ''}`}
                 >
+                  <span className="pet-card__lv">Lv.{p.level}</span>
                   <PetArt pet={p} className="pet-card__glyph" />
                   <span className="pet-card__name">{p.name}</span>
                   <span className="pet-card__meta">
-                    {rarityLabel(p.rarity)} · {formLabel(p.form)}
+                    {rarityLabel(p.rarity)} · {formLabel(p.form)} · {elementLabel(p.element)}系
                   </span>
-                  <span className="pet-card__meta">Lv.{p.level}</span>
                   <span className="pet-card__power">战力 {shortNum(p.power)}</span>
+                  <span className="pet-card__bar" aria-hidden="true">
+                    <span
+                      className="pet-card__bar-fill"
+                      style={{
+                        width: `${p.expNext ? Math.min(100, (p.exp / p.expNext) * 100) : 100}%`,
+                      }}
+                    />
+                  </span>
                   {p.shown ? <span className="pet-card__badge">展示中</span> : null}
                   {p.status === 'dead' ? <span className="pet-card__badge">已死亡</span> : null}
                   {p.deifiedAt ? <span className="pet-card__badge">已封神</span> : null}
@@ -196,6 +206,14 @@ export function Pets() {
                 <span className="t-caption faint">已满格</span>
               )}
             </div>
+            <div className="pet-slots" aria-hidden="true">
+              {Array.from({ length: cfg.slots.max }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`pet-slot${i < data.room.slotsUnlocked ? ' pet-slot--on' : ''}`}
+                />
+              ))}
+            </div>
           </div>
         ) : data.starterClaimed ? (
           <p className="t-caption faint" style={{ marginTop: 16 }}>
@@ -209,14 +227,24 @@ export function Pets() {
             <div className="list pet-quests">
               {data.quests.map((q) => (
                 <div key={q.key} className={`pet-quest${q.completed ? ' pet-quest--done' : ''}`}>
+                  <span
+                    className={`pet-quest__check${q.completed ? ' pet-quest__check--on' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {q.completed ? '✓' : ''}
+                  </span>
                   <span className="grow">
-                    <span className="pet-quest__name">{QUEST_LABEL[q.key] ?? q.key}</span>
-                    <span className="t-caption faint">
-                      {' '}
-                      {q.completed ? '已完成' : `${q.progress}/${q.need}`}
+                    <span className="pet-quest__head">
+                      <span className="pet-quest__name">{QUEST_LABEL[q.key] ?? q.key}</span>
+                      <span className="pet-quest__meta">
+                        {q.completed ? '已完成' : `${q.progress}/${q.need}`}
+                      </span>
+                    </span>
+                    <span className="pet-quest__bar" aria-hidden="true">
+                      <span style={{ width: `${Math.min(100, (q.progress / q.need) * 100)}%` }} />
                     </span>
                   </span>
-                  <span className="pet-quest__exp">+{q.exp} 经验</span>
+                  <span className="pet-quest__exp">+{q.exp}</span>
                 </div>
               ))}
             </div>
@@ -227,7 +255,7 @@ export function Pets() {
           <Link to="/pets/rank" className="card pet-link">
             灵宠战力榜
           </Link>
-          <Link to="/pets/rank" className="card pet-link">
+          <Link to="/pets/rank?scope=deify" className="card pet-link">
             灵宠封神榜
           </Link>
         </div>

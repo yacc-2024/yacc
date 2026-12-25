@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
 import { NavBar, EmptyState, Segmented } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
@@ -16,7 +16,10 @@ type BoardItem = PetView & { rank: number; owner: { name: string; uid: string } 
 
 export function PetRank() {
   const { mode } = useApp()
-  const [scope, setScope] = useState<'power' | 'deify'>('power')
+  const [searchParams] = useSearchParams()
+  const [scope, setScope] = useState<'power' | 'deify'>(
+    searchParams.get('scope') === 'deify' ? 'deify' : 'power',
+  )
   const [items, setItems] = useState<BoardItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -67,7 +70,12 @@ export function PetRank() {
         ) : (
           <div className="list pet-rank">
             {items.map((item) => (
-              <div key={item.id} className="pet-rank__row">
+              <div
+                key={item.id}
+                className={`pet-rank__row${
+                  item.rank <= 3 ? ` pet-rank__row--top pet-rank__row--${item.rank}` : ''
+                }`}
+              >
                 <span className={`pet-rank__no pet-rank__no--${item.rank}`}>{item.rank}</span>
                 <PetArt pet={item} className="pet-rank__glyph" />
                 <span className="grow">

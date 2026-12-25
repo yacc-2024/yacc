@@ -150,3 +150,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 「灵宠乐园」更名「灵宠系统」；Me 入口去掉介绍小字；Home Hero 下方新增灵宠系统入口卡片（`.home-pet-entry`）
 - 后台品种管理：新增品种可直接带图上传（名字/简介/稀有度/排序 + 图片）；每品种可「编辑全部内容」；典藏 = 稀有度选 collection
 - 改动文件：`src/pages/Me.tsx`、`src/pages/Home.tsx`、`src/pages/pets/Pets.tsx`、`src/pages/admin/Pets.tsx`、`src/styles/pets.css`
+
+**UI 优化（2026-12-26）**
+
+- `src/styles/pets.css` 末尾追加了整套 UI 覆盖（稀有度 --pc-soft、钱包光晕、卡片 lv 角标/经验条、小窝圆点、任务进度条、召唤按钮、hero 大图、榜单 podium）
+- `Pets.tsx` 结构微调：wallet / 卡片 / slots / quest / 封神榜链接 `?scope=deify`
+- `Rank.tsx` 读 URL `?scope=` 初始 tab；前三名 class `pet-rank__row--top --1/2/3`
+- `Draw.tsx` 抽卡按钮改成 `.pet-draw-btn` 两张召唤卡（CSS 自定义按钮，不再是 .btn）
+- 仍保留全部测试 317 通过
