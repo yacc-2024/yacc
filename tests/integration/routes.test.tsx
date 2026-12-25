@@ -35,6 +35,14 @@ describe('公开路由全部能渲染', () => {
   })
 })
 
+describe('灵宠系统入口', () => {
+  it('主页有灵宠系统入口', async () => {
+    renderApp(['/'])
+    const found = await screen.findAllByText('灵宠系统')
+    expect(found.length).toBeGreaterThan(0)
+  })
+})
+
 const AUTH_ROUTES: Array<[string, RegExp]> = [
   ['/me/favorites', /我的收藏/],
   ['/me/notifications', /消息/],

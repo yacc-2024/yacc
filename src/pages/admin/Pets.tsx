@@ -34,6 +34,10 @@ export function PetsAdmin() {
   const [spDesc, setSpDesc] = useState('')
   const [spBusy, setSpBusy] = useState(false)
   const [spRarity, setSpRarity] = useState('')
+  const [spSort, setSpSort] = useState('0')
+  const [spFile, setSpFile] = useState<File | null>(null)
+  const [spFileKey, setSpFileKey] = useState(0)
+  const [editingSpecies, setEditingSpecies] = useState<string | null>(null)
 
   const PET_PAGE = 20
   const [petQueryInput, setPetQueryInput] = useState('')
@@ -123,11 +127,27 @@ export function PetsAdmin() {
     }
     setSpBusy(true)
     try {
-      await api.saveAdminPetSpecies({ name, description: spDesc.trim(), rarity: spRarity || null })
+      const created = await api.saveAdminPetSpecies({
+        name,
+        description: spDesc.trim(),
+        rarity: spRarity || null,
+        sort: Number(spSort) || 0,
+      })
+      if (spFile) {
+        const content = await readAsBase64(spFile)
+        await api.uploadPetSpeciesImage(created.species.id, {
+          mime: spFile.type,
+          content,
+          name: spFile.name,
+        })
+      }
       toast('品种已添加')
       setSpName('')
       setSpDesc('')
       setSpRarity('')
+      setSpSort('0')
+      setSpFile(null)
+      setSpFileKey((k) => k + 1)
       await load()
     } catch (err) {
       toast(err instanceof Error ? err.message : '添加失败', 'error')
@@ -236,6 +256,8 @@ export function PetsAdmin() {
         <p className="t-caption faint" style={{ marginBottom: 10 }}>
           品种只决定「外观 + 默认名字」，不绑元素、不绑稀有度。抽到灵宠时会从启用中的品种里随机取一个。
           图片 ≤1MB，支持 JPG / PNG / WebP，建议 1:1 方图。停用的品种不会再被抽到，已拥有的不受影响。
+          <strong>新增典藏：稀有度选「典藏」→ 填名字 / 简介 / 排序 → 选一张图片 → 新增</strong>。
+          每个品种都能展开「编辑全部内容」。
         </p>
 
         <div className="card pet-species-form">
@@ -266,8 +288,24 @@ export function PetsAdmin() {
             <option value="legend">传说</option>
             <option value="collection">典藏</option>
           </select>
+          <input
+            className="input"
+            type="number"
+            placeholder="排序（越小越靠前）"
+            value={spSort}
+            onChange={(e) => setSpSort(e.target.value)}
+          />
+          <label className="pet-species-file">
+            <span>品种图片（可选，≤1MB，JPG / PNG / WebP）</span>
+            <input
+              key={spFileKey}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => setSpFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
           <button type="button" className="btn btn--primary" disabled={spBusy} onClick={() => void createSpecies()}>
-            新增品种
+            新增品种并保存
           </button>
         </div>
 
@@ -287,6 +325,17 @@ export function PetsAdmin() {
                   <span className="pet-species-thumb pet-species-thumb--empty">无图</span>
                 )}
                 <div className="grow">
+                  {editingSpecies === sp.id ? (
+                    <SpeciesEditForm
+                      sp={sp}
+                      onClose={() => setEditingSpecies(null)}
+                      onSaved={() => {
+                        setEditingSpecies(null)
+                        void load()
+                      }}
+                    />
+                  ) : (
+                    <>
                   <div className="pet-rank__name">
                     {sp.name}
                     <span className="t-caption faint"> · {sp.rarity ? rarityLabel(sp.rarity) : '不限'}</span>
@@ -308,6 +357,14 @@ export function PetsAdmin() {
                     <option value="collection">典藏</option>
                   </select>
                   <div className="pet-species-actions">
+                    <button
+                      type="button"
+                      className="linklike"
+                      disabled={spBusy}
+                      onClick={() => setEditingSpecies(sp.id)}
+                    >
+                      编辑全部内容
+                    </button>
                     <label className="linklike">
                       上传图片
                       <input
@@ -348,6 +405,8 @@ export function PetsAdmin() {
                       删除
                     </button>
                   </div>
+                    </>
+                  )}
                 </div>
               </div>
             ))}
@@ -461,5 +520,90 @@ export function PetsAdmin() {
         )}
       </div>
     </>
+  )
+}
+
+
+function SpeciesEditForm({
+  sp,
+  onClose,
+  onSaved,
+}: {
+  sp: PetSpeciesAdmin
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { toast } = useApp()
+  const [name, setName] = useState(sp.name)
+  const [description, setDescription] = useState(sp.description)
+  const [rarity, setRarity] = useState(sp.rarity ?? '')
+  const [sort, setSort] = useState(String(sp.sort))
+  const [saving, setSaving] = useState(false)
+
+  const save = async () => {
+    const n = name.trim()
+    if (!n) {
+      toast('品种名不能为空', 'error')
+      return
+    }
+    setSaving(true)
+    try {
+      await api.saveAdminPetSpecies({
+        id: sp.id,
+        name: n,
+        description: description.trim(),
+        rarity: rarity || null,
+        sort: Number(sort) || 0,
+        active: sp.active,
+      })
+      toast('品种内容已保存')
+      onSaved()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="pet-species-editbox">
+      <label className="pet-edit-field">
+        <span>品种名</span>
+        <input className="input" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="pet-edit-field">
+        <span>简介</span>
+        <textarea
+          className="input"
+          rows={2}
+          maxLength={120}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      <label className="pet-edit-field">
+        <span>稀有度</span>
+        <select className="input" value={rarity} onChange={(e) => setRarity(e.target.value)}>
+          <option value="">不限</option>
+          <option value="common">普通</option>
+          <option value="rare">稀有</option>
+          <option value="epic">史诗</option>
+          <option value="legend">传说</option>
+          <option value="collection">典藏</option>
+        </select>
+      </label>
+      <label className="pet-edit-field">
+        <span>排序（越小越靠前）</span>
+        <input className="input" type="number" value={sort} onChange={(e) => setSort(e.target.value)} />
+      </label>
+      <div className="pet-species-editbox__actions">
+        <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void save()}>
+          {saving ? '保存中…' : '保存'}
+        </button>
+        <button type="button" className="btn btn--ghost" disabled={saving} onClick={onClose}>
+          取消
+        </button>
+      </div>
+    </div>
   )
 }

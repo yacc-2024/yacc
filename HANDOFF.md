@@ -110,7 +110,7 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 服务端：`server/pets.ts`（配置 `settings.pet_config` / 抽取 / 十连选一 / 首只 / 行动 / 升级形态 / 小窝扩位 / 放生 / 对战 / 榜单 / 封神 / 新手任务 / 管理端配置）
 - 路由（`src/App.tsx`）：`/pets`、`/pets/draw`、`/pets/:id`、`/pets/rank`、`/pets/battle/:id`、`/admin/pets`
 - 页面：`src/pages/pets/*`（Pets / Draw / PetDetail / Rank / Battle）、`src/pages/admin/Pets.tsx`
-- 入口：`Me.tsx` 加「灵宠乐园」；`UserProfile.tsx` 加「展示灵宠」卡片 + 挑战（选自己的灵宠→发起）；`Notifications.tsx` 支持 `pet_battle` 通知跳转
+- 入口：`Me.tsx` 加「灵宠系统」；`UserProfile.tsx` 加「展示灵宠」卡片 + 挑战（选自己的灵宠→发起）；`Notifications.tsx` 支持 `pet_battle` 通知跳转
 - 样式：`src/styles/pets.css`（`main.tsx` 引入）；不用图片资源，元素字 + 稀有度配色
 - `server/db.ts`：`PreparedStatement.run()` 现在返回 `{ changes }`（原子扣分 / 防重复用）
 - `SCHEMA_VERSION` 升到 `2026-12-25a`（老库会自动建新表）
@@ -144,3 +144,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 玩家不能自由改名：`POST /pets/:id/rename` 直接 400「改名需要使用改名卡，该道具还没开放」；详情页的改名输入框已换成「需要『改名卡』（后续开放）」提示
 - 改名卡道具本期不做；管理员仍可在 /admin/pets 展开面板改名字
 - 测试：pets API 35 → 36 条，全量 → 316
+
+**2026-12-26 小改**
+
+- 「灵宠乐园」更名「灵宠系统」；Me 入口去掉介绍小字；Home Hero 下方新增灵宠系统入口卡片（`.home-pet-entry`）
+- 后台品种管理：新增品种可直接带图上传（名字/简介/稀有度/排序 + 图片）；每品种可「编辑全部内容」；典藏 = 稀有度选 collection
+- 改动文件：`src/pages/Me.tsx`、`src/pages/Home.tsx`、`src/pages/pets/Pets.tsx`、`src/pages/admin/Pets.tsx`、`src/styles/pets.css`

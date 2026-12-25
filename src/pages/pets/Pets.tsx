@@ -33,7 +33,7 @@ export function Pets() {
     return (
       <>
         <NavBar title="灵宠" back />
-        <EmptyState icon="heart" title="离线模式没有灵宠" desc="灵宠乐园需要连接线上服务器，离线模式暂时不能玩。" />
+        <EmptyState icon="heart" title="离线模式没有灵宠" desc="灵宠系统需要连接线上服务器，离线模式暂时不能玩。" />
       </>
     )
   }
@@ -130,7 +130,7 @@ export function Pets() {
 
         {!data.starterClaimed ? (
           <div className="card pet-welcome">
-            <p className="pet-welcome__title">欢迎来到灵宠乐园</p>
+            <p className="pet-welcome__title">欢迎来到灵宠系统</p>
             <p className="t-caption faint">
               认证成员的第一只灵宠<strong>免费</strong>。领到之后跟着新手任务走，一天就能到 10 级、开灵宠小窝。
             </p>

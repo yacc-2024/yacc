@@ -105,6 +105,17 @@ export function Home() {
           </span>
         </Link>
 
+        <Link to="/pets" className="home-pet-entry">
+          <span className="home-pet-entry__icon" aria-hidden="true">
+            <Icon name="heart" size={18} />
+          </span>
+          <span className="grow">
+            <span className="home-pet-entry__title">灵宠系统</span>
+            <span className="home-pet-entry__sub">抽灵宠 · 养灵宠 · 对战</span>
+          </span>
+          <Icon name="chevron-right" size={16} />
+        </Link>
+
         <div className="home-sections">
         {featured.length > 0 ? (
           <section className="section section--top home-featured">
