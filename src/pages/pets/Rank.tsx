@@ -15,7 +15,7 @@ import { PetArt } from './PetArt'
 type BoardItem = PetView & { rank: number; owner: { name: string; uid: string } }
 
 export function PetRank() {
-  const { mode } = useApp()
+  const { mode, account } = useApp()
   const [searchParams] = useSearchParams()
   const [scope, setScope] = useState<'power' | 'deify'>(
     searchParams.get('scope') === 'deify' ? 'deify' : 'power',
@@ -26,13 +26,21 @@ export function PetRank() {
   const load = useCallback(async () => {
     if (mode !== 'online') return
     try {
+      // 先记「看过这个榜」的任务（POST，不吃 GET 缓存），再拉榜单
+      if (account?.verified) {
+        try {
+          await api.petsQuestView(scope)
+        } catch {
+          /* 任务记录失败不影响看榜 */
+        }
+      }
       const res = await api.petsLeaderboard(scope)
       setItems(res.items as BoardItem[])
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败')
     }
-  }, [mode, scope])
+  }, [mode, scope, account])
 
   useEffect(() => {
     setItems(null)

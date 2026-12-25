@@ -671,3 +671,15 @@
 - 详情页：hero 用稀有度渐变底 + 大图投影、战力/名字加大；四维数字加重
 - 榜单：前三名加 podium 底色（金/银/铜）
 - 无图片时仍回退元素字；深色模式沿用站点变量
+
+## 18. 修复：查看战力榜 / 封神榜 不完成任务（2026-12-26）
+
+原因：查看榜单原来靠 `GET /pets/leaderboard` 顺带 `bumpQuest`，但前端的 `api.call` 对 GET 有缓存
+（榜单 ttl 30s、/pets/me 默认缓存）；缓存命中时请求根本没到服务端，或任务状态显示旧数据。
+
+修复：
+- 新增 `POST /api/pets/quests/view` `{scope:'power'|'deify'}` → `bumpQuest(view_power_rank|view_deify_rank)`
+- `src/pages/pets/Rank.tsx` 进入榜单（含切 tab）时，**已认证用户先 POST 这个接口**再拉榜单；
+  POST 会清掉 GET 的内存缓存，回到 `/pets` 后新手任务状态会是新的
+- 原 GET 里的 bump 保留（重复调用幂等，不会重复发经验）
+- 测试：pets API 36 → 37 条（含未认证 403、scope 非法 400）

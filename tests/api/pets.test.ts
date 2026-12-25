@@ -559,6 +559,31 @@ describe('灵宠：品种与图片', () => {
   })
 })
 
+describe('灵宠：查看榜单任务', () => {
+  it('POST /pets/quests/view 能完成「查看战力榜」「查看封神榜」', async () => {
+    const a = await registerVerified('查榜甲')
+    await claimStarter(a.token)
+
+    const power = await call('POST', '/pets/quests/view', { scope: 'power' }, a.token)
+    expect(power.status).toBe(200)
+    let me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.quests.find((q: any) => q.key === 'view_power_rank').completed).toBe(true)
+
+    const deify = await call('POST', '/pets/quests/view', { scope: 'deify' }, a.token)
+    expect(deify.status).toBe(200)
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.quests.find((q: any) => q.key === 'view_deify_rank').completed).toBe(true)
+
+    // 没认证不能领这个任务进度
+    const visitor = await registerVisitor('查榜乙')
+    const denied = await call('POST', '/pets/quests/view', { scope: 'power' }, visitor.token)
+    expect(denied.status).toBe(403)
+
+    const bad = await call('POST', '/pets/quests/view', { scope: 'nope' }, a.token)
+    expect(bad.status).toBe(400)
+  })
+})
+
 describe('灵宠：改名受限（改名卡后续再做）', () => {
   it('玩家不能自由改名；接口返回需要改名卡', async () => {
     const a = await registerVerified('改名甲')

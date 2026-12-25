@@ -1862,6 +1862,9 @@ export const api = {
 
   petsBattleView: (id: string) => call<PetBattleView>(`/pets/battles/${id}`),
 
+  petsQuestView: (scope: 'power' | 'deify') =>
+    call<{ scope: string }>('/pets/quests/view', { method: 'POST', body: { scope } }),
+
   petsLeaderboard: (scope: 'power' | 'deify') =>
     call<{
       scope: string

@@ -1032,6 +1032,19 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     })
   }
 
+  /* ----- 查榜任务：进入榜单页时主动调用（不受 GET 缓存影响） ----- */
+
+  if (path === '/pets/quests/view' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    const scope = String(body?.scope ?? '')
+    if (scope !== 'power' && scope !== 'deify') return fail('scope 只能是 power 或 deify')
+    await bumpQuest(db, me.id, scope === 'power' ? 'view_power_rank' : 'view_deify_rank', 1, cfg)
+    return ok({ scope })
+  }
+
   /* ----- 公开：某人主页展示的灵宠 ----- */
 
   const profileMatch = /^\/pets\/profile\/(\d{1,6})$/.exec(path)

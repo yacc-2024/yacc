@@ -158,3 +158,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `Rank.tsx` 读 URL `?scope=` 初始 tab；前三名 class `pet-rank__row--top --1/2/3`
 - `Draw.tsx` 抽卡按钮改成 `.pet-draw-btn` 两张召唤卡（CSS 自定义按钮，不再是 .btn）
 - 仍保留全部测试 317 通过
+
+**修复：查榜任务不完成（2026-12-26）**
+
+- 新增 `POST /api/pets/quests/view` `{scope:'power'|'deify'}`，Rank 页进入/切 tab 时（认证用户）先 POST 再拉榜
+- 原因：GET /pets/leaderboard 被 api.call 缓存 → 没发请求；/pets/me 也缓存 → 返回后任务状态还是旧的
+- GET leaderboard 里的 bump 仍保留（幂等）
+- pets API 37 条，全量 318
