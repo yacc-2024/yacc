@@ -130,3 +130,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `daily_date` 按北京时间做每日刷新（精力回满 + 心情重掷），在 /pets/me、行动、对战时懒执行
 
 **下一步**：`git add -A && git commit -m "feat: 灵宠养成" && git push origin main`（Cloudflare 自动构建）。上线后先在 /admin/pets 看一眼配置，再用认证号领首只走一遍新手任务。
+
+**管理员展开调整灵宠数值（2026-12-25 追加）**
+
+- `/admin/pets` 全服灵宠：搜索（灵宠名/主人名/UID）+ 分页（20/页，total），每行「展开调整」
+- 展开可改：名字、性别、元素、稀有度、品种、等级、经验、攻/防/血/智、当前精力、精力上限、心情、状态、成长基准四项、展示、封神
+- `POST /api/admin/pets/:id` 已改为**全字段 patch**（只改传了的字段）；服务端校验等级上限 / 枚举，自动重算 power、达标自动封神、10 级自动 maybeOpenRoom、shown 同主人唯一
+- 新文件 `src/pages/admin/PetEditForm.tsx`；`api.adminPetList(q, offset, limit)` 返回 `{items,total,offset,limit}`；新增 `api.adminUpdatePet(id, patch)`
+- 测试：pets API 30 → 35 条（管理员数值/校验/权限/品种封神展示/搜索分页），全量 → 315

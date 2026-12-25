@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useApp } from '../../state/AppContext'
 import { NavBar, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type PetSpeciesAdmin, type PetView } from '../../lib/api'
 import { rarityLabel, formLabel } from '../pets/shared'
+import { PetEditForm } from './PetEditForm'
 
 type AdminPet = PetView & { owner: { name: string; uid: string } }
 
@@ -34,6 +35,13 @@ export function PetsAdmin() {
   const [spBusy, setSpBusy] = useState(false)
   const [spRarity, setSpRarity] = useState('')
 
+  const PET_PAGE = 20
+  const [petQueryInput, setPetQueryInput] = useState('')
+  const [petQuery, setPetQuery] = useState('')
+  const [petOffset, setPetOffset] = useState(0)
+  const [petTotal, setPetTotal] = useState(0)
+  const [expandedPet, setExpandedPet] = useState<string | null>(null)
+
   const load = useCallback(async () => {
     try {
       const res = await api.adminPetConfig()
@@ -42,12 +50,6 @@ export function PetsAdmin() {
     } catch (err) {
       toast(err instanceof Error ? err.message : '加载配置失败', 'error')
       setLoading(false)
-    }
-    try {
-      const list = await api.adminPetList()
-      setPets(list.items as AdminPet[])
-    } catch {
-      setPets([])
     }
     try {
       const res = await api.adminPetSpecies()
@@ -60,7 +62,38 @@ export function PetsAdmin() {
   useEffect(() => {
     void load()
   }, [load])
-  usePageRefresh(load)
+
+  const loadPets = useCallback(async () => {
+    try {
+      const list = await api.adminPetList(petQuery, petOffset, PET_PAGE)
+      setPets(list.items as AdminPet[])
+      setPetTotal(list.total)
+    } catch {
+      setPets([])
+      setPetTotal(0)
+    }
+  }, [petQuery, petOffset])
+
+  useEffect(() => {
+    void loadPets()
+  }, [loadPets])
+
+  const refreshAll = useCallback(() => {
+    void load()
+    void loadPets()
+  }, [load, loadPets])
+  usePageRefresh(refreshAll)
+
+  const submitPetSearch = (e: FormEvent) => {
+    e.preventDefault()
+    const q = petQueryInput.trim()
+    if (q === petQuery && petOffset === 0) {
+      void loadPets()
+      return
+    }
+    setPetQuery(q)
+    setPetOffset(0)
+  }
 
   const save = async () => {
     let parsed: unknown
@@ -352,22 +385,77 @@ export function PetsAdmin() {
         )}
 
         <h2 className="section__title" style={{ marginTop: 26 }}>
-          全服灵宠（{pets?.length ?? 0}）
+          全服灵宠（{petTotal}）
         </h2>
+        <p className="t-caption faint" style={{ marginBottom: 8 }}>
+          每只灵宠都能点「展开调整」直接改数值：等级、经验、攻击、防御、血量、智力、精力、心情、状态、
+          稀有度、元素、性别、品种、成长基准、封神… 保存后战力按新数值自动重算。
+        </p>
+        <form className="pet-admin-search" onSubmit={submitPetSearch}>
+          <input
+            className="input"
+            placeholder="搜灵宠名 / 主人名 / 主人 UID"
+            value={petQueryInput}
+            onChange={(e) => setPetQueryInput(e.target.value)}
+          />
+          <button type="submit" className="btn btn--ghost">
+            搜索
+          </button>
+        </form>
+
         {pets && pets.length > 0 ? (
-          <div className="list">
-            {pets.slice(0, 50).map((p) => (
-              <div key={p.id} className="pet-rank__row">
-                <span className="grow">
-                  <span className="pet-rank__name">{p.name}</span>
-                  <span className="t-caption faint" style={{ display: 'block' }}>
-                    {rarityLabel(p.rarity)} · {formLabel(p.form)} · Lv.{p.level} · 战力 {p.power} ·{' '}
-                    {p.owner.name}（{p.owner.uid}）· {p.status === 'dead' ? '死亡' : '正常'}
-                  </span>
-                </span>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="list">
+              {pets.map((p) => (
+                <div key={p.id}>
+                  <div className="pet-rank__row">
+                    <span className="grow">
+                      <span className="pet-rank__name">{p.name}</span>
+                      <span className="t-caption faint" style={{ display: 'block' }}>
+                        {rarityLabel(p.rarity)} · {formLabel(p.form)} · Lv.{p.level} · 战力 {p.power} ·{' '}
+                        {p.owner.name}（{p.owner.uid}）· {p.status === 'dead' ? '死亡' : '正常'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="linklike"
+                      onClick={() => setExpandedPet(expandedPet === p.id ? null : p.id)}
+                    >
+                      {expandedPet === p.id ? '收起' : '展开调整'}
+                    </button>
+                  </div>
+                  {expandedPet === p.id ? (
+                    <PetEditForm
+                      pet={p}
+                      species={species}
+                      onSaved={() => void loadPets()}
+                    />
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <div className="pet-admin-pager">
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={petOffset === 0}
+                onClick={() => setPetOffset(Math.max(0, petOffset - PET_PAGE))}
+              >
+                上一页
+              </button>
+              <span className="t-caption faint">
+                第 {Math.floor(petOffset / PET_PAGE) + 1} / {Math.max(1, Math.ceil(petTotal / PET_PAGE))} 页
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={petOffset + PET_PAGE >= petTotal}
+                onClick={() => setPetOffset(petOffset + PET_PAGE)}
+              >
+                下一页
+              </button>
+            </div>
+          </>
         ) : (
           <p className="t-caption faint">还没有灵宠。</p>
         )}

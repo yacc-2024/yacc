@@ -585,3 +585,66 @@
   font-size: var(--fs-tag);
   width: auto;
 }
+
+/* 管理员：展开调整灵宠数值 */
+.pet-admin-search {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.pet-admin-search .input {
+  flex: 1;
+  min-width: 0;
+}
+.pet-admin-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.pet-edit {
+  margin: 2px 0 14px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+.pet-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+@media (min-width: 720px) {
+  .pet-edit-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.pet-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+}
+.pet-edit-field .input {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: var(--fs-caption);
+  width: 100%;
+  box-sizing: border-box;
+}
+.pet-edit-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  font-size: var(--fs-caption);
+}
+.pet-edit-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

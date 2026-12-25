@@ -813,6 +813,10 @@ export interface PetView {
   deifiedAt: string | null
   shown: boolean
   createdAt?: string
+  baseAtk?: number
+  baseDef?: number
+  baseHp?: number
+  baseIntel?: number
   species?: {
     id: string
     name: string | null
@@ -1877,10 +1881,16 @@ export const api = {
   saveAdminPetConfig: (config: unknown) =>
     call<{ config: unknown }>('/admin/pets/config', { method: 'POST', body: { config } }),
 
-  adminPetList: (q = '') =>
-    call<{ items: Array<PetView & { owner: { name: string; uid: string } }> }>(
-      `/admin/pets?q=${encodeURIComponent(q)}`,
-    ),
+  adminPetList: (q = '', offset = 0, limit = 20) =>
+    call<{
+      items: Array<PetView & { owner: { name: string; uid: string } }>
+      total: number
+      offset: number
+      limit: number
+    }>(`/admin/pets?q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`),
+
+  adminUpdatePet: (id: string, patch: Record<string, unknown>) =>
+    call<{ pet: PetView }>(`/admin/pets/${id}`, { method: 'POST', body: patch }),
 
   adminPetSpecies: () => call<{ items: PetSpeciesAdmin[] }>('/admin/pet-species'),
 

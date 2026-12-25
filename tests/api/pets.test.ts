@@ -599,6 +599,119 @@ describe('灵宠：预置品种种子', () => {
   })
 })
 
+describe('灵宠：管理员展开调整细节数值', () => {
+  it('可以改等级/经验/攻防血智/精力/心情/稀有度/元素/性别/名字，并自动重算战力', async () => {
+    const a = await registerVerified('数值甲')
+    const pet = await claimStarter(a.token)
+    const admin = await getAdmin()
+
+    const res = await call(
+      'POST',
+      `/admin/pets/${pet.id}`,
+      {
+        name: '改过的名字',
+        level: 20,
+        exp: 123,
+        atk: 5000,
+        def: 4000,
+        hp: 60000,
+        intel: 3000,
+        energy: 50,
+        energyMax: 200,
+        mood: 'great',
+        status: 'alive',
+        rarity: 'epic',
+        element: 'water',
+        gender: 'neutral',
+        baseAtk: 100,
+        baseDef: 100,
+        baseHp: 100,
+        baseIntel: 100,
+      },
+      admin,
+    )
+    expect(res.status).toBe(200)
+    const p = res.body.data.pet
+    expect(p.name).toBe('改过的名字')
+    expect(p.level).toBe(20)
+    expect(p.exp).toBe(123)
+    expect(p.atk).toBe(5000)
+    expect(p.def).toBe(4000)
+    expect(p.hp).toBe(60000)
+    expect(p.intel).toBe(3000)
+    expect(p.energy).toBe(50)
+    expect(p.energyMax).toBe(200)
+    expect(p.mood).toBe('great')
+    expect(p.rarity).toBe('epic')
+    expect(p.element).toBe('water')
+    expect(p.gender).toBe('neutral')
+    expect(p.power).toBe(Math.round(Math.sqrt(5000 * 4000) + 60000 * 0.05 + 3000 * 0.5))
+  })
+
+  it('等级超过该稀有度上限会被拒绝；非法稀有度/元素也会被拒绝', async () => {
+    const a = await registerVerified('数值乙')
+    const pet = await claimStarter(a.token)
+    const admin = await getAdmin()
+    expect((await call('POST', `/admin/pets/${pet.id}`, { level: 151, rarity: 'common' }, admin)).status).toBe(400)
+    expect((await call('POST', `/admin/pets/${pet.id}`, { rarity: 'nope' }, admin)).status).toBe(400)
+    expect((await call('POST', `/admin/pets/${pet.id}`, { element: 'nope' }, admin)).status).toBe(400)
+    // 普通级的合法值可以改
+    expect((await call('POST', `/admin/pets/${pet.id}`, { level: 150, rarity: 'common' }, admin)).status).toBe(200)
+  })
+
+  it('非管理员不能改别人的灵宠数值', async () => {
+    const a = await registerVerified('数值丙')
+    const b = await registerVerified('数值丁')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/admin/pets/${pet.id}`, { atk: 99999 }, b.token)
+    expect(res.status).toBe(403)
+  })
+
+  it('可以改品种、封神、展示；展示会清掉同主人其它灵宠的展示', async () => {
+    const admin = await getAdmin()
+    const spCreated = await call('POST', '/admin/pet-species', { name: '测试兽' }, admin)
+    const sp = spCreated.body.data.species
+
+    const a = await registerVerified('数值戊')
+    const pet = await claimStarter(a.token)
+    const res = await call(
+      'POST',
+      `/admin/pets/${pet.id}`,
+      { speciesId: sp.id, deified: true, shown: true },
+      admin,
+    )
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.species.id).toBe(sp.id)
+    expect(res.body.data.pet.deifiedAt).toBeTruthy()
+    expect(res.body.data.pet.shown).toBe(true)
+
+    // 取消封神
+    const cleared = await call('POST', `/admin/pets/${pet.id}`, { deified: false }, admin)
+    expect(cleared.body.data.pet.deifiedAt).toBe(null)
+  })
+
+  it('全服灵宠列表返回 total 且支持搜索', async () => {
+    const a = await registerVerified('数值己')
+    const pet = await claimStarter(a.token)
+    const admin = await getAdmin()
+
+    const all = await call('GET', '/admin/pets?limit=20&offset=0', undefined, admin)
+    expect(all.status).toBe(200)
+    expect(all.body.data.total).toBe(1)
+    expect(all.body.data.items.length).toBe(1)
+
+    const found = await call(
+      'GET',
+      `/admin/pets?q=${encodeURIComponent(pet.name)}`,
+      undefined,
+      admin,
+    )
+    expect(found.body.data.total).toBe(1)
+    const none = await call('GET', '/admin/pets?q=__no_such__', undefined, admin)
+    expect(none.body.data.total).toBe(0)
+  })
+})
+
 describe('灵宠：管理后台', () => {
   it('普通用户不能改配置；管理员可以改，且其余字段保留', async () => {
     const a = await registerVerified('配置甲')

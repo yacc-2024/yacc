@@ -420,6 +420,10 @@ function petView(p: PetRow, cfg: PetConfig, spMap?: SpeciesMap) {
     deifiedAt: p.deified_at,
     shown: p.shown === 1,
     createdAt: p.created_at,
+    baseAtk: p.base_atk,
+    baseDef: p.base_def,
+    baseHp: p.base_hp,
+    baseIntel: p.base_intel,
     species: p.species_id
       ? speciesView(spMap?.get(p.species_id)) ?? {
           id: p.species_id,
@@ -1803,22 +1807,33 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
   if (path === '/admin/pets' && method === 'GET') {
     if (!isAdmin) return fail('没有权限', 403)
     const q = (url.searchParams.get('q') ?? '').trim()
-    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50))
+    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 20))
+    const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0)
     const like = `%${q}%`
     const rows = await db
       .prepare(
         `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
          FROM pets p LEFT JOIN users u ON u.id = p.owner_id
-         WHERE (? = '' OR p.name LIKE ? OR u.name LIKE ?)
-         ORDER BY p.created_at DESC LIMIT ?`,
+         WHERE (? = '' OR p.name LIKE ? OR u.name LIKE ? OR u.uid LIKE ?)
+         ORDER BY p.created_at DESC LIMIT ? OFFSET ?`,
       )
-      .bind(q, like, like, limit)
+      .bind(q, like, like, like, limit, offset)
       .all<PetRow & { owner_name: string | null; owner_uid: number | null }>()
+    const countRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM pets p LEFT JOIN users u ON u.id = p.owner_id
+         WHERE (? = '' OR p.name LIKE ? OR u.name LIKE ? OR u.uid LIKE ?)`,
+      )
+      .bind(q, like, like, like)
+      .first<{ n: number }>()
     return ok({
       items: rows.map((r) => ({
         ...petView(r, cfg, spMap),
         owner: { name: r.owner_name ?? '', uid: formatUid(r.owner_uid) },
       })),
+      total: Number(countRow?.n ?? 0),
+      offset,
+      limit,
     })
   }
 
@@ -1829,15 +1844,137 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     if (!body) return fail('请求格式不对')
     const pet = await petById(db, adminPetMatch[1])
     if (!pet) return fail('找不到这只灵宠', 404)
-    if (body.status === 'dead' || body.status === 'alive') {
-      await db
-        .prepare('UPDATE pets SET status = ?, updated_at = ? WHERE id = ?')
-        .bind(body.status, nowIso(), pet.id)
-        .run()
+
+    // 所有细节数值都可以由管理员直接改；只改传了的字段
+    const next: PetRow = { ...pet }
+    const intField = (value: unknown): number | null => {
+      const n = Number(value)
+      if (!Number.isFinite(n)) return null
+      return Math.max(0, Math.floor(n))
     }
-    if (body.shown === true || body.shown === false) {
-      await db.prepare('UPDATE pets SET shown = ? WHERE id = ?').bind(body.shown ? 1 : 0, pet.id).run()
+
+    if (body.name !== undefined) {
+      const name = String(body.name ?? '').trim()
+      if (!name) return fail('名字不能为空')
+      if (name.length > cfg.naming.maxLength) return fail(`名字最多 ${cfg.naming.maxLength} 个字`)
+      next.name = name
     }
+    if (body.gender !== undefined) {
+      if (!['female', 'male', 'neutral'].includes(String(body.gender))) return fail('性别不合法')
+      next.gender = String(body.gender)
+    }
+    if (body.element !== undefined) {
+      if (!ELEMENTS.includes(String(body.element) as PetElement)) return fail('元素不合法')
+      next.element = String(body.element)
+    }
+    if (body.rarity !== undefined) {
+      if (!RARITIES.includes(String(body.rarity) as PetRarity)) return fail('稀有度不合法')
+      next.rarity = String(body.rarity)
+    }
+    if (body.level !== undefined) {
+      const level = Number(body.level)
+      if (!Number.isInteger(level) || level < 1) return fail('等级必须是 ≥1 的整数')
+      const cap = cfg.level.caps[next.rarity as PetRarity] ?? 0
+      if (cap > 0 && level > cap) return fail(`该稀有度最高 ${cap} 级`)
+      next.level = level
+    }
+    if (body.exp !== undefined) {
+      const exp = intField(body.exp)
+      if (exp === null) return fail('经验不合法')
+      next.exp = exp
+    }
+    for (const [key, col] of [
+      ['atk', 'atk'],
+      ['def', 'def'],
+      ['hp', 'hp'],
+      ['intel', 'intel'],
+      ['baseAtk', 'base_atk'],
+      ['baseDef', 'base_def'],
+      ['baseHp', 'base_hp'],
+      ['baseIntel', 'base_intel'],
+      ['energyMax', 'energy_max'],
+    ] as const) {
+      if (body[key] !== undefined) {
+        const v = intField(body[key])
+        if (v === null) return fail(`${key} 不合法`)
+        ;(next as unknown as Record<string, number>)[col] = v
+      }
+    }
+    if (body.energy !== undefined) {
+      const v = intField(body.energy)
+      if (v === null) return fail('精力不合法')
+      next.energy = v
+    }
+    if (next.energy_max < 1) next.energy_max = 1
+    if (next.energy > next.energy_max) next.energy = next.energy_max
+    if (body.mood !== undefined) {
+      if (!MOODS.includes(String(body.mood) as PetMood)) return fail('心情不合法')
+      next.mood = String(body.mood)
+    }
+    if (body.status !== undefined) {
+      if (body.status !== 'alive' && body.status !== 'dead') return fail('状态不合法')
+      next.status = String(body.status)
+    }
+    if (body.speciesId !== undefined) {
+      const sid = body.speciesId === null || body.speciesId === '' ? null : String(body.speciesId)
+      if (sid && !spMap.has(sid)) return fail('找不到这个品种')
+      next.species_id = sid
+    }
+    if (body.deified !== undefined) {
+      next.deified_at = body.deified ? pet.deified_at ?? nowIso() : null
+    }
+
+    next.power = powerOf(next, cfg)
+    // 达标就自动封神（没手动取消的话）
+    if (!next.deified_at && maybeDeified(next.level, next.rarity as PetRarity, next.power, cfg)) {
+      next.deified_at = nowIso()
+    }
+
+    // 「展示」要保证全服每个主人最多一只
+    if (body.shown === true) {
+      await db.prepare('UPDATE pets SET shown = 0 WHERE owner_id = ?').bind(pet.owner_id).run()
+      next.shown = 1
+    } else if (body.shown === false) {
+      next.shown = 0
+    }
+
+    await db
+      .prepare(
+        `UPDATE pets SET name = ?, gender = ?, element = ?, rarity = ?, level = ?, exp = ?,
+           atk = ?, def = ?, hp = ?, intel = ?, energy = ?, energy_max = ?, mood = ?, status = ?,
+           power = ?, base_atk = ?, base_def = ?, base_hp = ?, base_intel = ?, species_id = ?,
+           deified_at = ?, shown = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        next.name,
+        next.gender,
+        next.element,
+        next.rarity,
+        next.level,
+        next.exp,
+        next.atk,
+        next.def,
+        next.hp,
+        next.intel,
+        next.energy,
+        next.energy_max,
+        next.mood,
+        next.status,
+        next.power,
+        next.base_atk,
+        next.base_def,
+        next.base_hp,
+        next.base_intel,
+        next.species_id,
+        next.deified_at,
+        next.shown,
+        nowIso(),
+        next.id,
+      )
+      .run()
+    await maybeOpenRoom(db, next.owner_id, cfg)
+
     const fresh = await petById(db, pet.id)
     return ok({ pet: fresh ? petView(fresh, cfg, spMap) : null })
   }
