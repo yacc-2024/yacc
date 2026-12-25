@@ -173,3 +173,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 积分用集合同步 UPDATE；商品用 purchases 批量 INSERT（10 行/批，避开 D1 100 绑定参数）
 - 后台 pets 页加载：`api.adminGrants()`；商品来源先 `api.admin.products()`，无 content:publish 时退回 `api.store()`
 - SCHEMA_VERSION `2026-12-26a`；pets API 41 条，全量 322
+
+**新手任务保底 Lv.10（2026-12-26）**
+
+- `bumpQuest` 现在先检查用户有没有灵宠；没有就 return（不推进任务）→ 修「没领首只先看榜导致 view 任务完成却没地方发经验」
+- 新增 `ensureNewbieLevel10(db, userId, cfg)`：7 个新手任务全 completed 后，第一只灵宠 <10 级就按差额补齐到 10 级
+- 调用时机：`bumpQuest` 完成任务后 + `GET /pets/me`（可修复历史漏发）
+- 测试：pets API 44 条（全量 325）

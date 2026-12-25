@@ -432,6 +432,75 @@ describe('灵宠：新手任务链', () => {
   })
 })
 
+describe('灵宠：新手任务保底 Lv.10', () => {
+  it('还没领灵宠时看榜不会消耗「查看战力榜/封神榜」任务', async () => {
+    const a = await registerVerified('保底甲')
+    // 还没领首只，先看榜 + 调 quest view
+    expect((await call('GET', '/pets/leaderboard', undefined, a.token)).status).toBe(200)
+    expect((await call('POST', '/pets/quests/view', { scope: 'deify' }, a.token)).status).toBe(200)
+
+    let me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.quests.find((q: any) => q.key === 'view_power_rank').completed).toBe(false)
+    expect(me.body.data.quests.find((q: any) => q.key === 'view_power_rank').progress).toBe(0)
+    expect(me.body.data.quests.find((q: any) => q.key === 'view_deify_rank').completed).toBe(false)
+
+    // 领了首只之后再看榜，任务正常完成
+    await claimStarter(a.token)
+    await call('GET', '/pets/leaderboard', undefined, a.token)
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.quests.find((q: any) => q.key === 'view_power_rank').completed).toBe(true)
+  })
+
+  it('新手任务全完成后，即使经验被漏发也会保底补到 Lv.10', async () => {
+    const a = await registerVerified('保底乙')
+    const pet = await claimStarter(a.token)
+    expect(pet.level).toBe(3)
+
+    const now = new Date().toISOString()
+    for (const key of ['meditate', 'train', 'explore', 'view_power_rank', 'view_deify_rank', 'first_battle']) {
+      await env.db
+        .prepare(
+          `INSERT INTO pet_quests (user_id, quest_key, progress, completed_at) VALUES (?, ?, 99, ?)
+           ON CONFLICT(user_id, quest_key) DO UPDATE SET progress = 99, completed_at = ?`,
+        )
+        .bind(a.id, key, now, now)
+        .run()
+    }
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pets[0].level).toBeGreaterThanOrEqual(10)
+  })
+
+  it('所有稀有度（普通→典藏）的新手任务保底都能到 Lv.10', async () => {
+    const rarityNames: Record<string, string> = {
+      common: '保底普',
+      rare: '保底稀',
+      epic: '保底史',
+      legend: '保底传',
+      collection: '保底典',
+    }
+    for (const rarity of ['common', 'rare', 'epic', 'legend', 'collection']) {
+      const a = await registerVerified(rarityNames[rarity])
+      const pet = await claimStarter(a.token)
+      await env.db.prepare('UPDATE pets SET rarity = ? WHERE id = ?').bind(rarity, pet.id).run()
+
+      const now = new Date().toISOString()
+      for (const key of ['meditate', 'train', 'explore', 'view_power_rank', 'view_deify_rank', 'first_battle']) {
+        await env.db
+          .prepare(
+            `INSERT INTO pet_quests (user_id, quest_key, progress, completed_at) VALUES (?, ?, 99, ?)
+             ON CONFLICT(user_id, quest_key) DO UPDATE SET progress = 99, completed_at = ?`,
+          )
+          .bind(a.id, key, now, now)
+          .run()
+      }
+
+      const me = await call('GET', '/pets/me', undefined, a.token)
+      expect(me.body.data.pets[0].level).toBeGreaterThanOrEqual(10)
+    }
+  })
+})
+
 describe('灵宠：榜单与封神', () => {
   it('战力榜按战力降序，最多 10 名', async () => {
     const a = await registerVerified('榜单甲')

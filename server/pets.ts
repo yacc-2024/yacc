@@ -739,6 +739,12 @@ async function hasStarter(db: DB, userId: string): Promise<boolean> {
 async function bumpQuest(db: DB, userId: string, key: string, delta: number, cfg: PetConfig): Promise<void> {
   const quest = cfg.quests.find((q) => q.key === key)
   if (!quest) return
+  // 还没有灵宠时不消耗任务（否则会完成却没地方发经验，新手任务就凑不够 4500 了）
+  const hasPet = await db
+    .prepare('SELECT 1 AS x FROM pets WHERE owner_id = ? LIMIT 1')
+    .bind(userId)
+    .first<{ x: number }>()
+  if (!hasPet) return
   const need = quest.need ?? 1
   const row = await db
     .prepare('SELECT progress, completed_at FROM pet_quests WHERE user_id = ? AND quest_key = ?')
@@ -768,7 +774,35 @@ async function bumpQuest(db: DB, userId: string, key: string, delta: number, cfg
         .first<PetRow>()
       if (first) await giveExp(db, first, quest.exp, cfg)
     }
+    await ensureNewbieLevel10(db, userId, cfg)
   }
+}
+
+/**
+ * 新手保底：7 个新手任务全部完成后，第一只灵宠一定要到 Lv.10。
+ * 正常经验是 300+500+500+700+200+200+2100 = 4500 = 1→10 级所需；
+ * 这里再做一次差额补齐（历史漏发 / 任何稀有度都保证到 10 级）。
+ */
+async function ensureNewbieLevel10(db: DB, userId: string, cfg: PetConfig): Promise<void> {
+  const rows = await db
+    .prepare('SELECT quest_key, completed_at FROM pet_quests WHERE user_id = ?')
+    .bind(userId)
+    .all<{ quest_key: string; completed_at: string | null }>()
+  const done = new Map(rows.map((r) => [r.quest_key, Boolean(r.completed_at)]))
+  if (!cfg.quests.every((q) => done.get(q.key))) return
+
+  const first = await db
+    .prepare('SELECT * FROM pets WHERE owner_id = ? ORDER BY created_at ASC, id ASC LIMIT 1')
+    .bind(userId)
+    .first<PetRow>()
+  if (!first || first.level >= 10) return
+
+  let need = 0
+  if (first.level < 10) {
+    need += Math.max(0, first.level * cfg.level.expPerLevel - first.exp)
+    for (let l = first.level + 1; l < 10; l += 1) need += l * cfg.level.expPerLevel
+  }
+  if (need > 0) await giveExp(db, first, need, cfg)
 }
 
 async function questView(db: DB, userId: string, cfg: PetConfig) {
@@ -1072,6 +1106,9 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const denied = needLogin()
     if (denied) return denied
     if (!me) return fail('未登录', 401)
+
+    // 历史漏发/异常情况的修复：全部新手任务完成后保底到 Lv.10
+    await ensureNewbieLevel10(db, me.id, cfg)
 
     const rawPets = await db
       .prepare('SELECT * FROM pets WHERE owner_id = ? ORDER BY created_at ASC, id ASC')
