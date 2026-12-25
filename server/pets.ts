@@ -980,7 +980,8 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     !path.startsWith('/pets') &&
     !path.startsWith('/admin/pets') &&
     !path.startsWith('/pet-species') &&
-    !path.startsWith('/admin/pet-species')
+    !path.startsWith('/admin/pet-species') &&
+    path !== '/admin/grants'
   ) {
     return null
   }
@@ -1649,6 +1650,168 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     if (!file) return fail('图片不在了', 404)
     return new Response(file.data as unknown as BodyInit, {
       headers: { 'content-type': file.mime, 'cache-control': 'public, max-age=604800' },
+    })
+  }
+
+  /* ----- 管理员：全服发放（积分 / 会员积分 / 商城商品） ----- */
+
+  if (path === '/admin/grants' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('users:edit'))) {
+      return fail('没有这个权限', 403)
+    }
+    const rows = await db
+      .prepare(
+        `SELECT g.*, u.name AS creator_name FROM asset_grants g
+         LEFT JOIN users u ON u.id = g.created_by
+         ORDER BY g.created_at DESC LIMIT 50`,
+      )
+      .all<{
+        id: string
+        created_by: string
+        asset: string
+        amount: number
+        product_id: string | null
+        product_title: string | null
+        scope: string
+        note: string
+        recipients: number
+        created_at: string
+        creator_name: string | null
+      }>()
+    const totalRow = await db.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>()
+    const verRow = await db
+      .prepare('SELECT COUNT(*) AS n FROM users WHERE verified = 1')
+      .first<{ n: number }>()
+    return ok({
+      items: rows.map((r) => ({
+        id: r.id,
+        asset: r.asset,
+        amount: Number(r.amount),
+        productId: r.product_id,
+        productTitle: r.product_title,
+        scope: r.scope,
+        note: r.note,
+        recipients: Number(r.recipients),
+        createdAt: r.created_at,
+        creatorName: r.creator_name ?? '',
+      })),
+      userTotal: Number(totalRow?.n ?? 0),
+      verifiedTotal: Number(verRow?.n ?? 0),
+    })
+  }
+
+  if (path === '/admin/grants' && method === 'POST') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('users:edit'))) {
+      return fail('没有这个权限', 403)
+    }
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const asset = String(body.asset ?? '')
+    if (!['points', 'member_points', 'product'].includes(asset)) return fail('资产类型不对')
+    const amountNum = Number(body.amount)
+    if (!Number.isInteger(amountNum) || amountNum < 1) return fail('数量必须是正整数')
+    if (amountNum > 1_000_000) return fail('数量太大了')
+    const amount = amountNum
+    const scope = body.scope === 'verified' ? 'verified' : 'all'
+    const scopeSql = scope === 'verified' ? 'verified = 1' : '1 = 1'
+    const note = String(body.note ?? '').trim().slice(0, 200)
+    const now = nowIso()
+
+    const countRow = await db
+      .prepare(`SELECT COUNT(*) AS n FROM users WHERE ${scopeSql}`)
+      .first<{ n: number }>()
+    const recipients = Number(countRow?.n ?? 0)
+    if (recipients === 0) return fail('没有符合条件的用户')
+
+    let productId: string | null = null
+    let productTitle: string | null = null
+
+    if (asset === 'points' || asset === 'member_points') {
+      const column = asset === 'points' ? 'points' : 'member_points'
+      // 确保每个人在 user_stats 里都有行
+      await db
+        .prepare(
+          `INSERT INTO user_stats (user_id, points, member_points, updated_at)
+           SELECT id, 0, 0, ? FROM users
+           WHERE ${scopeSql} AND id NOT IN (SELECT user_id FROM user_stats)`,
+        )
+        .bind(now)
+        .run()
+      await db
+        .prepare(
+          `UPDATE user_stats SET ${column} = ${column} + ?, updated_at = ?
+           WHERE user_id IN (SELECT id FROM users WHERE ${scopeSql})`,
+        )
+        .bind(amount, now)
+        .run()
+    } else {
+      if (amount > 100) return fail('商城商品每人最多发 100 件')
+      const pid = String(body.productId ?? '')
+      const product = await db
+        .prepare('SELECT id, title, kind, value, duration_days FROM products WHERE id = ?')
+        .bind(pid)
+        .first<{
+          id: string
+          title: string
+          kind: string
+          value: string | null
+          duration_days: number
+        }>()
+      if (!product) return fail('找不到这个商品')
+      productId = product.id
+      productTitle = product.title
+      const rows = await db
+        .prepare(`SELECT id FROM users WHERE ${scopeSql}`)
+        .all<{ id: string }>()
+      const expires =
+        product.duration_days > 0
+          ? new Date(Date.now() + product.duration_days * 86400_000).toISOString()
+          : null
+      // 每 10 人一批（10 行 × 8 个绑定参数 = 80，D1 每条 SQL 上限 100 个参数）
+      for (let copy = 0; copy < amount; copy += 1) {
+        for (let i = 0; i < rows.length; i += 10) {
+          const chunk = rows.slice(i, i + 10)
+          const sql = `INSERT INTO purchases (id, user_id, product_id, title, kind, value, created_at, expires_at)
+            VALUES ${chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`
+          const binds: (string | null)[] = []
+          for (const u of chunk) {
+            binds.push(
+              randomHex(8),
+              u.id,
+              product.id,
+              product.title,
+              product.kind,
+              product.value,
+              now,
+              expires,
+            )
+          }
+          await db.prepare(sql).bind(...binds).run()
+        }
+      }
+    }
+
+    const grantId = randomHex(8)
+    await db
+      .prepare(
+        `INSERT INTO asset_grants (id, created_by, asset, amount, product_id, product_title,
+           scope, note, recipients, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(grantId, me.id, asset, amount, productId, productTitle, scope, note, recipients, now)
+      .run()
+
+    return ok({
+      id: grantId,
+      recipients,
+      asset,
+      amount,
+      scope,
+      productId,
+      productTitle,
+      note,
     })
   }
 

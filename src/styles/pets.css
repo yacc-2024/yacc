@@ -1005,3 +1005,24 @@
   font-size: var(--fs-title3);
   font-weight: 800;
 }
+
+/* 全服发放 */
+.pet-grant__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+@media (min-width: 720px) {
+  .pet-grant__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.pet-grant__note {
+  grid-column: 1 / -1;
+}
+.pet-grant__history-title {
+  margin: 16px 0 4px;
+  font-size: var(--fs-title3);
+  font-weight: 700;
+}

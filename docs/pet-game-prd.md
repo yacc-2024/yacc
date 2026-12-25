@@ -683,3 +683,30 @@
   POST 会清掉 GET 的内存缓存，回到 `/pets` 后新手任务状态会是新的
 - 原 GET 里的 bump 保留（重复调用幂等，不会重复发经验）
 - 测试：pets API 36 → 37 条（含未认证 403、scope 非法 400）
+
+
+## 19. 管理员全服发放（2026-12-26）
+
+**入口**：`/admin/pets` → 「全服发放」（`/admin/grants` 接口）
+
+- 可发资产：
+  - `points` 普通积分
+  - `member_points` 会员积分
+  - `product` 商城商品（从 products 选：头像框 / 铭牌等，按商品 `duration_days` 计算到期时间，0 = 永久）
+- 发放范围：`all` 全服所有人 / `verified` 仅认证成员
+- 每人数量：积分 1..1,000,000；商品 1..100 件（每人）
+- 备注（≤200 字，仅记录用）
+- 立即到账；永久记录
+- 权限：`users:edit`（或 superadmin；与原有 /admin/points 调整积分一致）。管理后台的发放区块对无权限者仍显示但会 403。
+- 新表 `asset_grants`：id、created_by、asset、amount、product_id、product_title、scope、note、recipients、created_at
+- 接口：
+  - `GET /api/admin/grants` → `{items(最近50), userTotal, verifiedTotal}`
+  - `POST /api/admin/grants` → `{id, recipients, asset, amount, scope, productId, productTitle, note}`
+- 实现要点：
+  - 积分：先给没有 user_stats 的人补一行；`UPDATE user_stats SET col = col + ? WHERE user_id IN (SELECT id FROM users WHERE scope)`
+  - 商品：按 scope 取用户 id，批量 `INSERT INTO purchases`（每批 10 人 × 8 参 = 80 个绑定参数，避开 D1 100 上限）
+  - 每次发放写 `asset_grants` 一条（含 recipients 人数）
+  - 发放后**没有撤回**（要改需管理员手动处理）
+- 后台 UI：资产类型 / 每人数量 / 发放范围（带人数）/ 商品选择（选了 product 才出现）/ 备注 → 确认弹窗 → 显示「已发放给 N 人」；下方显示最近发放记录
+- `SCHEMA_VERSION = 2026-12-26a`
+- 测试：pets API 37 → 41 条（全服积分、verified 范围、商品发放、参数校验与权限）

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useApp } from '../../state/AppContext'
 import { NavBar, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
-import { api, type PetSpeciesAdmin, type PetView } from '../../lib/api'
+import { api, type AssetGrantRecord, type PetSpeciesAdmin, type PetView } from '../../lib/api'
+import { formatDateTime } from '../../lib/format'
 import { rarityLabel, formLabel } from '../pets/shared'
 import { PetEditForm } from './PetEditForm'
 
@@ -46,6 +47,18 @@ export function PetsAdmin() {
   const [petTotal, setPetTotal] = useState(0)
   const [expandedPet, setExpandedPet] = useState<string | null>(null)
 
+  const [grants, setGrants] = useState<AssetGrantRecord[] | null>(null)
+  const [grantTotals, setGrantTotals] = useState({ all: 0, verified: 0 })
+  const [products, setProducts] = useState<
+    Array<{ id: string; title: string; kind: string; active: boolean }>
+  >([])
+  const [grantAsset, setGrantAsset] = useState<'points' | 'member_points' | 'product'>('points')
+  const [grantAmount, setGrantAmount] = useState('10')
+  const [grantProductId, setGrantProductId] = useState('')
+  const [grantScope, setGrantScope] = useState<'all' | 'verified'>('all')
+  const [grantNote, setGrantNote] = useState('')
+  const [grantBusy, setGrantBusy] = useState(false)
+
   const load = useCallback(async () => {
     try {
       const res = await api.adminPetConfig()
@@ -60,6 +73,27 @@ export function PetsAdmin() {
       setSpecies(res.items)
     } catch {
       setSpecies([])
+    }
+    try {
+      const res = await api.adminGrants()
+      setGrants(res.items)
+      setGrantTotals({ all: res.userTotal, verified: res.verifiedTotal })
+    } catch {
+      setGrants([])
+    }
+    try {
+      const res = await api.admin.products()
+      setProducts(
+        res.products.map((p) => ({ id: p.id, title: p.title, kind: p.kind, active: p.active })),
+      )
+    } catch {
+      // 没有 content:publish 的发放管理员：退回站内商城（只有上架商品）
+      try {
+        const res = await api.store()
+        setProducts(res.products.map((p) => ({ id: p.id, title: p.title, kind: p.kind, active: true })))
+      } catch {
+        setProducts([])
+      }
     }
   }, [toast])
 
@@ -153,6 +187,51 @@ export function PetsAdmin() {
       toast(err instanceof Error ? err.message : '添加失败', 'error')
     } finally {
       setSpBusy(false)
+    }
+  }
+
+  const doGrant = async () => {
+    const amount = Number(grantAmount)
+    if (!Number.isInteger(amount) || amount < 1) {
+      toast('数量必须是正整数', 'error')
+      return
+    }
+    if (grantAsset === 'product' && !grantProductId) {
+      toast('先选一个商品', 'error')
+      return
+    }
+    const n = grantScope === 'verified' ? grantTotals.verified : grantTotals.all
+    const what =
+      grantAsset === 'points'
+        ? `普通积分 × ${amount}`
+        : grantAsset === 'member_points'
+          ? `会员积分 × ${amount}`
+          : `商城商品「${
+              products.find((p) => p.id === grantProductId)?.title ?? grantProductId
+            }」 × ${amount}`
+    const yes = await confirm({
+      title: '确认全服发放？',
+      message: `将给${
+        grantScope === 'verified' ? '认证成员' : '全服所有人'
+      }（${n} 人）每人发 ${what}。发放后立即到账，不可撤回。`,
+      confirmText: '确认发放',
+    })
+    if (!yes) return
+    setGrantBusy(true)
+    try {
+      const res = await api.adminGrant({
+        asset: grantAsset,
+        amount,
+        scope: grantScope,
+        productId: grantAsset === 'product' ? grantProductId : undefined,
+        note: grantNote.trim(),
+      })
+      toast(`已发放给 ${res.recipients} 人`)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '发放失败', 'error')
+    } finally {
+      setGrantBusy(false)
     }
   }
 
@@ -412,6 +491,115 @@ export function PetsAdmin() {
             ))}
           </div>
         )}
+
+        <h2 className="section__title" style={{ marginTop: 26 }}>
+          全服发放
+        </h2>
+        <p className="t-caption faint" style={{ marginBottom: 10 }}>
+          给全服用户立即发放「普通积分 / 会员积分 / 商城商品」。会马上到账，并留下发放记录。
+          当前可发：全服所有人 {grantTotals.all} 人、认证成员 {grantTotals.verified} 人。
+        </p>
+        <div className="card pet-grant">
+          <div className="pet-grant__grid">
+            <label className="pet-edit-field">
+              <span>资产类型</span>
+              <select
+                className="input"
+                value={grantAsset}
+                onChange={(e) =>
+                  setGrantAsset(e.target.value as 'points' | 'member_points' | 'product')
+                }
+              >
+                <option value="points">普通积分</option>
+                <option value="member_points">会员积分</option>
+                <option value="product">商城商品（头像框 / 铭牌…）</option>
+              </select>
+            </label>
+            <label className="pet-edit-field">
+              <span>{grantAsset === 'product' ? '每人件数' : '每人数量'}</span>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                value={grantAmount}
+                onChange={(e) => setGrantAmount(e.target.value)}
+              />
+            </label>
+            <label className="pet-edit-field">
+              <span>发放范围</span>
+              <select
+                className="input"
+                value={grantScope}
+                onChange={(e) => setGrantScope(e.target.value as 'all' | 'verified')}
+              >
+                <option value="all">全服所有人（{grantTotals.all}）</option>
+                <option value="verified">仅认证成员（{grantTotals.verified}）</option>
+              </select>
+            </label>
+            {grantAsset === 'product' ? (
+              <label className="pet-edit-field">
+                <span>选择商品</span>
+                <select
+                  className="input"
+                  value={grantProductId}
+                  onChange={(e) => setGrantProductId(e.target.value)}
+                >
+                  <option value="">— 请选择 —</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                      {p.active ? '' : '（已下架）'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="pet-edit-field pet-grant__note">
+              <span>备注（可选，仅记录用）</span>
+              <input
+                className="input"
+                value={grantNote}
+                maxLength={200}
+                onChange={(e) => setGrantNote(e.target.value)}
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={grantBusy}
+            onClick={() => void doGrant()}
+          >
+            {grantBusy ? '发放中…' : '全服发放'}
+          </button>
+        </div>
+
+        {grants && grants.length > 0 ? (
+          <>
+            <h3 className="pet-grant__history-title">发放记录</h3>
+            <div className="list pet-grant-history">
+              {grants.slice(0, 10).map((g) => (
+                <div key={g.id} className="pet-rank__row">
+                  <span className="grow">
+                    <span className="pet-rank__name">
+                      {g.asset === 'points'
+                        ? '普通积分'
+                        : g.asset === 'member_points'
+                          ? '会员积分'
+                          : `商城商品 · ${g.productTitle ?? ''}`}{' '}
+                      × {g.amount}
+                    </span>
+                    <span className="t-caption faint" style={{ display: 'block' }}>
+                      {formatDateTime(g.createdAt)} ·{' '}
+                      {g.scope === 'verified' ? '仅认证成员' : '全服'} · {g.recipients} 人
+                      {g.note ? ` · ${g.note}` : ''}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
 
         <h2 className="section__title" style={{ marginTop: 26 }}>
           数值配置

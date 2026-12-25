@@ -584,6 +584,102 @@ describe('灵宠：查看榜单任务', () => {
   })
 })
 
+describe('灵宠：管理员全服发放', () => {
+  it('全服发普通积分：每个人都到账，并留下发放记录', async () => {
+    const a = await registerVerified('发放甲')
+    const admin = await getAdmin()
+    const before = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    const users = await env.db.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>()
+
+    const res = await call('POST', '/admin/grants', { asset: 'points', amount: 50, scope: 'all' }, admin)
+    expect(res.status).toBe(200)
+    expect(res.body.data.recipients).toBe(Number(users?.n))
+
+    const after = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(after?.points) - Number(before?.points ?? 0)).toBe(50)
+
+    const list = await call('GET', '/admin/grants', undefined, admin)
+    expect(list.status).toBe(200)
+    expect(list.body.data.items[0].asset).toBe('points')
+    expect(list.body.data.items[0].amount).toBe(50)
+    expect(list.body.data.items[0].recipients).toBe(Number(users?.n))
+  })
+
+  it('scope=verified 只给认证成员发（未认证访客不变）', async () => {
+    const member = await registerVerified('发放乙')
+    const visitor = await registerVisitor('发放丙')
+    const admin = await getAdmin()
+
+    const res = await call(
+      'POST',
+      '/admin/grants',
+      { asset: 'member_points', amount: 20, scope: 'verified' },
+      admin,
+    )
+    expect(res.status).toBe(200)
+
+    const m = await env.db
+      .prepare('SELECT member_points FROM user_stats WHERE user_id = ?')
+      .bind(member.id)
+      .first<{ member_points: number }>()
+    const v = await env.db
+      .prepare('SELECT member_points FROM user_stats WHERE user_id = ?')
+      .bind(visitor.id)
+      .first<{ member_points: number }>()
+    expect(Number(m?.member_points)).toBeGreaterThanOrEqual(20)
+    expect(Number(v?.member_points ?? 0)).toBe(0)
+  })
+
+  it('可以全服发商城商品（每人一份进入“我的物品”）', async () => {
+    const a = await registerVerified('发放丁')
+    const admin = await getAdmin()
+    const product = await env.db
+      .prepare('SELECT id, title FROM products LIMIT 1')
+      .first<{ id: string; title: string }>()
+    expect(product).toBeTruthy()
+
+    const before = await env.db
+      .prepare('SELECT COUNT(*) AS n FROM purchases WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ n: number }>()
+    const res = await call(
+      'POST',
+      '/admin/grants',
+      { asset: 'product', amount: 1, productId: product!.id, scope: 'verified' },
+      admin,
+    )
+    expect(res.status).toBe(200)
+    const after = await env.db
+      .prepare('SELECT COUNT(*) AS n FROM purchases WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ n: number }>()
+    expect(Number(after?.n) - Number(before?.n ?? 0)).toBe(1)
+  })
+
+  it('参数不对会被拒绝；非管理员不能发', async () => {
+    const admin = await getAdmin()
+    const a = await registerVerified('发放戊')
+
+    expect((await call('POST', '/admin/grants', { asset: 'nope', amount: 1 }, admin)).status).toBe(400)
+    expect((await call('POST', '/admin/grants', { asset: 'points', amount: 0 }, admin)).status).toBe(400)
+    expect(
+      (await call('POST', '/admin/grants', { asset: 'product', amount: 1, productId: 'nope' }, admin))
+        .status,
+    ).toBe(400)
+
+    const denied = await call('POST', '/admin/grants', { asset: 'points', amount: 1 }, a.token)
+    expect(denied.status).toBe(403)
+    const readDenied = await call('GET', '/admin/grants', undefined, a.token)
+    expect(readDenied.status).toBe(403)
+  })
+})
+
 describe('灵宠：改名受限（改名卡后续再做）', () => {
   it('玩家不能自由改名；接口返回需要改名卡', async () => {
     const a = await registerVerified('改名甲')

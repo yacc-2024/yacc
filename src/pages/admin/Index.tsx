@@ -89,7 +89,7 @@ export function AdminIndex() {
             <ListRow
               icon="heart"
               title="灵宠管理"
-              sub="抽卡概率、数值与全服灵宠"
+              sub="抽卡概率、数值、品种与全服发放"
               to="/admin/pets"
             />
           ) : null}

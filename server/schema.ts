@@ -687,4 +687,20 @@ CREATE TABLE IF NOT EXISTS pet_species (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- 管理员全服发放记录（积分 / 会员积分 / 商城商品）
+CREATE TABLE IF NOT EXISTS asset_grants (
+  id TEXT PRIMARY KEY,
+  created_by TEXT NOT NULL,
+  asset TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  product_id TEXT,
+  product_title TEXT,
+  scope TEXT NOT NULL DEFAULT 'all',
+  note TEXT NOT NULL DEFAULT '',
+  recipients INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_asset_grants_time ON asset_grants (created_at);
 `

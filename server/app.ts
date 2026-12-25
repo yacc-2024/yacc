@@ -219,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-25c'
+const SCHEMA_VERSION = '2026-12-26a'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 

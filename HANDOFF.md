@@ -165,3 +165,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 原因：GET /pets/leaderboard 被 api.call 缓存 → 没发请求；/pets/me 也缓存 → 返回后任务状态还是旧的
 - GET leaderboard 里的 bump 仍保留（幂等）
 - pets API 37 条，全量 318
+
+**管理员全服发放（2026-12-26）**
+
+- `/admin/pets` 新增「全服发放」：普通积分 / 会员积分 / 商城商品（每人数量可选）、范围「全服所有人 / 仅认证成员」、备注、发放历史记录
+- 新表 `asset_grants`；接口 `GET/POST /api/admin/grants`（权限 users:edit 或 superadmin）
+- 积分用集合同步 UPDATE；商品用 purchases 批量 INSERT（10 行/批，避开 D1 100 绑定参数）
+- 后台 pets 页加载：`api.adminGrants()`；商品来源先 `api.admin.products()`，无 content:publish 时退回 `api.store()`
+- SCHEMA_VERSION `2026-12-26a`；pets API 41 条，全量 322

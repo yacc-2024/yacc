@@ -897,6 +897,30 @@ export interface PetBattleView {
   reward: { exp: number; points: number; winnerSide: string } | null
 }
 
+export interface AssetGrantRecord {
+  id: string
+  asset: 'points' | 'member_points' | 'product'
+  amount: number
+  productId: string | null
+  productTitle: string | null
+  scope: string
+  note: string
+  recipients: number
+  createdAt: string
+  creatorName: string
+}
+
+export interface AdminGrantResult {
+  id: string
+  recipients: number
+  asset: string
+  amount: number
+  scope: string
+  productId: string | null
+  productTitle: string | null
+  note: string
+}
+
 export const api = {
   /** 探测后端是否存在；不存在就退回本地模式 */
   async health(): Promise<boolean> {
@@ -1896,6 +1920,21 @@ export const api = {
     call<{ pet: PetView }>(`/admin/pets/${id}`, { method: 'POST', body: patch }),
 
   adminPetSpecies: () => call<{ items: PetSpeciesAdmin[] }>('/admin/pet-species'),
+
+  adminGrants: () =>
+    call<{
+      items: AssetGrantRecord[]
+      userTotal: number
+      verifiedTotal: number
+    }>('/admin/grants'),
+
+  adminGrant: (payload: {
+    asset: 'points' | 'member_points' | 'product'
+    amount: number
+    scope: 'all' | 'verified'
+    productId?: string
+    note?: string
+  }) => call<AdminGrantResult>('/admin/grants', { method: 'POST', body: payload }),
 
   saveAdminPetSpecies: (input: {
     id?: string
