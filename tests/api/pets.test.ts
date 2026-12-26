@@ -1380,6 +1380,46 @@ describe('灵宠：清心涤尘丹', () => {
   })
 })
 
+describe('灵宠：战力榜每人只取最强的一只', () => {
+  it('同账号多只灵宠只取最强；周结算也按此口径（不跳名次）', async () => {
+    const a = await registerVerified('最强甲')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 2000)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+    await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    const meA = await call('GET', '/pets/me', undefined, a.token)
+    const pets = meA.body.data.pets
+    expect(pets.length).toBe(2)
+    await patchPet(pets[0].id, { power: 10000 })
+    await patchPet(pets[1].id, { power: 100 })
+
+    const b = await registerVerified('最强乙')
+    const pb = await claimStarter(b.token)
+    await patchPet(pb.id, { power: 500 })
+
+    const board = await call('GET', '/pets/leaderboard?scope=power')
+    const items = board.body.data.items
+    expect(items.length).toBe(2)
+    expect(items[0].owner.name).toBe('最强甲')
+    expect(items[0].power).toBe(10000)
+    expect(items[1].owner.name).toBe('最强乙')
+    expect(items.some((x: any) => x.power === 100)).toBe(false)
+
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_weekly_settle'").run()
+    await ensurePetWeeklyTitles(env.db)
+    const rows = await env.db
+      .prepare('SELECT rank, user_id, title FROM pet_weekly_titles ORDER BY rank')
+      .all<{ rank: number; user_id: string; title: string }>()
+    expect(rows.length).toBe(2)
+    expect(rows[0].user_id).toBe(a.id)
+    expect(rows[0].title).toBe('天榜·破晓执炬')
+    expect(rows[1].user_id).toBe(b.id)
+    expect(rows[1].title).toBe('天榜·守夜星辰')
+  })
+})
+
 describe('灵宠：个人战力总榜', () => {
   it('个人总榜按账号全部灵宠战力和排序：多只求和，取前 20', async () => {
     const a = await registerVerified('总榜甲')

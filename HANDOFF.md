@@ -317,3 +317,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - api petsLeaderboard 支持 personal union；Rank 新 tab，需跳过 petsQuestView
 - CSS weekly-plaque--2 紫、--3 蓝；docs/SVG 同步
 - pets 测试 72
+
+**战力榜每人只取最强宠（2026-12-26）**
+
+- scope=power SQL 加相关子查询 per owner 最强一只；ensurePetWeeklyTitles 同 SQL
+- Rank 文案改；personal 榜不变
+- pets 测试 73

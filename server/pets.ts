@@ -1827,8 +1827,12 @@ export async function ensurePetWeeklyTitles(db: DB): Promise<void> {
   const expiresAt = new Date(nextMondayUtc).toISOString()
   const top = await db
     .prepare(
-      `SELECT id AS pet_id, owner_id, power FROM pets
-       ORDER BY power DESC, level DESC, created_at ASC LIMIT 20`,
+      `SELECT p.id AS pet_id, p.owner_id, p.power FROM pets p
+       WHERE p.id = (
+         SELECT p2.id FROM pets p2 WHERE p2.owner_id = p.owner_id
+         ORDER BY p2.power DESC, p2.level DESC, p2.created_at ASC, p2.id ASC LIMIT 1
+       )
+       ORDER BY p.power DESC, p.level DESC, p.created_at ASC LIMIT 20`,
     )
     .all<{ pet_id: string; owner_id: string; power: number }>()
 
@@ -1949,6 +1953,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
             .prepare(
               `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
                FROM pets p JOIN users u ON u.id = p.owner_id
+               WHERE p.id = (
+                 SELECT p2.id FROM pets p2 WHERE p2.owner_id = p.owner_id
+                 ORDER BY p2.power DESC, p2.level DESC, p2.created_at ASC, p2.id ASC LIMIT 1
+               )
                ORDER BY p.power DESC, p.level DESC, p.created_at ASC LIMIT 20`,
             )
             .all<BoardRow>()
