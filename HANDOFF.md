@@ -342,3 +342,6 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - DEFAULT_PET_CONFIG.level.growthRate 0.03
 - ensurePetGrowthRebalance：读旧 growthRate，new=max(old, .03)，写配置；逐宠按级取整求 old/new 累计差加 atk/def/hp/intel 并重算 power；marker pet_growth_rebalance_v2；app ensureSchema 两个路径都调用
 - pets 测试 76
+
+**图鉴收集状态筛选（2026-12-26）**
+- Codex.tsx: ownedFilter state ('all'|'owned'|'unowned') + Segmented；filter 先判 owned
