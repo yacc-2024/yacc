@@ -195,3 +195,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `getPetConfig` 里：老配置没有 balanceVersion 就把 stats/power/battle 的 scale 字段换成新默认并写回
 - `ensurePetBalanceV2(db)`（app.ensureSchema 里调）：已有 pets 的四维+base ÷10、power 重算，pending pet_batches.items 四维也 ÷10，settings `pet_balance_version='2'`
 - tests pets API 49 条，全量 330
+
+**数值平衡 v3（2026-12-26）**
+
+- 初始战力档：普通 150–2000 / 稀有 1500–4000 / 史诗 3000–8000 / 传说 5000–10000 / 典藏 8000–15000
+- `stats.initialRanges` 重算（普通 atk 10–100 … 典藏 400–750）；公式不变（√×10 + 血×0.5 + 智×5）
+- `balanceVersion: 3`；老配置自动重置 stats
+- 新增 `ensurePetBalanceV3(db)`（app.ensureSchema 调）：已有灵宠按旧档相对位置映射进新档，base 同 factor，pending 批次 items 也缩放；`pet_balance_version='3'`
+- 测试 pets API 49 条

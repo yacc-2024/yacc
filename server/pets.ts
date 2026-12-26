@@ -86,7 +86,7 @@ export interface PetConfig {
 }
 
 export const DEFAULT_PET_CONFIG: PetConfig = {
-  balanceVersion: 2,
+  balanceVersion: 3,
   gacha: {
     singleCost: 20,
     tenCost: 180,
@@ -103,11 +103,11 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   forms: { adult: 120, complete: 520, super: 1000, demi: 1314, full: 1520, over: 2778 },
   stats: {
     initialRanges: {
-      common: { atk: [10, 110], def: [10, 90], hp: [50, 1300], intel: [5, 40] },
-      rare: { atk: [200, 440], def: [150, 400], hp: [1200, 7000], intel: [112, 230] },
-      epic: { atk: [550, 750], def: [400, 550], hp: [9000, 13000], intel: [340, 400] },
-      legend: { atk: [1600, 2500], def: [1200, 1800], hp: [25000, 60000], intel: [600, 1400] },
-      collection: { atk: [4000, 7200], def: [3000, 5500], hp: [90000, 200000], intel: [2000, 5000] },
+      common: { atk: [10, 100], def: [10, 100], hp: [50, 1200], intel: [5, 80] },
+      rare: { atk: [75, 200], def: [75, 200], hp: [900, 2400], intel: [60, 160] },
+      epic: { atk: [150, 400], def: [150, 400], hp: [1800, 4800], intel: [120, 320] },
+      legend: { atk: [250, 500], def: [250, 500], hp: [3000, 6000], intel: [200, 400] },
+      collection: { atk: [400, 750], def: [400, 750], hp: [4800, 9000], intel: [320, 600] },
     },
   },
   power: { atkDefWeight: 10, hpWeight: 0.5, intelWeight: 5 },
@@ -1053,6 +1053,135 @@ export async function ensurePetBalanceV2(db: DB): Promise<void> {
   await db
     .prepare(
       "INSERT INTO settings (key, value) VALUES ('pet_balance_version', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
+}
+
+/* ---------------- 数值平衡 v3（2026-12-26：稀有+ 初始战力档下调） ---------------- */
+
+const PET_BALANCE_V2_BANDS: Record<string, [number, number]> = {
+  common: [150, 1888],
+  rare: [2888, 8888],
+  epic: [10888, 15288],
+  legend: [28888, 58888],
+  collection: [88888, 188888],
+}
+
+const PET_BALANCE_V3_BANDS: Record<string, [number, number]> = {
+  common: [150, 2000],
+  rare: [1500, 4000],
+  epic: [3000, 8000],
+  legend: [5000, 10000],
+  collection: [8000, 15000],
+}
+
+/** 把一只旧（v2 档位）灵宠的四维按「旧档位里的相对位置」映射进新档位 */
+function v3ScaledStats(
+  stats: { atk: number; def: number; hp: number; intel: number },
+  rarity: string,
+  cfg: PetConfig,
+): { atk: number; def: number; hp: number; intel: number; factor: number } {
+  const oldB = PET_BALANCE_V2_BANDS[rarity] ?? PET_BALANCE_V2_BANDS.common
+  const newB = PET_BALANCE_V3_BANDS[rarity] ?? PET_BALANCE_V3_BANDS.common
+  const oldPower = powerOf(stats, cfg)
+  const pct = Math.min(1, Math.max(0, (oldPower - oldB[0]) / (oldB[1] - oldB[0])))
+  const target = newB[0] + pct * (newB[1] - newB[0])
+
+  let factor = target / Math.max(1, oldPower)
+  let out = { atk: 1, def: 1, hp: 1, intel: 1 }
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    out = {
+      atk: Math.max(1, Math.round(stats.atk * factor)),
+      def: Math.max(1, Math.round(stats.def * factor)),
+      hp: Math.max(1, Math.round(stats.hp * factor)),
+      intel: Math.max(1, Math.round(stats.intel * factor)),
+    }
+    const np = powerOf(out, cfg)
+    if (np >= newB[0] && np <= newB[1]) break
+    factor *= target / Math.max(1, np)
+  }
+  return { ...out, factor }
+}
+
+/** v3 迁移：已有灵宠按稀有度映射到新战力档（一次性） */
+export async function ensurePetBalanceV3(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
+    .first<{ value: string }>()
+  if (mark?.value === '3') return
+  const cfg = await getPetConfig(db)
+
+  const rows = await db
+    .prepare(
+      'SELECT id, rarity, atk, def, hp, intel, base_atk, base_def, base_hp, base_intel FROM pets',
+    )
+    .all<{
+      id: string
+      rarity: string
+      atk: number
+      def: number
+      hp: number
+      intel: number
+      base_atk: number
+      base_def: number
+      base_hp: number
+      base_intel: number
+    }>()
+  for (const r of rows) {
+    const scaled = v3ScaledStats(r, r.rarity, cfg)
+    const power = powerOf(scaled, cfg)
+    const f = scaled.factor
+    await db
+      .prepare(
+        `UPDATE pets SET atk = ?, def = ?, hp = ?, intel = ?, base_atk = ?, base_def = ?,
+           base_hp = ?, base_intel = ?, power = ? WHERE id = ?`,
+      )
+      .bind(
+        scaled.atk,
+        scaled.def,
+        scaled.hp,
+        scaled.intel,
+        Math.max(1, Math.round(Number(r.base_atk) * f)),
+        Math.max(1, Math.round(Number(r.base_def) * f)),
+        Math.max(1, Math.round(Number(r.base_hp) * f)),
+        Math.max(1, Math.round(Number(r.base_intel) * f)),
+        power,
+        r.id,
+      )
+      .run()
+  }
+
+  const batches = await db
+    .prepare("SELECT id, items FROM pet_batches WHERE status = 'pending'")
+    .all<{ id: string; items: string }>()
+  for (const b of batches) {
+    try {
+      const items = JSON.parse(b.items) as Array<Record<string, unknown>>
+      for (const it of items) {
+        const cur = {
+          atk: Number(it.atk),
+          def: Number(it.def),
+          hp: Number(it.hp),
+          intel: Number(it.intel),
+        }
+        const scaled = v3ScaledStats(cur, String(it.rarity ?? 'common'), cfg)
+        it.atk = scaled.atk
+        it.def = scaled.def
+        it.hp = scaled.hp
+        it.intel = scaled.intel
+      }
+      await db
+        .prepare('UPDATE pet_batches SET items = ? WHERE id = ?')
+        .bind(JSON.stringify(items), b.id)
+        .run()
+    } catch {
+      /* 坏数据跳过 */
+    }
+  }
+
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_balance_version', '3') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     )
     .run()
 }

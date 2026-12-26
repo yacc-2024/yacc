@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, ensurePetBalanceV2, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, ensurePetBalanceV3, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -729,14 +729,14 @@ describe('灵宠：查看榜单任务', () => {
   })
 })
 
-describe('灵宠：数值平衡（四维 ÷10，战力档位不变）', () => {
-  it('新的初始四维降了一个量级，初始战力仍在原定档位内', () => {
+describe('灵宠：数值平衡 v3（稀有以上初始战力档下调）', () => {
+  it('五档初始战力正好落在新标准区间里', () => {
     const bands: Record<string, [number, number]> = {
-      common: [150, 1888],
-      rare: [2888, 8888],
-      epic: [10888, 15288],
-      legend: [28888, 58888],
-      collection: [88888, 188888],
+      common: [150, 2000],
+      rare: [1500, 4000],
+      epic: [3000, 8000],
+      legend: [5000, 10000],
+      collection: [8000, 15000],
     }
     for (const r of ['common', 'rare', 'epic', 'legend', 'collection'] as const) {
       const rg = DEFAULT_PET_CONFIG.stats.initialRanges[r]
@@ -748,49 +748,37 @@ describe('灵宠：数值平衡（四维 ÷10，战力档位不变）', () => {
         { atk: rg.atk[1], def: rg.def[1], hp: rg.hp[1], intel: rg.intel[1] },
         DEFAULT_PET_CONFIG,
       )
-      expect(lo).toBeGreaterThanOrEqual(bands[r][0])
-      expect(hi).toBeLessThanOrEqual(bands[r][1])
+      expect(lo).toBe(bands[r][0])
+      expect(hi).toBe(bands[r][1])
     }
-    // 普通最高攻击从 1100 降到 110
-    expect(DEFAULT_PET_CONFIG.stats.initialRanges.common.atk[1]).toBe(110)
-    expect(DEFAULT_PET_CONFIG.stats.initialRanges.legend.atk[1]).toBe(2500)
+    expect(DEFAULT_PET_CONFIG.balanceVersion).toBe(3)
+    expect(DEFAULT_PET_CONFIG.stats.initialRanges.common.atk[1]).toBe(100)
+    expect(DEFAULT_PET_CONFIG.stats.initialRanges.legend.atk[1]).toBe(500)
   })
 
-  it('旧灵宠数据迁移：四维 ÷10 并重算战力', async () => {
+  it('v3 迁移：旧传说的数值被压进新的 5000–10000 档', async () => {
     const a = await registerVerified('迁移甲')
     const pet = await claimStarter(a.token)
+    // 伪造一只「旧 v2 传说」灵宠：power ≈ 36320（旧 28888–58888 档里中等）
     await env.db
       .prepare(
-        'UPDATE pets SET atk = 500, def = 400, hp = 6000, intel = 300, base_atk = 500, base_def = 400, base_hp = 6000, base_intel = 300 WHERE id = ?',
+        `UPDATE pets SET rarity = 'legend', atk = 2000, def = 1500, hp = 30000, intel = 800,
+           base_atk = 2000, base_def = 1500, base_hp = 30000, base_intel = 800 WHERE id = ?`,
       )
       .bind(pet.id)
       .run()
     await env.db.prepare("DELETE FROM settings WHERE key = 'pet_balance_version'").run()
-    await ensurePetBalanceV2(env.db)
+    await ensurePetBalanceV3(env.db)
 
     const row = await env.db
-      .prepare('SELECT atk, def, hp, intel, base_atk, base_def, base_hp, base_intel, power FROM pets WHERE id = ?')
+      .prepare('SELECT atk, def, hp, intel, power FROM pets WHERE id = ?')
       .bind(pet.id)
-      .first<{
-        atk: number
-        def: number
-        hp: number
-        intel: number
-        base_atk: number
-        base_def: number
-        base_hp: number
-        base_intel: number
-        power: number
-      }>()
-    expect(row?.atk).toBe(50)
-    expect(row?.def).toBe(40)
-    expect(row?.hp).toBe(600)
-    expect(row?.intel).toBe(30)
-    expect(row?.base_atk).toBe(50)
-    expect(row?.base_hp).toBe(600)
-    expect(row?.power).toBe(
-      Math.round(Math.sqrt(50 * 40) * 10 + 600 * 0.5 + 30 * 5),
-    )
+      .first<{ atk: number; def: number; hp: number; intel: number; power: number }>()
+    expect(row?.power).toBeGreaterThanOrEqual(5000)
+    expect(row?.power).toBeLessThanOrEqual(10000)
+    // 新档位对应下比原来小很多
+    expect(row!.atk).toBeLessThan(2000)
+    expect(row!.hp).toBeLessThan(30000)
   })
 })
 
