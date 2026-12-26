@@ -996,7 +996,8 @@ export async function ensurePetBalanceV2(db: DB): Promise<void> {
   const mark = await db
     .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
     .first<{ value: string }>()
-  if (mark?.value === '2') return
+  // 版本标记是只增的：一旦到 2/3/4 就不能再跑 v2（否则会反复 ÷10）
+  if (mark && Number(mark.value) >= 2) return
   const cfg = await getPetConfig(db)
 
   const rows = await db
@@ -1108,7 +1109,7 @@ export async function ensurePetBalanceV3(db: DB): Promise<void> {
   const mark = await db
     .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
     .first<{ value: string }>()
-  if (mark?.value === '3') return
+  if (mark && Number(mark.value) >= 3) return
   const cfg = await getPetConfig(db)
 
   const rows = await db

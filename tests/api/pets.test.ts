@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, ensurePetBalanceV3, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, ensurePetBalanceV2, ensurePetBalanceV3, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -779,6 +779,29 @@ describe('灵宠：数值平衡 v3（稀有以上初始战力档下调）', () =
     // 新档位对应下比原来小很多
     expect(row!.atk).toBeLessThan(2000)
     expect(row!.hp).toBeLessThan(30000)
+  })
+
+  it('迁移版本只增：v3 之后再调 v2 / v3 不会重复改数值（防循环压扁）', async () => {
+    const a = await registerVerified('迁移乙')
+    const pet = await claimStarter(a.token)
+    const before = await env.db
+      .prepare('SELECT atk, def, hp, intel, power FROM pets WHERE id = ?')
+      .bind(pet.id)
+      .first<{ atk: number; def: number; hp: number; intel: number; power: number }>()
+
+    await ensurePetBalanceV2(env.db)
+    await ensurePetBalanceV3(env.db)
+
+    const after = await env.db
+      .prepare('SELECT atk, def, hp, intel, power FROM pets WHERE id = ?')
+      .bind(pet.id)
+      .first<{ atk: number; def: number; hp: number; intel: number; power: number }>()
+    expect(after).toEqual(before)
+
+    const mark = await env.db
+      .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
+      .first<{ value: string }>()
+    expect(mark?.value).toBe('3')
   })
 })
 
