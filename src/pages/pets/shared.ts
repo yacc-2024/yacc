@@ -72,3 +72,16 @@ export function shortNum(n: number): string {
   if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1).replace(/\.0$/, '')}万`
   return String(n)
 }
+
+
+/** 等级越高，行动所需的精力越少（与后端 energyCostOf 同一公式） */
+export function energyCostFor(
+  base: number,
+  level: number,
+  cfg: { energyCost: { perLevelDiscount: number; minRatio: number } },
+): number {
+  const ratio = Math.max(cfg.energyCost.minRatio, 1 - level * cfg.energyCost.perLevelDiscount)
+  return Math.max(1, Math.round(base * ratio))
+}
+
+export const BUFF_LABEL: Record<string, string> = { insight: '灵光护体' }

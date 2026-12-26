@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -926,7 +926,7 @@ describe('灵宠：每日签到 / 灵宠商店 / 个人仓库', () => {
   it('后台可新增 / 修改道具价格；下架后商店不显示', async () => {
     const admin = await getAdmin()
     const got = await call('GET', '/admin/pet-items', undefined, admin)
-    expect(got.body.data.items.length).toBe(2)
+    expect(got.body.data.items.length).toBe(4)
 
     const created = await call(
       'POST',
@@ -979,6 +979,95 @@ describe('灵宠：经验丹批量使用', () => {
       a.token,
     )
     expect(tooMany.status).toBe(400)
+  })
+})
+
+describe('灵宠：精力恢复制与精力丹', () => {
+  it('精力上限统一 100，且随时间自动恢复（每 5 分钟 +1）', async () => {
+    const a = await registerVerified('精力甲')
+    const pet = await claimStarter(a.token)
+    expect(pet.energyMax).toBe(100)
+
+    await env.db
+      .prepare('UPDATE pets SET energy = 50, energy_at = ? WHERE id = ?')
+      .bind(new Date(Date.now() - 25 * 60_000).toISOString(), pet.id)
+      .run()
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    const p = me.body.data.pets.find((x: any) => x.id === pet.id)
+    expect(p.energy).toBe(55)
+  })
+
+  it('等级越高，行动所需精力越少', async () => {
+    expect(energyCostOf(10, 1, DEFAULT_PET_CONFIG)).toBe(10)
+    expect(energyCostOf(10, 100, DEFAULT_PET_CONFIG)).toBe(5)
+    expect(energyCostOf(10, 1000, DEFAULT_PET_CONFIG)).toBe(2)
+
+    const a = await registerVerified('精力乙')
+    const pet = await claimStarter(a.token) // Lv.3
+    await patchPet(pet.id, { level: 100, energy: 100 })
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'explore' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.pet.energy).toBe(100 - energyCostOf(20, 100, DEFAULT_PET_CONFIG))
+  })
+
+  it('聚气丹回复 50% 精力；九转回灵丹回满并触发「灵光护体」增益', async () => {
+    const a = await registerVerified('精力丹甲')
+    const pet = await claimStarter(a.token)
+    await setPoints(a.id, 2000)
+    const buyLow = await call('POST', '/pets/shop/buy', { itemId: 'energy_pill_low' }, a.token)
+    expect(buyLow.status).toBe(200)
+    const buyHigh = await call('POST', '/pets/shop/buy', { itemId: 'energy_pill_high' }, a.token)
+    expect(buyHigh.status).toBe(200)
+
+    const admin = await getAdmin()
+    await call('POST', '/admin/pets/config', { config: { energyBuff: { chance: 1 } } }, admin)
+
+    const now = new Date().toISOString()
+    await env.db.prepare('UPDATE pets SET energy = 20, energy_at = ? WHERE id = ?').bind(now, pet.id).run()
+    const low = await call('POST', `/pets/${pet.id}/use`, { itemId: 'energy_pill_low' }, a.token)
+    expect(low.status).toBe(200)
+    expect(low.body.data.pet.energy).toBe(70)
+
+    await env.db.prepare('UPDATE pets SET energy = 5, energy_at = ? WHERE id = ?').bind(now, pet.id).run()
+    const high = await call('POST', `/pets/${pet.id}/use`, { itemId: 'energy_pill_high' }, a.token)
+    expect(high.status).toBe(200)
+    expect(high.body.data.pet.energy).toBe(100)
+    expect(high.body.data.buffApplied).toBe(true)
+    expect(high.body.data.pet.buff.mult).toBe(1.5)
+  })
+})
+
+describe('管理员：代批其他成员的设备登录授权申请', () => {
+  it('管理员能看到待处理的登录申请并代为批准，申请设备拿到 token', async () => {
+    const a = await registerVerified('设备甲')
+    const admin = await getAdmin()
+    await env.db
+      .prepare(
+        'INSERT INTO login_requests (id, user_id, device, device_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .bind('reqtest01', a.id, '测试手机', 'test-device-01', 'pending', new Date().toISOString())
+      .run()
+
+    const list = await call('GET', '/admin/login-requests', undefined, admin)
+    expect(list.status).toBe(200)
+    expect(list.body.data.requests.some((r: any) => r.id === 'reqtest01')).toBe(true)
+    const row = list.body.data.requests.find((r: any) => r.id === 'reqtest01')
+    expect(row.userName).toBeTruthy()
+
+    const denied = await call('POST', '/admin/login-requests/reqtest01', { action: 'approve' }, a.token)
+    expect(denied.status).toBe(403)
+
+    const approved = await call(
+      'POST',
+      '/admin/login-requests/reqtest01',
+      { action: 'approve', mode: 'concurrent' },
+      admin,
+    )
+    expect(approved.status).toBe(200)
+
+    const st = await call('GET', '/auth/request-status?id=reqtest01')
+    expect(st.body.data.status).toBe('approved')
+    expect(st.body.data.token).toBeTruthy()
   })
 })
 

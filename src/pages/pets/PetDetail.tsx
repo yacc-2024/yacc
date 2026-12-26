@@ -7,6 +7,8 @@ import { api, type PetMeData } from '../../lib/api'
 import {
   ACTION_LABEL,
   GENDER_LABEL,
+  BUFF_LABEL,
+  energyCostFor,
   elementLabel,
   formLabel,
   moodLabel,
@@ -175,6 +177,11 @@ export function PetDetail() {
             {pet.deifiedAt ? <span className="pet-card__badge">已封神</span> : null}
             {pet.status === 'dead' ? <span className="pet-card__badge">已死亡</span> : null}
             {pet.shown ? <span className="pet-card__badge">展示中</span> : null}
+            {pet.buff ? (
+              <span className="pet-card__badge">
+                {BUFF_LABEL[pet.buff.kind] ?? pet.buff.kind} · 行动经验 ×{pet.buff.mult}
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -205,6 +212,10 @@ export function PetDetail() {
             </span>
           </div>
         </div>
+
+        <p className="t-caption faint" style={{ marginTop: 6 }}>
+          精力每 {cfg.energy.regenMinutes} 分钟自动恢复 1 点（上限 {cfg.energy.max}）· 等级越高，行动所需精力越少
+        </p>
 
         <div className="pet-stats">
           <div className="pet-stat">
@@ -238,7 +249,8 @@ export function PetDetail() {
               <span className="pet-action__name">{ACTION_LABEL[kind]}</span>
               <span className="pet-action__desc">{desc}</span>
               <span className="pet-action__cost">
-                精力 -{cfg.actions[kind]?.energy ?? '?'} · 冷却{' '}
+                精力 -
+                {energyCostFor(cfg.actions[kind]?.energy ?? 0, pet.level, cfg)} · 冷却{' '}
                 {Math.round((cfg.actions[kind]?.cooldownSec ?? 0) / 60)} 分钟
               </span>
             </button>

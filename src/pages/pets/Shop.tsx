@@ -8,6 +8,8 @@ import { api, type PetItemView, type PetMeData } from '../../lib/api'
 export function itemEffectText(it: { kind: string; value: number }): string {
   if (it.kind === 'exp_pill') return `使用后 +${it.value} 经验`
   if (it.kind === 'revive') return '让一只死亡的灵宠复活'
+  if (it.kind === 'energy_pill_low') return `恢复 ${it.value}% 精力`
+  if (it.kind === 'energy_pill_high') return '回满精力 + 概率「灵光护体」（行动经验 +50%）'
   return ''
 }
 
@@ -124,7 +126,7 @@ export function PetShop() {
             {items.map((it) => (
               <div key={it.id} className="pet-shop-item">
                 <span className="pet-shop-item__glyph" aria-hidden="true">
-                  {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : '物'}
+                  {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : it.kind === 'energy_pill_low' ? '气' : it.kind === 'energy_pill_high' ? '灵' : '物'}
                 </span>
                 <span className="grow">
                   <span className="pet-shop-item__name">{it.name}</span>

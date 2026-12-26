@@ -125,6 +125,15 @@ export function AdminIndex() {
             />
           ) : null}
 
+          {can('users:edit') ? (
+            <ListRow
+              icon="lock"
+              title="登录授权申请"
+              sub="批准其他成员在新设备上的登录申请"
+              to="/admin/login-requests"
+            />
+          ) : null}
+
           {can('reports:review') ? (
             <ListRow
               icon="info"

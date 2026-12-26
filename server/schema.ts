@@ -583,6 +583,10 @@ CREATE TABLE IF NOT EXISTS pets (
   talents TEXT NOT NULL DEFAULT '[]',
   shown INTEGER NOT NULL DEFAULT 0,
   daily_date TEXT,
+  energy_at TEXT,
+  buff_kind TEXT,
+  buff_until TEXT,
+  buff_mult REAL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

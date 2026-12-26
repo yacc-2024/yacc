@@ -81,6 +81,9 @@ const DeviceCheck = lazy(() =>
 const PasswordResetsAdmin = lazy(() =>
   import('./pages/admin/PasswordResets').then((m) => ({ default: m.PasswordResetsAdmin })),
 )
+const LoginRequestsAdmin = lazy(() =>
+  import('./pages/admin/LoginRequests').then((m) => ({ default: m.LoginRequestsAdmin })),
+)
 const ReportsAdmin = lazy(() =>
   import('./pages/admin/Reports').then((m) => ({ default: m.ReportsAdmin })),
 )
@@ -300,6 +303,7 @@ export function App() {
         <Route path="admin/works" element={<RequireAdmin><WorksAdmin /></RequireAdmin>} />
         <Route path="admin/reports" element={<RequireAdmin><ReportsAdmin /></RequireAdmin>} />
         <Route path="admin/password-resets" element={<RequireAdmin><PasswordResetsAdmin /></RequireAdmin>} />
+        <Route path="admin/login-requests" element={<RequireAdmin><LoginRequestsAdmin /></RequireAdmin>} />
         <Route
           path="admin/shelf"
           element={<RequireAdmin><ShelfReview /></RequireAdmin>}

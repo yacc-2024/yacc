@@ -61,7 +61,7 @@ export function PetInventory() {
   const items = data.inventory
   const candidates = using
     ? data.pets.filter((p) =>
-        using.kind === 'exp_pill' ? p.status !== 'dead' : p.status === 'dead',
+        using.kind === 'revive' ? p.status === 'dead' : p.status !== 'dead',
       )
     : []
 
@@ -128,7 +128,7 @@ export function PetInventory() {
                     {it.description}
                   </span>
                 </span>
-                {it.kind === 'exp_pill' || it.kind === 'revive' ? (
+                {['exp_pill', 'revive', 'energy_pill_low', 'energy_pill_high'].includes(it.kind) ? (
                   <button
                     type="button"
                     className="btn btn--ghost"
@@ -168,9 +168,11 @@ export function PetInventory() {
             <p className="t-caption faint" style={{ marginBottom: 8 }}>
               {using.kind === 'exp_pill'
                 ? `选一只要使用${using.name}的灵宠（每个 +${using.value} 经验）`
-                : '选一只已经死亡的灵宠复活'}
+                : using.kind === 'energy_pill_low' || using.kind === 'energy_pill_high'
+                  ? `选一只要恢复精力的灵宠（${using.name}）`
+                  : '选一只已经死亡的灵宠复活'}
             </p>
-            {using.kind === 'exp_pill' && using.count > 1 ? (
+            {using.kind !== 'revive' && using.count > 1 ? (
               <div className="pet-use-count">
                 <label>
                   <span>使用数量</span>
@@ -195,7 +197,7 @@ export function PetInventory() {
             ) : null}
             {candidates.length === 0 ? (
               <p className="t-caption faint">
-                {using.kind === 'exp_pill' ? '没有可以使用的灵宠。' : '没有需要复活的灵宠。'}
+                {using.kind === 'revive' ? '没有需要复活的灵宠。' : '没有可以使用的灵宠。'}
               </p>
             ) : (
               <div className="list">

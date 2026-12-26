@@ -235,3 +235,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - Inventory.tsx：使用弹层加 useCount 输入 + 全部按钮；api.petsUseItem(petId,itemId,count)
 - server use 端点加 count：经验丹循环 giveExp、到满级自动停并退回多扣的；复活卡 count 必须 1；返回 used
 - pets API 57 条
+
+**设备登录代批 / 精力恢复制 / 精力丹（2026-12-26）**
+
+- admin API：GET /admin/login-requests、POST /admin/login-requests/:id（users:edit）；页面 /admin/login-requests + Index 入口
+- config：energy.max=100、regenMinutes=5；energyCost.perLevelDiscount=0.005、minRatio=0.2；energyBuff chance=.4 mult=1.5 minutes=120
+- 精力：ensureEnergy 懒恢复；ensureDaily 只刷心情；growExp 不再涨 energy_max；新增列 energy_at/buff_*；ensurePetEnergyRules 迁移清零 energy_max=100
+- 新道具：energy_pill_low 聚气丹 50% 120分；energy_pill_high 九转回灵丹 回满 400分 40% 灵光护体（2h经验×1.5）；seed 版本 2→4 items
+- SCHEMA_VERSION 2026-12-26c；pets 测试 61 条

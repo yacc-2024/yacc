@@ -35,7 +35,7 @@ import {
   normaliseSpec,
   type IdSpec,
 } from './uid'
-import { ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetItemsSeed, ensurePetSpeciesSeed, handlePetRoutes } from './pets'
+import { ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetEnergyRules, ensurePetItemsSeed, ensurePetSpeciesSeed, handlePetRoutes } from './pets'
 
 export interface Env {
   db: DB
@@ -219,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-26b'
+const SCHEMA_VERSION = '2026-12-26c'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
@@ -247,6 +247,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         await ensurePetBalanceV3(db)
         await ensurePetBalanceV4(db)
         await ensurePetItemsSeed(db)
+        await ensurePetEnergyRules(db)
         const repairMark = await db
           .prepare('SELECT value FROM settings WHERE key = ?')
           .bind(STARTUP_REPAIR_KEY)
@@ -336,6 +337,10 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         "ALTER TABLE auth_devices ADD COLUMN mode TEXT NOT NULL DEFAULT 'concurrent'",
         'ALTER TABLE auth_devices ADD COLUMN last_seen_at TEXT',
         'ALTER TABLE pets ADD COLUMN species_id TEXT',
+        'ALTER TABLE pets ADD COLUMN energy_at TEXT',
+        'ALTER TABLE pets ADD COLUMN buff_kind TEXT',
+        'ALTER TABLE pets ADD COLUMN buff_until TEXT',
+        'ALTER TABLE pets ADD COLUMN buff_mult REAL',
         'ALTER TABLE pet_species ADD COLUMN image_url TEXT',
         'ALTER TABLE pet_species ADD COLUMN rarity TEXT',
       ]) {
@@ -375,6 +380,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await ensurePetBalanceV3(db)
       await ensurePetBalanceV4(db)
       await ensurePetItemsSeed(db)
+      await ensurePetEnergyRules(db)
       await ensureIdentityTitles(db)
       await db
         .prepare(
@@ -7170,6 +7176,93 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
     const need = (perm: AdminPerm) => {
       if (can(me, perm)) return null
       return fail('没有这个权限', 403)
+    }
+
+    // 设备登录授权申请：管理员可以代为批准其他成员的申请
+    if (path === '/admin/login-requests' && method === 'GET') {
+      const denied = need('users:edit')
+      if (denied) return denied
+      const cutoff = new Date(Date.now() - 300_000).toISOString()
+      await db
+        .prepare("UPDATE login_requests SET status = 'expired' WHERE status = 'pending' AND created_at <= ?")
+        .bind(cutoff)
+        .run()
+      const rows = await db
+        .prepare(
+          `SELECT l.id, l.user_id, l.device, l.device_id, l.created_at,
+                  u.name AS user_name, u.uid AS user_uid
+           FROM login_requests l JOIN users u ON u.id = l.user_id
+           WHERE l.status = 'pending' AND l.created_at > ?
+           ORDER BY l.created_at DESC LIMIT 50`,
+        )
+        .bind(cutoff)
+        .all<{
+          id: string
+          user_id: string
+          device: string | null
+          device_id: string | null
+          created_at: string
+          user_name: string
+          user_uid: string
+        }>()
+      return ok({
+        requests: rows.map((r) => ({
+          id: r.id,
+          userId: r.user_id,
+          userName: r.user_name,
+          userUid: r.user_uid,
+          device: r.device ?? '',
+          createdAt: r.created_at,
+        })),
+      })
+    }
+
+    const adminLoginRequest = /^\/admin\/login-requests\/([a-z0-9]+)$/.exec(path)
+    if (adminLoginRequest && method === 'POST') {
+      const denied = need('users:edit')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const action = String(body.action ?? '')
+      const req = await db
+        .prepare('SELECT * FROM login_requests WHERE id = ?')
+        .bind(adminLoginRequest[1])
+        .first<{
+          id: string
+          user_id: string
+          device: string | null
+          device_id: string | null
+          status: string
+          created_at: string
+        }>()
+      if (!req) return fail('找不到这条申请', 404)
+      if (req.status !== 'pending') return fail('这条申请已经处理过了', 409)
+      if (Date.now() - new Date(req.created_at).getTime() > 300_000) {
+        await db
+          .prepare("UPDATE login_requests SET status = 'expired' WHERE id = ?")
+          .bind(req.id)
+          .run()
+        return fail('这条申请已经过期了', 409)
+      }
+      if (action === 'deny') {
+        await db
+          .prepare("UPDATE login_requests SET status = 'denied' WHERE id = ?")
+          .bind(req.id)
+          .run()
+        return ok({ action: 'deny' })
+      }
+      if (action !== 'approve') return fail('参数不对')
+
+      const mode = body.mode === 'exclusive' ? 'exclusive' : 'concurrent'
+      const deviceKey = req.device_id || (req.device ? `name:${req.device}` : '')
+      if (mode === 'exclusive') await dropOtherSessions(db, req.user_id, deviceKey)
+      await upsertAuthDevice(db, req.user_id, deviceKey, req.device ?? '', mode)
+      const token = await createSession(db, req.user_id, req.device ?? '', deviceKey)
+      await db
+        .prepare("UPDATE login_requests SET status = 'approved', token = ? WHERE id = ?")
+        .bind(token, req.id)
+        .run()
+      return ok({ mode })
     }
 
     // 密码重置申请

@@ -812,6 +812,7 @@ export interface PetView {
   form: string
   deifiedAt: string | null
   shown: boolean
+  buff?: { kind: string; until: string; mult: number } | null
   createdAt?: string
   baseAtk?: number
   baseDef?: number
@@ -907,6 +908,9 @@ export interface PetMeData {
     deify: { minLevel: number; minPower: number }
     naming: { maxLength: number }
     actions: Record<string, { energy: number; cooldownSec: number }>
+    energy: { initial: number; max: number; regenMinutes: number }
+    energyCost: { perLevelDiscount: number; minRatio: number }
+    energyBuff: { chance: number; multiplier: number; minutes: number }
   }
   isVerified: boolean
 }
@@ -2052,6 +2056,28 @@ export const api = {
         `/admin/password-resets/${id}`,
         { method: 'POST', body: { action } },
       ),
+
+    loginRequests: () =>
+      call<{
+        requests: Array<{
+          id: string
+          userId: string
+          userName: string
+          userUid: string
+          device: string
+          createdAt: string
+        }>
+      }>('/admin/login-requests'),
+
+    decideLoginRequest: (
+      id: string,
+      action: 'approve' | 'deny',
+      mode?: 'concurrent' | 'exclusive',
+    ) =>
+      call<{ action?: string; mode?: string }>(`/admin/login-requests/${id}`, {
+        method: 'POST',
+        body: { action, ...(mode ? { mode } : {}) },
+      }),
 
     reports: (status = 'pending') =>
       call<{ reports: ReportItem[] }>(`/admin/reports?status=${encodeURIComponent(status)}`),

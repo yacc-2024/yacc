@@ -885,3 +885,40 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
     - 超出持有数量 → 400「仓库里没有这么多道具」
   - 返回增加 `used`；仓库剩余 = 原持有 − used
 - 测试：pets API 56 → 57 条（批量用 3 颗 → 用掉 3、剩 7；超量 400）
+
+## 28. 设备登录代审批 / 精力恢复制 / 精力丹（2026-12-26）
+
+### 管理员代批设备登录授权申请
+- 新接口（需要 `users:edit`）：
+  - `GET /admin/login-requests` → 所有成员 pending 的登录申请（5 分钟内有效；过期自动置 expired）
+  - `POST /admin/login-requests/:id {action:'approve'|'deny', mode:'concurrent'|'exclusive'}` → 代为批准/拒绝
+  - 批准逻辑与原 `/auth/requests/:id` 相同：upsertAuthDevice + createSession + 写 token；exclusive 先 dropOtherSessions
+- 后台页面 `/admin/login-requests`：管理中心「登录授权申请」入口（users:edit）
+  - 列出申请人、设备、时间；按钮「批准同时登录 / 批准单机登录 / 拒绝」；10 秒轮询
+- 申请设备轮询 `/auth/request-status?id=` 拿到 approved + token 即可登录
+
+### 精力：恢复制 + 统一 100 + 等级折扣
+- config 新增：
+  - `energy.max = 100`（上限统一，不再随等级成长）、`energy.regenMinutes = 5`（每 5 分钟 +1）
+  - `energyCost.perLevelDiscount = 0.005`、`energyCost.minRatio = 0.2`
+    - 实际耗精力 = `max(1, round(基础耗精力 × max(minRatio, 1 − level×perLevelDiscount)))`
+  - `energyBuff.chance = 0.4`、`energyBuff.multiplier = 1.5`、`energyBuff.minutes = 120`
+- 去掉每日 0 点回满（ensureDaily 现在只刷新心情）和升级 +energy_max
+- 懒恢复：`ensureEnergy` 在 GET /pets/me 与行动时按 `energy_at` 补差（每 5 分钟 1 点，封顶 100）
+  - 动作用掉精力时重置 energy_at = now
+- 迁移 `ensurePetEnergyRules`（settings `pet_energy_rules_v2=1`）：全部 pets energy_max=100、energy=min(energy,100)、energy_at=now
+- 新列 pets：energy_at、buff_kind、buff_until、buff_mult；SCHEMA_VERSION → 2026-12-26c
+- PetDetail 的行动按钮显示「按当前等级算的实际耗精力」；显示精力恢复说明；有 buff 显示徽章
+
+### 两种精力丹（新增默认商店道具，seed 版本 2）
+| 道具 | kind | value | 价格 | 效果 |
+|---|---|---|---|---|
+| 聚气丹 | energy_pill_low | 50 | 120 积分 | 恢复 50% 精力（当前上限的 50%） |
+| 九转回灵丹 | energy_pill_high | 100 | 400 积分 | 回满精力；40% 概率得「灵光护体」 |
+
+- 「灵光护体」：2 小时内，冥想/修炼/探险经验 ×1.5（`buff_kind='insight'`, 按 buff_until 判断过期）
+- 精力丹也支持「使用数量」批量（数量>1 时显示，用不完/满精力自动停并退回）
+- 管理后台道具类型下拉新增两种精力丹；后台仍可改价格/数值/上下架
+
+### 测试
+- pets API 57 → 61 条：精力恢复计时、等级折扣、精力丹 50%/100% + 必触发增益、管理员代批登录申请

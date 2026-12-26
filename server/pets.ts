@@ -61,7 +61,17 @@ export interface PetConfig {
     explore: { energy: number; cooldownSec: number; expMul: number }
   }
   exploreEvents: Array<{ kind: string; chance: number }>
-  energy: { initial: number }
+  energy: {
+    initial: number
+    /** 精力上限：统一 100（不再随等级成长） */
+    max: number
+    /** 每隔多少分钟自动恢复 1 点精力 */
+    regenMinutes: number
+  }
+  /** 等级越高，行动所需精力越少 */
+  energyCost: { perLevelDiscount: number; minRatio: number }
+  /** 高效果精力丹的概率增益「灵光护体」 */
+  energyBuff: { chance: number; multiplier: number; minutes: number }
   mood: {
     weights: Record<PetMood, number>
     multipliers: Record<PetMood, number>
@@ -132,7 +142,9 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
     { kind: 'mishap', chance: 0.08 },
     { kind: 'boon', chance: 0.02 },
   ],
-  energy: { initial: 100 },
+  energy: { initial: 100, max: 100, regenMinutes: 5 },
+  energyCost: { perLevelDiscount: 0.005, minRatio: 0.2 },
+  energyBuff: { chance: 0.4, multiplier: 1.5, minutes: 120 },
   mood: {
     weights: { great: 0.15, good: 0.35, normal: 0.3, bad: 0.15, awful: 0.05 },
     multipliers: { great: 1.15, good: 1.08, normal: 1, bad: 0.92, awful: 0.85 },
@@ -357,6 +369,10 @@ interface PetRow {
   intel: number
   energy: number
   energy_max: number
+  energy_at: string | null
+  buff_kind: string | null
+  buff_until: string | null
+  buff_mult: number | null
   mood: string
   status: string
   power: number
@@ -452,6 +468,10 @@ function petView(p: PetRow, cfg: PetConfig, spMap?: SpeciesMap) {
     deifiedAt: p.deified_at,
     shown: p.shown === 1,
     createdAt: p.created_at,
+    buff:
+      p.buff_until && p.buff_kind && new Date(p.buff_until).getTime() > Date.now()
+        ? { kind: p.buff_kind, until: p.buff_until, mult: Number(p.buff_mult ?? 1) }
+        : null,
     baseAtk: p.base_atk,
     baseDef: p.base_def,
     baseHp: p.base_hp,
@@ -516,12 +536,47 @@ async function ensureDaily(db: DB, pet: PetRow, cfg: PetConfig): Promise<PetRow>
   const today = dayKey()
   if (pet.daily_date === today) return pet
   const mood = rollMood(cfg)
-  const energy = pet.energy_max
   await db
-    .prepare('UPDATE pets SET energy = ?, mood = ?, daily_date = ?, updated_at = ? WHERE id = ?')
-    .bind(energy, mood, today, nowIso(), pet.id)
+    .prepare('UPDATE pets SET mood = ?, daily_date = ?, updated_at = ? WHERE id = ?')
+    .bind(mood, today, nowIso(), pet.id)
     .run()
-  return { ...pet, energy, mood, daily_date: today }
+  return { ...pet, mood, daily_date: today }
+}
+
+/* ---------------- 精力：随时间恢复（上限统一 100） ---------------- */
+
+function energyCapOf(cfg: PetConfig): number {
+  return Math.max(1, Math.floor(Number(cfg.energy.max ?? cfg.energy.initial ?? 100)))
+}
+
+/** 等级越高，行动所需精力越少。level 1 起步按基础值，随等级线性打折，最低为 minRatio */
+export function energyCostOf(base: number, level: number, cfg: PetConfig): number {
+  const ratio = Math.max(cfg.energyCost.minRatio, 1 - level * cfg.energyCost.perLevelDiscount)
+  return Math.max(1, Math.round(base * ratio))
+}
+
+/** 按 elapsed 把精力补到当前时间（懒加载）；只在有变化时写库 */
+async function ensureEnergy(db: DB, pet: PetRow, cfg: PetConfig): Promise<PetRow> {
+  const cap = energyCapOf(cfg)
+  if (pet.energy >= cap) return pet
+  const now = Date.now()
+  const last = pet.energy_at ? new Date(pet.energy_at).getTime() : now
+  const interval = Math.max(1, Number(cfg.energy.regenMinutes) || 5) * 60_000
+  const gained = Math.floor((now - last) / interval)
+  if (gained <= 0) return pet
+  const next = Math.min(cap, pet.energy + gained)
+  const nextAt = next >= cap ? nowIso() : new Date(last + gained * interval).toISOString()
+  await db
+    .prepare('UPDATE pets SET energy = ?, energy_at = ?, updated_at = ? WHERE id = ?')
+    .bind(next, nextAt, nowIso(), pet.id)
+    .run()
+  return { ...pet, energy: next, energy_at: nextAt }
+}
+
+/** 当前生效的「灵光护体」增益倍率（过期了就不算） */
+function activeBuffMult(pet: PetRow): number {
+  if (!pet.buff_until || !pet.buff_mult) return 1
+  return new Date(pet.buff_until).getTime() > Date.now() ? Number(pet.buff_mult) : 1
 }
 
 /* ---------------- 升级 ---------------- */
@@ -558,7 +613,6 @@ function growExp(m: Growable, amount: number, cfg: PetConfig): number {
     m.atk += round(m.base_atk * cfg.level.growthRate * factor)
     m.def += round(m.base_def * cfg.level.growthRate * factor)
     m.hp += round(m.base_hp * cfg.level.growthRate * factor)
-    m.energy_max += randomInt(1, 2)
     m.level += 1
     levelled += 1
   }
@@ -678,15 +732,15 @@ async function insertPet(
 ): Promise<PetRow> {
   const id = randomHex(8)
   const now = nowIso()
-  const energyMax = cfg.energy.initial
+  const energyMax = energyCapOf(cfg)
   const mood = rollMood(cfg)
   const power = powerOf(spec, cfg)
   await db
     .prepare(
       `INSERT INTO pets (id, owner_id, species_id, name, gender, element, rarity, level, exp,
-         atk, def, hp, intel, energy, energy_max, mood, status, power,
+         atk, def, hp, intel, energy, energy_max, energy_at, mood, status, power,
          base_atk, base_def, base_hp, base_intel, shown, daily_date, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, 'alive', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'alive', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -702,6 +756,7 @@ async function insertPet(
       spec.intel,
       energyMax,
       energyMax,
+      now,
       mood,
       power,
       spec.atk,
@@ -1356,6 +1411,23 @@ export const DEFAULT_PET_ITEMS = [
     value: 1,
     price: 500,
     sort: 2,
+  },  {
+    id: 'energy_pill_low',
+    name: '聚气丹',
+    description: '恢复 50% 精力。',
+    kind: 'energy_pill_low',
+    value: 50,
+    price: 120,
+    sort: 3,
+  },
+  {
+    id: 'energy_pill_high',
+    name: '九转回灵丹',
+    description: '回满精力，并有机会获得「灵光护体」：行动经验 +50%（2 小时）。',
+    kind: 'energy_pill_high',
+    value: 100,
+    price: 400,
+    sort: 4,
   },
 ]
 
@@ -1363,7 +1435,7 @@ export async function ensurePetItemsSeed(db: DB): Promise<void> {
   const mark = await db
     .prepare("SELECT value FROM settings WHERE key = 'pet_items_seed'")
     .first<{ value: string }>()
-  if (mark?.value === '1') return
+  if (mark?.value === '2') return
   const now = nowIso()
   for (const it of DEFAULT_PET_ITEMS) {
     await db
@@ -1376,7 +1448,7 @@ export async function ensurePetItemsSeed(db: DB): Promise<void> {
   }
   await db
     .prepare(
-      "INSERT INTO settings (key, value) VALUES ('pet_items_seed', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      "INSERT INTO settings (key, value) VALUES ('pet_items_seed', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     )
     .run()
 }
@@ -1462,6 +1534,27 @@ async function doPetCheckin(
     streak,
     reward: { points: r.points, expPill: r.expPill, reviveCard: r.reviveCard },
   }
+}
+
+/* ---------------- 精力规则迁移（2026-12-26：恢复制 + 统一 100） ---------------- */
+
+export async function ensurePetEnergyRules(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_energy_rules_v2'")
+    .first<{ value: string }>()
+  if (mark?.value === '1') return
+  const now = nowIso()
+  await db
+    .prepare(
+      'UPDATE pets SET energy_max = 100, energy = MIN(energy, 100), energy_at = COALESCE(energy_at, ?), updated_at = ?',
+    )
+    .bind(now, now)
+    .run()
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_energy_rules_v2', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
 }
 
 /* ---------------- 配置校验（后台保存时） ---------------- */
@@ -1622,7 +1715,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       .bind(me.id)
       .all<PetRow>()
     const pets: PetRow[] = []
-    for (const p of rawPets) pets.push(await ensureDaily(db, p, cfg))
+    for (const p of rawPets) pets.push(await ensureEnergy(db, await ensureDaily(db, p, cfg), cfg))
     await maybeOpenRoom(db, me.id, cfg)
 
     const room = await getRoom(db, me.id)
@@ -1943,8 +2036,9 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const body = await readJson(request)
     if (!body) return fail('请求格式不对')
     const itemId = String(body.itemId ?? '')
-    const pet = await petById(db, useMatch[1])
+    let pet = await petById(db, useMatch[1])
     if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    pet = await ensureEnergy(db, pet, cfg)
     const item = await db
       .prepare('SELECT * FROM pet_items WHERE id = ?')
       .bind(itemId)
@@ -1984,6 +2078,55 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
         itemId,
         used,
         remaining: held - used,
+      })
+    }
+
+    if (item.kind === 'energy_pill_low' || item.kind === 'energy_pill_high') {
+      if (pet.status === 'dead') return fail('这只灵宠已经死亡，先用复活卡复活')
+      const cap = energyCapOf(cfg)
+      if (pet.energy >= cap) return fail('精力已经满了，不需要精力丹')
+      if (!(await spendInventory(db, me.id, itemId, count))) return fail('道具不够')
+
+      let cur = pet
+      let used = 0
+      for (let i = 0; i < count; i += 1) {
+        if (cur.energy >= cap) break
+        const add =
+          item.kind === 'energy_pill_low'
+            ? Math.max(1, Math.round((cap * Number(item.value)) / 100))
+            : cap
+        const nextEnergy = Math.min(cap, cur.energy + add)
+        const at = nowIso()
+        await db
+          .prepare('UPDATE pets SET energy = ?, energy_at = ?, updated_at = ? WHERE id = ?')
+          .bind(nextEnergy, at, at, cur.id)
+          .run()
+        cur = { ...cur, energy: nextEnergy, energy_at: at }
+        used += 1
+      }
+      if (used === 0) {
+        await addInventory(db, me.id, itemId, count)
+        return fail('精力已经满了，不需要精力丹')
+      }
+      if (used < count) await addInventory(db, me.id, itemId, count - used)
+
+      let buffApplied = false
+      if (item.kind === 'energy_pill_high' && randomFloat() < cfg.energyBuff.chance) {
+        const until = new Date(Date.now() + cfg.energyBuff.minutes * 60_000).toISOString()
+        await db
+          .prepare('UPDATE pets SET buff_kind = ?, buff_until = ?, buff_mult = ?, updated_at = ? WHERE id = ?')
+          .bind('insight', until, cfg.energyBuff.multiplier, nowIso(), cur.id)
+          .run()
+        cur = { ...cur, buff_kind: 'insight', buff_until: until, buff_mult: cfg.energyBuff.multiplier }
+        buffApplied = true
+      }
+
+      return ok({
+        pet: petView(cur, cfg, spMap),
+        itemId,
+        used,
+        remaining: held - used,
+        buffApplied,
       })
     }
 
@@ -2105,6 +2248,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
     if (pet.status === 'dead') return fail('这只灵宠已经死亡，暂时不能行动', 400)
     pet = await ensureDaily(db, pet, cfg)
+    pet = await ensureEnergy(db, pet, cfg)
 
     const act = kind === 'meditate' ? cfg.actions.meditate : kind === 'train' ? cfg.actions.train : cfg.actions.explore
     const last = await db
@@ -2117,18 +2261,23 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       const remain = Math.ceil((act.cooldownSec * 1000 - (Date.now() - new Date(last.created_at).getTime())) / 1000)
       return fail(`冷却中，还要等 ${remain} 秒`)
     }
-    if (pet.energy < act.energy) return fail('精力不足，先休息到明天吧', 400)
+    // 等级越高，行动所需的精力越少
+    const cost = energyCostOf(act.energy, pet.level, cfg)
+    if (pet.energy < cost) return fail('精力不足，等一会儿会自动恢复，或用精力丹', 400)
 
+    const nowPaid = nowIso()
     const paid = await db
       .prepare(
-        'UPDATE pets SET energy = energy - ?, updated_at = ? WHERE id = ? AND owner_id = ? AND energy >= ? AND status = ?',
+        'UPDATE pets SET energy = energy - ?, energy_at = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND energy >= ? AND status = ?',
       )
-      .bind(act.energy, nowIso(), pet.id, me.id, act.energy, 'alive')
+      .bind(cost, nowPaid, nowPaid, pet.id, me.id, cost, 'alive')
       .run()
     if (paid.changes === 0) return fail('精力不足或状态变化，请刷新重试', 400)
-    pet = { ...pet, energy: pet.energy - act.energy }
+    pet = { ...pet, energy: pet.energy - cost, energy_at: nowPaid }
 
     const moodMul = cfg.mood.multipliers[pet.mood as PetMood] ?? 1
+    const buffMul = activeBuffMult(pet)
+    const gainMul = moodMul * buffMul
     const levelFactor = 1 + pet.level / 100
     const gains: Record<string, number | string> = {}
     let expGain = 0
@@ -2140,7 +2289,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
         .prepare('UPDATE pets SET intel = intel + ?, updated_at = ? WHERE id = ?')
         .bind(add, nowIso(), pet.id)
         .run()
-      expGain = round(pet.level * cfg.actions.meditate.expMul * moodMul)
+      expGain = round(pet.level * cfg.actions.meditate.expMul * gainMul)
     } else if (kind === 'train') {
       const which = randomFloat() < 0.5 ? 'atk' : 'def'
       const add = Math.max(
@@ -2152,9 +2301,9 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
         .prepare(`UPDATE pets SET ${which} = ${which} + ?, updated_at = ? WHERE id = ?`)
         .bind(add, nowIso(), pet.id)
         .run()
-      expGain = round(pet.level * cfg.actions.train.expMul * moodMul)
+      expGain = round(pet.level * cfg.actions.train.expMul * gainMul)
     } else {
-      expGain = round(pet.level * cfg.actions.explore.expMul * moodMul)
+      expGain = round(pet.level * cfg.actions.explore.expMul * gainMul)
       const event = pickWeighted(
         Object.fromEntries(cfg.exploreEvents.map((e) => [e.kind, e.chance])) as Record<string, number>,
       )
@@ -2581,7 +2730,9 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const name = String(body.name ?? '').trim()
     const description = String(body.description ?? '').trim().slice(0, 200)
     const kind = String(body.kind ?? '')
-    if (!['exp_pill', 'revive'].includes(kind)) return fail('道具效果只能是经验丹或复活卡')
+    if (!['exp_pill', 'revive', 'energy_pill_low', 'energy_pill_high'].includes(kind)) {
+      return fail('道具效果类型不合法')
+    }
     const value = Math.max(0, Math.floor(Number(body.value) || 0))
     const price = Math.max(0, Math.floor(Number(body.price) || 0))
     const sort = Number.isFinite(Number(body.sort)) ? Number(body.sort) : 0
