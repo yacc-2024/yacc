@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
+import { DEFAULT_PET_CONFIG, ensurePetBalanceV2, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -728,6 +729,71 @@ describe('灵宠：查看榜单任务', () => {
   })
 })
 
+describe('灵宠：数值平衡（四维 ÷10，战力档位不变）', () => {
+  it('新的初始四维降了一个量级，初始战力仍在原定档位内', () => {
+    const bands: Record<string, [number, number]> = {
+      common: [150, 1888],
+      rare: [2888, 8888],
+      epic: [10888, 15288],
+      legend: [28888, 58888],
+      collection: [88888, 188888],
+    }
+    for (const r of ['common', 'rare', 'epic', 'legend', 'collection'] as const) {
+      const rg = DEFAULT_PET_CONFIG.stats.initialRanges[r]
+      const lo = powerOf(
+        { atk: rg.atk[0], def: rg.def[0], hp: rg.hp[0], intel: rg.intel[0] },
+        DEFAULT_PET_CONFIG,
+      )
+      const hi = powerOf(
+        { atk: rg.atk[1], def: rg.def[1], hp: rg.hp[1], intel: rg.intel[1] },
+        DEFAULT_PET_CONFIG,
+      )
+      expect(lo).toBeGreaterThanOrEqual(bands[r][0])
+      expect(hi).toBeLessThanOrEqual(bands[r][1])
+    }
+    // 普通最高攻击从 1100 降到 110
+    expect(DEFAULT_PET_CONFIG.stats.initialRanges.common.atk[1]).toBe(110)
+    expect(DEFAULT_PET_CONFIG.stats.initialRanges.legend.atk[1]).toBe(2500)
+  })
+
+  it('旧灵宠数据迁移：四维 ÷10 并重算战力', async () => {
+    const a = await registerVerified('迁移甲')
+    const pet = await claimStarter(a.token)
+    await env.db
+      .prepare(
+        'UPDATE pets SET atk = 500, def = 400, hp = 6000, intel = 300, base_atk = 500, base_def = 400, base_hp = 6000, base_intel = 300 WHERE id = ?',
+      )
+      .bind(pet.id)
+      .run()
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_balance_version'").run()
+    await ensurePetBalanceV2(env.db)
+
+    const row = await env.db
+      .prepare('SELECT atk, def, hp, intel, base_atk, base_def, base_hp, base_intel, power FROM pets WHERE id = ?')
+      .bind(pet.id)
+      .first<{
+        atk: number
+        def: number
+        hp: number
+        intel: number
+        base_atk: number
+        base_def: number
+        base_hp: number
+        base_intel: number
+        power: number
+      }>()
+    expect(row?.atk).toBe(50)
+    expect(row?.def).toBe(40)
+    expect(row?.hp).toBe(600)
+    expect(row?.intel).toBe(30)
+    expect(row?.base_atk).toBe(50)
+    expect(row?.base_hp).toBe(600)
+    expect(row?.power).toBe(
+      Math.round(Math.sqrt(50 * 40) * 10 + 600 * 0.5 + 30 * 5),
+    )
+  })
+})
+
 describe('灵宠：管理员全服发放', () => {
   it('全服发普通积分：每个人都到账，并留下发放记录', async () => {
     const a = await registerVerified('发放甲')
@@ -923,7 +989,7 @@ describe('灵宠：管理员展开调整细节数值', () => {
     expect(p.rarity).toBe('epic')
     expect(p.element).toBe('water')
     expect(p.gender).toBe('neutral')
-    expect(p.power).toBe(Math.round(Math.sqrt(5000 * 4000) + 60000 * 0.05 + 3000 * 0.5))
+    expect(p.power).toBe(Math.round(Math.sqrt(5000 * 4000) * 10 + 60000 * 0.5 + 3000 * 5))
   })
 
   it('等级超过该稀有度上限会被拒绝；非法稀有度/元素也会被拒绝', async () => {

@@ -187,3 +187,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `/pets/me` pendingBatches 加 `cost/refund`；`/pets/draw` ten 响应加 `refund`
 - 抽取页十连结果：提示条 + 「全部放弃」按钮 + 确认弹窗
 - 测试：pets API 47 条，全量 328
+
+**数值平衡：四维 ÷10（2026-12-26）**
+
+- 初始 stats.initialRanges 全部 ÷10（普通 atk 10–110 … 典藏 4000–7200）；power 公式 `√(攻×防)×atkDefWeight(10) + 血×hpWeight(0.5) + 智×intelWeight(5)`，档位不变
+- battle.damageScale = 10，战斗伤害量级不变
+- `getPetConfig` 里：老配置没有 balanceVersion 就把 stats/power/battle 的 scale 字段换成新默认并写回
+- `ensurePetBalanceV2(db)`（app.ensureSchema 里调）：已有 pets 的四维+base ÷10、power 重算，pending pet_batches.items 四维也 ÷10，settings `pet_balance_version='2'`
+- tests pets API 49 条，全量 330

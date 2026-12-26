@@ -34,6 +34,8 @@ interface StatRange {
 }
 
 export interface PetConfig {
+  /** 数值平衡版本：2 = 2026-12-26 初始数值整体 ÷10 的新档 */
+  balanceVersion: number
   gacha: {
     singleCost: number
     tenCost: number
@@ -51,7 +53,7 @@ export interface PetConfig {
   }
   forms: { adult: number; complete: number; super: number; demi: number; full: number; over: number }
   stats: { initialRanges: Record<PetRarity, StatRange> }
-  power: { hpWeight: number; intelWeight: number }
+  power: { atkDefWeight: number; hpWeight: number; intelWeight: number }
   elements: { counterBonus: number; cycle: PetElement[]; opposed: PetElement[] }
   actions: {
     meditate: { energy: number; cooldownSec: number; intelMin: number; intelMax: number; expMul: number }
@@ -70,6 +72,8 @@ export interface PetConfig {
     sameOpponentPerDay: number
     maxRounds: number
     defenseFactor: number
+    /** 伤害倍率：数值整体 ÷10 后用来还原原来的伤害量级 */
+    damageScale: number
     randMin: number
     randMax: number
     winExpMul: number
@@ -82,6 +86,7 @@ export interface PetConfig {
 }
 
 export const DEFAULT_PET_CONFIG: PetConfig = {
+  balanceVersion: 2,
   gacha: {
     singleCost: 20,
     tenCost: 180,
@@ -98,14 +103,14 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   forms: { adult: 120, complete: 520, super: 1000, demi: 1314, full: 1520, over: 2778 },
   stats: {
     initialRanges: {
-      common: { atk: [100, 1100], def: [100, 900], hp: [500, 13000], intel: [50, 400] },
-      rare: { atk: [2000, 4400], def: [1500, 4000], hp: [12000, 70000], intel: [1112, 2300] },
-      epic: { atk: [5500, 7500], def: [4000, 5500], hp: [90000, 130000], intel: [3400, 4000] },
-      legend: { atk: [16000, 25000], def: [12000, 18000], hp: [250000, 600000], intel: [6000, 14000] },
-      collection: { atk: [40000, 72000], def: [30000, 55000], hp: [900000, 2000000], intel: [20000, 50000] },
+      common: { atk: [10, 110], def: [10, 90], hp: [50, 1300], intel: [5, 40] },
+      rare: { atk: [200, 440], def: [150, 400], hp: [1200, 7000], intel: [112, 230] },
+      epic: { atk: [550, 750], def: [400, 550], hp: [9000, 13000], intel: [340, 400] },
+      legend: { atk: [1600, 2500], def: [1200, 1800], hp: [25000, 60000], intel: [600, 1400] },
+      collection: { atk: [4000, 7200], def: [3000, 5500], hp: [90000, 200000], intel: [2000, 5000] },
     },
   },
-  power: { hpWeight: 0.05, intelWeight: 0.5 },
+  power: { atkDefWeight: 10, hpWeight: 0.5, intelWeight: 5 },
   elements: { counterBonus: 0.1, cycle: ['metal', 'wood', 'earth', 'water', 'fire'], opposed: ['light', 'dark'] },
   actions: {
     meditate: { energy: 10, cooldownSec: 600, intelMin: 1, intelMax: 3, expMul: 10 },
@@ -129,6 +134,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
     sameOpponentPerDay: 1,
     maxRounds: 50,
     defenseFactor: 0.5,
+    damageScale: 10,
     randMin: 0.9,
     randMax: 1.1,
     winExpMul: 10,
@@ -211,7 +217,18 @@ export async function getPetConfig(db: DB): Promise<PetConfig> {
     .first<{ value: string }>()
   if (!row?.value) return DEFAULT_PET_CONFIG
   try {
-    return deepMerge(DEFAULT_PET_CONFIG, JSON.parse(row.value))
+    const raw = JSON.parse(row.value) as Record<string, unknown>
+    const merged = deepMerge(DEFAULT_PET_CONFIG, raw)
+    // 2026-12-26：初始四维整体 ÷10（战力档位不变）。旧配置里的 stats/power/battle 也一起换代。
+    if (raw.balanceVersion !== DEFAULT_PET_CONFIG.balanceVersion) {
+      merged.stats = DEFAULT_PET_CONFIG.stats
+      merged.power = DEFAULT_PET_CONFIG.power
+      merged.battle.damageScale = DEFAULT_PET_CONFIG.battle.damageScale
+      merged.battle.defenseFactor = DEFAULT_PET_CONFIG.battle.defenseFactor
+      merged.balanceVersion = DEFAULT_PET_CONFIG.balanceVersion
+      await savePetConfig(db, merged)
+    }
+    return merged
   } catch {
     return DEFAULT_PET_CONFIG
   }
@@ -285,7 +302,7 @@ export function powerOf(
   cfg: PetConfig,
 ): number {
   return round(
-    Math.sqrt(Math.max(0, stats.atk) * Math.max(0, stats.def)) +
+    Math.sqrt(Math.max(0, stats.atk) * Math.max(0, stats.def)) * cfg.power.atkDefWeight +
       stats.hp * cfg.power.hpWeight +
       stats.intel * cfg.power.intelWeight,
   )
@@ -876,7 +893,7 @@ function simulateBattle(attacker: BattleSide, defender: BattleSide, cfg: PetConf
 
   const b = cfg.battle
   const damageOf = (from: BattleSide, to: BattleSide) => {
-    const raw = from.atk - to.def * b.defenseFactor
+    const raw = (from.atk - to.def * b.defenseFactor) * b.damageScale
     const mult = elementMultiplier(from.element, to.element, cfg)
     const roll = b.randMin + randomFloat() * (b.randMax - b.randMin)
     return Math.max(1, round(raw * mult * roll))
@@ -969,6 +986,77 @@ export async function ensurePetSpeciesSeed(db: DB): Promise<void> {
     .run()
 }
 
+/* ---------------- 数值平衡迁移（2026-12-26：四维 ÷10） ---------------- */
+
+/**
+ * 旧灵宠的四维也一起 ÷10（一次性）。战力按新公式重算，档位基本保持原样。
+ * 待选的十连批次里的四维也一起缩放。
+ */
+export async function ensurePetBalanceV2(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
+    .first<{ value: string }>()
+  if (mark?.value === '2') return
+  const cfg = await getPetConfig(db)
+
+  const rows = await db
+    .prepare(
+      'SELECT id, atk, def, hp, intel, base_atk, base_def, base_hp, base_intel FROM pets',
+    )
+    .all<{
+      id: string
+      atk: number
+      def: number
+      hp: number
+      intel: number
+      base_atk: number
+      base_def: number
+      base_hp: number
+      base_intel: number
+    }>()
+  for (const r of rows) {
+    const atk = Math.max(1, Math.round(Number(r.atk) / 10))
+    const def = Math.max(1, Math.round(Number(r.def) / 10))
+    const hp = Math.max(1, Math.round(Number(r.hp) / 10))
+    const intel = Math.max(1, Math.round(Number(r.intel) / 10))
+    const baseAtk = Math.max(1, Math.round(Number(r.base_atk) / 10))
+    const baseDef = Math.max(1, Math.round(Number(r.base_def) / 10))
+    const baseHp = Math.max(1, Math.round(Number(r.base_hp) / 10))
+    const baseIntel = Math.max(1, Math.round(Number(r.base_intel) / 10))
+    const power = powerOf({ atk, def, hp, intel }, cfg)
+    await db
+      .prepare(
+        `UPDATE pets SET atk = ?, def = ?, hp = ?, intel = ?, base_atk = ?, base_def = ?,
+           base_hp = ?, base_intel = ?, power = ? WHERE id = ?`,
+      )
+      .bind(atk, def, hp, intel, baseAtk, baseDef, baseHp, baseIntel, power, r.id)
+      .run()
+  }
+
+  const batches = await db
+    .prepare("SELECT id, items FROM pet_batches WHERE status = 'pending'")
+    .all<{ id: string; items: string }>()
+  for (const b of batches) {
+    try {
+      const items = JSON.parse(b.items) as Array<Record<string, unknown>>
+      for (const it of items) {
+        for (const k of ['atk', 'def', 'hp', 'intel']) {
+          it[k] = Math.max(1, Math.round(Number(it[k]) / 10))
+        }
+      }
+      await db.prepare('UPDATE pet_batches SET items = ? WHERE id = ?').bind(JSON.stringify(items), b.id).run()
+    } catch {
+      /* 坏数据跳过 */
+    }
+  }
+
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_balance_version', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
+}
+
 /* ---------------- 配置校验（后台保存时） ---------------- */
 
 function validatePetConfig(cfg: PetConfig): string | null {
@@ -984,6 +1072,8 @@ function validatePetConfig(cfg: PetConfig): string | null {
   if (!(cfg.level.expPerLevel > 0)) return '经验系数必须大于 0'
   if (!(cfg.level.growthRate >= 0)) return '成长系数不能为负'
   if (!(cfg.battle.maxRounds > 0)) return '最大回合数必须大于 0'
+  if (!(cfg.power.atkDefWeight >= 0)) return '战力权重不合法'
+  if (!(cfg.battle.damageScale >= 0)) return '伤害倍数不合法'
   if (!(cfg.battle.dailyLimit >= 0)) return '每日对战次数不能为负'
   if (!(cfg.deify.minLevel >= 1) || !(cfg.deify.minPower >= 0)) return '封神门槛不合法'
   if (!(cfg.slots.max >= 1)) return '小窝格数不合法'
