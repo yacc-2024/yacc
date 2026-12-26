@@ -86,11 +86,18 @@ export interface PetConfig {
 }
 
 export const DEFAULT_PET_CONFIG: PetConfig = {
-  balanceVersion: 3,
+  balanceVersion: 5,
   gacha: {
     singleCost: 20,
     tenCost: 180,
-    rates: { common: 0.5, rare: 0.25, epic: 0.15, legend: 0.075, collection: 0.025 },
+    // 2026-12-26 需求方给 55/35/15/5/0.1（合计 110.1）→ 按相对权重归一化
+    rates: {
+      common: 55 / 110.1,
+      rare: 35 / 110.1,
+      epic: 15 / 110.1,
+      legend: 5 / 110.1,
+      collection: 0.1 / 110.1,
+    },
     tenPity: 'epic',
     tenAbandonRefundRate: 0.1,
   },
@@ -225,6 +232,8 @@ export async function getPetConfig(db: DB): Promise<PetConfig> {
       merged.power = DEFAULT_PET_CONFIG.power
       merged.battle.damageScale = DEFAULT_PET_CONFIG.battle.damageScale
       merged.battle.defenseFactor = DEFAULT_PET_CONFIG.battle.defenseFactor
+      // v5：品质概率改成归一化后的 55/35/15/5/0.1（旧配置也一起换）
+      merged.gacha.rates = DEFAULT_PET_CONFIG.gacha.rates
       merged.balanceVersion = DEFAULT_PET_CONFIG.balanceVersion
       await savePetConfig(db, merged)
     }

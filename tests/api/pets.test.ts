@@ -751,9 +751,18 @@ describe('灵宠：数值平衡 v3（稀有以上初始战力档下调）', () =
       expect(lo).toBe(bands[r][0])
       expect(hi).toBe(bands[r][1])
     }
-    expect(DEFAULT_PET_CONFIG.balanceVersion).toBe(3)
+    expect(DEFAULT_PET_CONFIG.balanceVersion).toBe(5)
     expect(DEFAULT_PET_CONFIG.stats.initialRanges.common.atk[1]).toBe(100)
     expect(DEFAULT_PET_CONFIG.stats.initialRanges.legend.atk[1]).toBe(500)
+
+    // 品质概率：55/35/15/5/0.1 按相对权重归一化
+    const rates = DEFAULT_PET_CONFIG.gacha.rates
+    expect(rates.common + rates.rare + rates.epic + rates.legend + rates.collection).toBeCloseTo(1, 10)
+    expect(rates.common).toBeCloseTo(55 / 110.1, 10)
+    expect(rates.rare).toBeCloseTo(35 / 110.1, 10)
+    expect(rates.epic).toBeCloseTo(15 / 110.1, 10)
+    expect(rates.legend).toBeCloseTo(5 / 110.1, 10)
+    expect(rates.collection).toBeCloseTo(0.1 / 110.1, 10)
   })
 
   it('v3 迁移：旧传说的数值被压进新的 5000–10000 档', async () => {
@@ -1112,7 +1121,7 @@ describe('灵宠：管理后台', () => {
     expect(changed.status).toBe(200)
     expect(changed.body.data.config.gacha.singleCost).toBe(33)
     expect(changed.body.data.config.gacha.tenCost).toBe(180)
-    expect(changed.body.data.config.gacha.rates.common).toBe(0.5)
+    expect(changed.body.data.config.gacha.rates.common).toBeCloseTo(55 / 110.1, 8)
 
     const me = await call('GET', '/pets/me', undefined, a.token)
     expect(me.body.data.config.gacha.singleCost).toBe(33)

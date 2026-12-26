@@ -210,3 +210,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 修复 `cc34ca0`：守卫 `Number(mark.value) >= N`；加了「v3 后调 v2/v3 不改数值」的回归测试
 - v4：`ensurePetBalanceV4(db)` 用 id 哈希在新档内重新铺开存量灵宠（四维等比缩到 target、base 同 factor、pending items 同样）；`pet_balance_version='4'`
 - 测试 pets API 51 条
+
+**品质概率调整（2026-12-26）**
+
+- 需求 55/35/15/5/0.1 合计 110.1 → 归一化：common 55/110.1、rare 35/110.1、epic 15/110.1、legend 5/110.1、collection 0.1/110.1
+- `balanceVersion → 5`，getPetConfig 迁移时重置 `gacha.rates`
+- 测试加了归一化断言；pets API 51 条
