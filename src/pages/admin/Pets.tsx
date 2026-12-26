@@ -37,6 +37,7 @@ export function PetsAdmin() {
   const [spDesc, setSpDesc] = useState('')
   const [spBusy, setSpBusy] = useState(false)
   const [spRarity, setSpRarity] = useState('')
+  const [spGender, setSpGender] = useState('')
   const [spSort, setSpSort] = useState('0')
   const [spFile, setSpFile] = useState<File | null>(null)
   const [spFileKey, setSpFileKey] = useState(0)
@@ -179,6 +180,7 @@ export function PetsAdmin() {
         name,
         description: spDesc.trim(),
         rarity: spRarity || null,
+        gender: spGender || null,
         sort: Number(spSort) || 0,
       })
       if (spFile) {
@@ -193,6 +195,7 @@ export function PetsAdmin() {
       setSpName('')
       setSpDesc('')
       setSpRarity('')
+      setSpGender('')
       setSpSort('0')
       setSpFile(null)
       setSpFileKey((k) => k + 1)
@@ -424,6 +427,17 @@ export function PetsAdmin() {
             <option value="epic">史诗</option>
             <option value="legend">传说</option>
             <option value="collection">典藏</option>
+          </select>
+          <select
+            className="input"
+            value={spGender}
+            onChange={(e) => setSpGender(e.target.value)}
+            aria-label="性别"
+          >
+            <option value="">性别：抽取时随机</option>
+            <option value="female">固定为雌</option>
+            <option value="male">固定为雄</option>
+            <option value="neutral">固定为中性</option>
           </select>
           <input
             className="input"
@@ -840,6 +854,7 @@ function SpeciesEditForm({
   const [name, setName] = useState(sp.name)
   const [description, setDescription] = useState(sp.description)
   const [rarity, setRarity] = useState(sp.rarity ?? '')
+  const [gender, setGender] = useState(sp.gender ?? '')
   const [sort, setSort] = useState(String(sp.sort))
   const [saving, setSaving] = useState(false)
 
@@ -856,6 +871,7 @@ function SpeciesEditForm({
         name: n,
         description: description.trim(),
         rarity: rarity || null,
+        gender: gender || null,
         sort: Number(sort) || 0,
         active: sp.active,
       })
@@ -893,6 +909,15 @@ function SpeciesEditForm({
           <option value="epic">史诗</option>
           <option value="legend">传说</option>
           <option value="collection">典藏</option>
+        </select>
+      </label>
+      <label className="pet-edit-field">
+        <span>性别（设置后抽取时固定此性别）</span>
+        <select className="input" value={gender} onChange={(e) => setGender(e.target.value)}>
+          <option value="">随机（抽取时随机雌/雄/中性）</option>
+          <option value="female">雌</option>
+          <option value="male">雄</option>
+          <option value="neutral">中性</option>
         </select>
       </label>
       <label className="pet-edit-field">

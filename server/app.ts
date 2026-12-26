@@ -219,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-26f'
+const SCHEMA_VERSION = '2026-12-26g'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
@@ -347,6 +347,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE pet_items ADD COLUMN limit_count INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE pet_species ADD COLUMN image_url TEXT',
         'ALTER TABLE pet_species ADD COLUMN rarity TEXT',
+        'ALTER TABLE pet_species ADD COLUMN gender TEXT',
       ]) {
         try {
           await db.prepare(sql).run()

@@ -345,3 +345,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 
 **图鉴收集状态筛选（2026-12-26）**
 - Codex.tsx: ownedFilter state ('all'|'owned'|'unowned') + Segmented；filter 先判 owned
+
+**品种性别设定（2026-12-26）**
+
+- pet_species.gender TEXT; SCHEMA_VERSION g；speciesView 返回 gender
+- admin pet-species POST validation/save；admin Pets.tsx create + SpeciesEditForm 下拉
+- rollSpec 优先 species.gender（合法值），否则随机
+- pets 测试 77

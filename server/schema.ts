@@ -686,6 +686,7 @@ CREATE TABLE IF NOT EXISTS pet_species (
   image_key TEXT,
   image_url TEXT,
   rarity TEXT,
+  gender TEXT,
   description TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   sort INTEGER NOT NULL DEFAULT 0,

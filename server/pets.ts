@@ -498,6 +498,7 @@ export interface PetSpeciesRow {
   image_key: string | null
   image_url: string | null
   rarity: string | null
+  gender: string | null
   description: string
   active: number
   sort: number
@@ -525,6 +526,7 @@ function speciesView(sp: PetSpeciesRow | undefined) {
     name: sp.name,
     description: sp.description,
     rarity: sp.rarity,
+    gender: sp.gender ?? null,
     imageUrl: sp.image_key
       ? `/api/pet-species/${sp.id}/image?v=${encodeURIComponent(sp.updated_at)}`
       : sp.image_url ?? null,
@@ -845,8 +847,13 @@ function rollSpec(cfg: PetConfig, speciesPool: PetSpeciesRow[], minRarity?: PetR
   const rarity = minRarity ? rollRarityAtLeast(minRarity, cfg) : rollRarity(cfg)
   const range = cfg.stats.initialRanges[rarity]
   const element = ELEMENTS[randomInt(0, ELEMENTS.length - 1)]
-  const gender = (['female', 'male', 'neutral'] as const)[randomInt(0, 2)]
   const species = pickSpeciesForRarity(speciesPool, rarity)
+  const fixedGender =
+    species?.gender === 'female' || species?.gender === 'male' || species?.gender === 'neutral'
+      ? species.gender
+      : null
+  const gender =
+    fixedGender ?? (['female', 'male', 'neutral'] as const)[randomInt(0, 2)]
   return {
     name: species ? species.name : randomPetName(element),
     gender,
@@ -3530,6 +3537,11 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       return fail('稀有度只能是普通/稀有/史诗/传说/典藏或留空')
     }
     const rarityValue = rawRarity === undefined ? undefined : rawRarity === '' ? null : rawRarity
+    const rawGender = body.gender === undefined ? undefined : String(body.gender ?? '')
+    if (rawGender !== undefined && rawGender !== '' && !['female', 'male', 'neutral'].includes(rawGender)) {
+      return fail('性别只能是雌/雄/中性或留空')
+    }
+    const genderValue = rawGender === undefined ? undefined : rawGender === '' ? null : rawGender
     const now = nowIso()
 
     if (id) {
@@ -3542,11 +3554,12 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       if (nextName.length > 20) return fail('品种名最多 20 个字')
       const nextActive = body.active === undefined ? old.active : body.active ? 1 : 0
       const nextRarity = rarityValue === undefined ? old.rarity : rarityValue
+      const nextGender = genderValue === undefined ? old.gender : genderValue
       await db
         .prepare(
-          'UPDATE pet_species SET name = ?, description = ?, active = ?, sort = ?, rarity = ?, updated_at = ? WHERE id = ?',
+          'UPDATE pet_species SET name = ?, description = ?, active = ?, sort = ?, rarity = ?, gender = ?, updated_at = ? WHERE id = ?',
         )
-        .bind(nextName, description, nextActive, sort, nextRarity, now, id)
+        .bind(nextName, description, nextActive, sort, nextRarity, nextGender, now, id)
         .run()
       const fresh = await db
         .prepare('SELECT * FROM pet_species WHERE id = ?')
@@ -3560,10 +3573,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const newId = randomHex(8)
     await db
       .prepare(
-        `INSERT INTO pet_species (id, name, description, active, sort, rarity, created_at, updated_at)
-         VALUES (?, ?, ?, 1, ?, ?, ?, ?)`,
+        `INSERT INTO pet_species (id, name, description, active, sort, rarity, gender, created_at, updated_at)
+         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`,
       )
-      .bind(newId, name, description, sort, rarityValue ?? null, now, now)
+      .bind(newId, name, description, sort, rarityValue ?? null, genderValue ?? null, now, now)
       .run()
     const row = await db
       .prepare('SELECT * FROM pet_species WHERE id = ?')

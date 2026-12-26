@@ -833,6 +833,7 @@ export interface PetSpeciesAdmin {
   description: string
   imageUrl: string | null
   rarity: string | null
+  gender: string | null
   active: boolean
   sort: number
   hasImage: boolean
@@ -2107,6 +2108,7 @@ export const api = {
     active?: boolean
     sort?: number
     rarity?: string | null
+    gender?: string | null
   }) => call<{ species: PetSpeciesAdmin }>('/admin/pet-species', { method: 'POST', body: input }),
 
   uploadPetSpeciesImage: (id: string, payload: { mime: string; content: string; name?: string }) =>

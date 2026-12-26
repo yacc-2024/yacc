@@ -1136,3 +1136,11 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 ## 41. 图鉴收集状态筛选（2026-12-26）
 
 - `/pets/codex` 页面新增 Segmented：「全部 / 已拥有 / 未拥有」，与搜索、稀有度筛选同时生效；切换时重置分批加载
+
+## 42. 品种可设定性别（2026-12-26）
+
+- `pet_species` 新增 `gender TEXT`（null=不设定，抽取时随机）；SCHEMA_VERSION → `2026-12-26g`
+- 后台「品种」新增/编辑表单 + 创建表单新增性别下拉：随机（留空）/ 雌 female / 雄 male / 中性 neutral
+- `/admin/pet-species` POST 校验（非法 400）、保存；更新时未传 gender 保留旧值；`speciesView` 返回 gender
+- 抽卡 `rollSpec`：品种 gender 是合法值（female/male/neutral）时 **固定使用**；否则仍随机 female/male/neutral
+- 测试 pets API 76 → 77：设雌→抽到雌；改中性→新抽中性；清空→null；非法 400

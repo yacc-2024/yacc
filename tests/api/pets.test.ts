@@ -1473,6 +1473,57 @@ describe('灵宠：战力榜每人只取最强的一只', () => {
   })
 })
 
+describe('灵宠：品种性别设定', () => {
+  it('品种设了性别，抽取就固定；改中性跟着变；留空=随机', async () => {
+    const admin = await getAdmin()
+    const created = await call(
+      'POST',
+      '/admin/pet-species',
+      { name: '定性别兽', gender: 'female' },
+      admin,
+    )
+    expect(created.status).toBe(200)
+    const sp = created.body.data.species
+    expect(sp.gender).toBe('female')
+
+    const a = await registerVerified('性别甲')
+    const pa = await claimStarter(a.token)
+    expect(pa.species.id).toBe(sp.id)
+    expect(pa.gender).toBe('female')
+
+    const upd = await call(
+      'POST',
+      '/admin/pet-species',
+      { id: sp.id, name: sp.name, gender: 'neutral' },
+      admin,
+    )
+    expect(upd.status).toBe(200)
+    expect(upd.body.data.species.gender).toBe('neutral')
+
+    const b = await registerVerified('性别乙')
+    const pb = await claimStarter(b.token)
+    expect(pb.species.id).toBe(sp.id)
+    expect(pb.gender).toBe('neutral')
+
+    const cleared = await call(
+      'POST',
+      '/admin/pet-species',
+      { id: sp.id, name: sp.name, gender: '' },
+      admin,
+    )
+    expect(cleared.status).toBe(200)
+    expect(cleared.body.data.species.gender).toBeNull()
+
+    const bad = await call(
+      'POST',
+      '/admin/pet-species',
+      { id: sp.id, name: sp.name, gender: 'xxx' },
+      admin,
+    )
+    expect(bad.status).toBe(400)
+  })
+})
+
 describe('灵宠：图鉴', () => {
   it('返回全部品种，并带当前账号的已收集标记与进度', async () => {
     const admin = await getAdmin()
