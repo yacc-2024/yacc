@@ -292,3 +292,8 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - Store.tsx 全部动态 exchangeRate；Shop/Draw 链接去掉 1:10
 - 新页 /admin/pet-title-preview（PetTitlePreview.tsx，用 WeeklyTitleBadge），Pet admin 顶部有 Link
 - pets 测试 70 条
+
+**随机事件编辑区折叠（2026-12-26）**
+
+- RandomEventsEditor: openIdx state, header row (name/kind chip/weight/edit/delete) + body only when open; add 自动展开
+- .pet-event-list / .pet-event-card__header / .pet-event-chip / __body CSS

@@ -1365,3 +1365,51 @@
   font-size: var(--fs-tag);
   color: var(--text-2);
 }
+
+/* 后台：随机事件折叠列表 */
+.pet-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pet-event-card__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pet-event-card__name {
+  font-weight: 700;
+  font-size: var(--fs-title3);
+}
+.pet-event-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: var(--fs-tag);
+  font-weight: 600;
+  background: var(--control-bg);
+  color: var(--text-2);
+}
+.pet-event-chip--quiz { background: rgba(102, 126, 234, 0.16); color: #667eea; }
+.pet-event-chip--buff { background: rgba(56, 161, 105, 0.16); color: #2f855a; }
+.pet-event-chip--debuff { background: rgba(220, 80, 80, 0.16); color: #c53030; }
+.pet-event-card__toggle {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: var(--fs-tag);
+}
+.pet-event-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.pet-event-card {
+  padding: 10px 12px;
+}

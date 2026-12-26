@@ -580,6 +580,7 @@ function RandomEventsEditor({
   onChangeChance: (n: number) => void
   onChangeEvents: (next: RandomEventRow[]) => void
 }) {
+  const [openIdx, setOpenIdx] = useState<number | null>(null)
   const update = (i: number, patch: Partial<RandomEventRow>) =>
     onChangeEvents(events.map((e, j) => (j === i ? { ...e, ...patch } : e)))
   const remove = (i: number) => onChangeEvents(events.filter((_, j) => j !== i))
@@ -601,101 +602,138 @@ function RandomEventsEditor({
   return (
     <>
       <Section
-        title="随机事件（冥想 / 修炼 / 探险）"
-        hint="每次行动先按概率触发；触发后按权重抽取其中一个事件。问答答对用 success、答错用 failure；直接增益/减益用 outcome。经验倍率会影响之后一段时间的行动经验。"
+        title={`随机事件（${events.length} 个）`}
+        hint="每次行动按概率触发，再按权重抽一个事件；点「编辑」展开内容。"
       >
         <NumField label="每次行动触发概率（0~1）" value={chance} onCommit={onChangeChance} />
       </Section>
 
-      {events.map((ev, i) => (
-        <div key={ev.id ?? i} className="card pet-event-card">
-          <div className="pet-event-card__top">
-            <label className="pet-edit-field">
-              <span>名称</span>
-              <input
-                className="input"
-                value={ev.name ?? ''}
-                onChange={(e) => update(i, { name: e.target.value })}
-              />
-            </label>
-            <label className="pet-edit-field">
-              <span>类型</span>
-              <select
-                className="input"
-                value={ev.kind ?? 'buff'}
-                onChange={(e) => update(i, { kind: e.target.value })}
-              >
-                <option value="quiz">问答</option>
-                <option value="buff">直接增益</option>
-                <option value="debuff">直接减益</option>
-              </select>
-            </label>
-            <NumField
-              label="权重"
-              value={Number(ev.weight ?? 1)}
-              onCommit={(n) => update(i, { weight: n })}
-            />
-            <button type="button" className="linklike" onClick={() => remove(i)}>
-              删除事件
-            </button>
-          </div>
+      <div className="pet-event-list">
+        {events.map((ev, i) => {
+          const open = openIdx === i
+          const kindLabel = ev.kind === 'quiz' ? '问答' : ev.kind === 'buff' ? '增益' : '减益'
+          return (
+            <div key={ev.id ?? i} className="card pet-event-card">
+              <div className="pet-event-card__header">
+                <span className="pet-event-card__name">{ev.name || '未命名事件'}</span>
+                <span className={`pet-event-chip pet-event-chip--${ev.kind ?? 'buff'}`}>{kindLabel}</span>
+                <span className="t-caption faint">权重 {ev.weight ?? 1}</span>
+                <button
+                  type="button"
+                  className="btn btn--ghost pet-event-card__toggle"
+                  onClick={() => setOpenIdx(open ? null : i)}
+                >
+                  {open ? '收起' : '编辑'}
+                </button>
+                <button
+                  type="button"
+                  className="linklike"
+                  onClick={() => {
+                    remove(i)
+                    if (open) setOpenIdx(null)
+                  }}
+                >
+                  删除
+                </button>
+              </div>
 
-          <label className="pet-edit-field">
-            <span>{ev.kind === 'quiz' ? '题目' : '事件描述'}</span>
-            <textarea
-              className="input"
-              rows={2}
-              value={ev.text ?? ''}
-              onChange={(e) => update(i, { text: e.target.value })}
-            />
-          </label>
+              {open ? (
+                <div className="pet-event-card__body">
+                  <div className="pet-event-card__top">
+                    <label className="pet-edit-field">
+                      <span>名称</span>
+                      <input
+                        className="input"
+                        value={ev.name ?? ''}
+                        onChange={(e) => update(i, { name: e.target.value })}
+                      />
+                    </label>
+                    <label className="pet-edit-field">
+                      <span>类型</span>
+                      <select
+                        className="input"
+                        value={ev.kind ?? 'buff'}
+                        onChange={(e) => update(i, { kind: e.target.value })}
+                      >
+                        <option value="quiz">问答</option>
+                        <option value="buff">直接增益</option>
+                        <option value="debuff">直接减益</option>
+                      </select>
+                    </label>
+                    <NumField
+                      label="权重"
+                      value={Number(ev.weight ?? 1)}
+                      onCommit={(n) => update(i, { weight: n })}
+                    />
+                  </div>
 
-          {ev.kind === 'quiz' ? (
-            <>
-              <label className="pet-edit-field">
-                <span>选项（每行一个）</span>
-                <textarea
-                  className="input"
-                  rows={4}
-                  value={(ev.options ?? []).join('\n')}
-                  onChange={(e) =>
-                    update(i, {
-                      options: e.target.value
-                        .split('\n')
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                />
-              </label>
-              <NumField
-                label="正确答案（第几项，从 1 开始）"
-                value={Number(ev.answer ?? 0) + 1}
-                onCommit={(n) => update(i, { answer: Math.max(0, Math.floor(n) - 1) })}
-              />
-              <OutcomeEditor
-                label="答对 · 增益"
-                outcome={ev.success}
-                onChange={(o) => update(i, { success: o })}
-              />
-              <OutcomeEditor
-                label="答错 · 减益"
-                outcome={ev.failure}
-                onChange={(o) => update(i, { failure: o })}
-              />
-            </>
-          ) : (
-            <OutcomeEditor
-              label={ev.kind === 'buff' ? '增益效果' : '减益效果'}
-              outcome={ev.outcome}
-              onChange={(o) => update(i, { outcome: o })}
-            />
-          )}
-        </div>
-      ))}
+                  <label className="pet-edit-field">
+                    <span>{ev.kind === 'quiz' ? '题目' : '事件描述'}</span>
+                    <textarea
+                      className="input"
+                      rows={2}
+                      value={ev.text ?? ''}
+                      onChange={(e) => update(i, { text: e.target.value })}
+                    />
+                  </label>
+
+                  {ev.kind === 'quiz' ? (
+                    <>
+                      <label className="pet-edit-field">
+                        <span>选项（每行一个）</span>
+                        <textarea
+                          className="input"
+                          rows={4}
+                          value={(ev.options ?? []).join('\n')}
+                          onChange={(e) =>
+                            update(i, {
+                              options: e.target.value
+                                .split('\n')
+                                .map((x) => x.trim())
+                                .filter(Boolean),
+                            })
+                          }
+                        />
+                      </label>
+                      <NumField
+                        label="正确答案（第几项，从 1 开始）"
+                        value={Number(ev.answer ?? 0) + 1}
+                        onCommit={(n) => update(i, { answer: Math.max(0, Math.floor(n) - 1) })}
+                      />
+                      <OutcomeEditor
+                        label="答对 · 增益"
+                        outcome={ev.success}
+                        onChange={(o) => update(i, { success: o })}
+                      />
+                      <OutcomeEditor
+                        label="答错 · 减益"
+                        outcome={ev.failure}
+                        onChange={(o) => update(i, { failure: o })}
+                      />
+                    </>
+                  ) : (
+                    <OutcomeEditor
+                      label={ev.kind === 'buff' ? '增益效果' : '减益效果'}
+                      outcome={ev.outcome}
+                      onChange={(o) => update(i, { outcome: o })}
+                    />
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
 
       <div>
-        <button type="button" className="btn btn--ghost" onClick={add}>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          onClick={() => {
+            add()
+            setOpenIdx(events.length)
+          }}
+        >
           + 添加随机事件
         </button>
       </div>
