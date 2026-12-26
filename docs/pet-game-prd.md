@@ -1099,3 +1099,23 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - 避免误删管理员或其它来源的同名称号（用到期时间匹配判断）
 - 测试 pets API 73 → 74：首轮甲1/乙2/丙3 → 改战力 → 模拟旧标记触发重结算 → 丙1/乙2/甲3；
   甲的旧称号从 titles/shownTitles/titleStyles 全部清掉，新称号 + 新铭牌样式正确
+
+## 39. 十连积分不足可单独放弃 + 灵宠图鉴（2026-12-26）
+
+### 十连卡池不再卡死
+- 之前只有「十连抽取」按钮（需要 `当前积分+返还 >= 十连价`），没积分时就只能看着卡池
+- 现在补回独立的「**放弃本次结果**」按钮：确认后只放弃、返还 10% 积分，不需要再抽
+- 保留「十连抽取」：确认放弃并返还 10% 后自动再十连
+- 两个确认框共用 todayKey `pet-draw-abandon-confirm`（今日不再提示）
+- 点「十连抽取」但积分不足时，提示里会引导「可以先点放弃本次结果」
+
+### 灵宠图鉴
+- 新接口 `GET /pets/codex`：全部 `pet_species`（按稀有度 common→collection → sort → created 排序），
+  每项 `{...speciesView, active, owned, ownedCount}`，并返回 `{total, collected}`
+  - 登录时按 `pets.species_id`（当前账号）标记已收集；匿名时 owned 全 false
+- 新页面 `/pets/codex`（灵宠主页新卡片「灵宠图鉴」）：
+  - 顶部收集进度 N / total + 进度条
+  - 搜索品种名/简介 + 稀有度筛选（含「不限定稀有度」）
+  - 卡片网格：图片（无图用首字占位）、名字、稀有度·已收集/未收集、简介
+  - 分批加载（每批 60 个 + 「显示更多」）
+- 测试 pets API 74 → 75：图鉴返回品种字段、owned/ownedCount/collected，匿名 owned=false

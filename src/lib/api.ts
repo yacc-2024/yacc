@@ -1998,6 +1998,22 @@ export const api = {
 
   petsShop: () => call<{ items: PetItemView[] }>('/pets/shop'),
 
+  petsCodex: () =>
+    call<{
+      total: number
+      collected: number
+      items: Array<{
+        id: string
+        name: string
+        description: string
+        rarity: string | null
+        imageUrl: string | null
+        active: boolean
+        owned: boolean
+        ownedCount: number
+      }>
+    }>('/pets/codex'),
+
   petsBuy: (itemId: string, count = 1) =>
     call<{ itemId: string; count: number; spent: number }>('/pets/shop/buy', {
       method: 'POST',

@@ -1473,6 +1473,37 @@ describe('灵宠：战力榜每人只取最强的一只', () => {
   })
 })
 
+describe('灵宠：图鉴', () => {
+  it('返回全部品种，并带当前账号的已收集标记与进度', async () => {
+    const admin = await getAdmin()
+    const created = await call(
+      'POST',
+      '/admin/pet-species',
+      { name: '图鉴兽', description: '图鉴测试品种', rarity: 'rare' },
+      admin,
+    )
+    expect(created.status).toBe(200)
+    const sp = created.body.data.species
+
+    const a = await registerVerified('图鉴甲')
+    const pet = await claimStarter(a.token)
+    await patchPet(pet.id, { species_id: sp.id })
+
+    const codex = await call('GET', '/pets/codex', undefined, a.token)
+    expect(codex.status).toBe(200)
+    expect(codex.body.data.total).toBeGreaterThanOrEqual(1)
+    const item = codex.body.data.items.find((x: any) => x.id === sp.id)
+    expect(item.name).toBe('图鉴兽')
+    expect(item.description).toBe('图鉴测试品种')
+    expect(item.owned).toBe(true)
+    expect(item.ownedCount).toBe(1)
+    expect(codex.body.data.collected).toBeGreaterThanOrEqual(1)
+
+    const anon = await call('GET', '/pets/codex')
+    expect(anon.body.data.items.find((x: any) => x.id === sp.id).owned).toBe(false)
+  })
+})
+
 describe('灵宠：个人战力总榜', () => {
   it('个人总榜按账号全部灵宠战力和排序：多只求和，取前 20', async () => {
     const a = await registerVerified('总榜甲')

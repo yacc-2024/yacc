@@ -143,7 +143,7 @@ export function PetDraw() {
     const nextCost = cfg.gacha.tenCost
     if (data.points + refundAmount < nextCost) {
       toast(
-        `积分不够：放弃可返还 ${refundAmount} 积分，还差 ${nextCost - data.points - refundAmount} 积分`,
+        `积分不够：放弃可返还 ${refundAmount} 积分，还差 ${nextCost - data.points - refundAmount} 积分。可以先点「放弃本次结果」`,
         'error',
       )
       return
@@ -171,6 +171,32 @@ export function PetDraw() {
       await load()
     } catch (err) {
       toast(err instanceof Error ? err.message : '再次十连失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const abandonOnly = async () => {
+    if (!batch) return
+    const refundAmount =
+      batch.refund ?? Math.floor(cfg.gacha.tenCost * cfg.gacha.tenAbandonRefundRate)
+    const yes = await confirm({
+      title: '放弃这 10 张？',
+      message: `将放弃这次十连的全部结果，返还 ${refundAmount} 积分（${Math.round(
+        cfg.gacha.tenAbandonRefundRate * 100,
+      )}%）。放弃后不能恢复。`,
+      confirmText: '放弃本次结果',
+      todayKey: 'pet-draw-abandon-confirm',
+    })
+    if (!yes) return
+    setBusy(true)
+    try {
+      const res = await api.petsDrawAbandon(batch.id)
+      toast(`已放弃，返还 ${res.refunded} 积分`)
+      setBatch(null)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '放弃失败', 'error')
     } finally {
       setBusy(false)
     }
@@ -215,19 +241,29 @@ export function PetDraw() {
             </p>
             <div className="pet-draw-batchbar">
               <span className="t-caption faint">
-                想再来一次？点右侧「十连抽取」，会先放弃这次的全部结果并返还 10% 积分（约{' '}
+                没积分了？可以只放弃本次结果，拿回 10% 积分（约{' '}
                 {batch.refund ??
                   Math.floor(cfg.gacha.tenCost * cfg.gacha.tenAbandonRefundRate)}{' '}
-                积分）
+                积分）。想再来一次就点「十连抽取」，会先放弃并返还 10% 后再自动抽。
               </span>
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={busy}
-                onClick={() => void abandonAndDraw()}
-              >
-                十连抽取
-              </button>
+              <span className="pet-draw-batchbar__actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={busy}
+                  onClick={() => void abandonOnly()}
+                >
+                  放弃本次结果
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={busy}
+                  onClick={() => void abandonAndDraw()}
+                >
+                  十连抽取
+                </button>
+              </span>
             </div>
             <div className="pet-grid pet-grid--draft">
               {batch.items.map((item, index) => (

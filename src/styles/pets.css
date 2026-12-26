@@ -1413,3 +1413,112 @@
 .pet-event-card {
   padding: 10px 12px;
 }
+
+/* 十连卡池：放弃 / 十连 按钮组 */
+.pet-draw-batchbar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 灵宠图鉴 */
+.pet-codex-head {
+  padding: 14px;
+}
+.pet-codex-count {
+  font-size: 28px;
+  line-height: 1.2;
+  margin: 2px 0 8px;
+}
+.pet-codex-count strong {
+  color: var(--accent);
+}
+.pet-codex-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--control-bg);
+  overflow: hidden;
+}
+.pet-codex-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.pet-codex-tools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.pet-codex-tools .input {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: var(--fs-caption);
+}
+.pet-codex-tools select.input {
+  flex: 0 1 130px;
+}
+.pet-codex-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+.pet-codex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+.pet-codex-card--owned {
+  box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-card);
+}
+.pet-codex-art {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.pet-codex-art--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--control-bg);
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.pet-codex-name {
+  font-weight: 700;
+  font-size: var(--fs-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pet-codex-meta {
+  font-size: 10px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pet-codex-desc {
+  font-size: 10px;
+  color: var(--text-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pet-codex-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}

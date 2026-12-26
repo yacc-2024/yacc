@@ -329,3 +329,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - settings pet_weekly_settle 值改为 `${weekKey}|v2`（PET_WEEKLY_SETTLE_VERSION=2）
 - 同周 resettle：按旧快照，title_expires 匹配时清 titles/styles/expires/shown → 删旧快照 → 按最强宠榜单重发
 - pets 测试 74
+
+**十连可单独放弃 + 灵宠图鉴（2026-12-26）**
+
+- Draw.tsx: 新增 abandonOnly（只放弃，返 10%，todayKey same），batchbar 加「放弃本次结果」按钮/actions span
+- 新 GET /pets/codex + api.petsCodex；新页面 src/pages/pets/Codex.tsx，App 路由 pets/codex，Pets 主页新入口卡片
+- CSS: .pet-codex-*、.pet-draw-batchbar__actions
+- pets 测试 75

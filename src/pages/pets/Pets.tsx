@@ -276,6 +276,9 @@ export function Pets() {
           <Link to="/pets/inventory" className="card pet-link">
             我的仓库
           </Link>
+          <Link to="/pets/codex" className="card pet-link">
+            灵宠图鉴
+          </Link>
         </div>
       </div>
     </>

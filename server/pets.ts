@@ -2389,6 +2389,38 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     return ok({ refunded: refund })
   }
 
+  /* ----- 灵宠图鉴 ----- */
+
+  if (path === '/pets/codex' && method === 'GET') {
+    const rows = await db
+      .prepare(
+        `SELECT * FROM pet_species
+         ORDER BY CASE rarity WHEN 'common' THEN 1 WHEN 'rare' THEN 2 WHEN 'epic' THEN 3
+           WHEN 'legend' THEN 4 WHEN 'collection' THEN 5 ELSE 6 END, sort ASC, created_at ASC`,
+      )
+      .all<PetSpeciesRow>()
+    const ownedRows = me
+      ? await db
+          .prepare(
+            'SELECT species_id, COUNT(*) AS c FROM pets WHERE owner_id = ? AND species_id IS NOT NULL GROUP BY species_id',
+          )
+          .bind(me.id)
+          .all<{ species_id: string; c: number }>()
+      : []
+    const ownedMap = new Map(ownedRows.map((r) => [r.species_id, Number(r.c)]))
+    const items = rows.map((sp) => ({
+      ...speciesView(sp)!,
+      active: sp.active === 1,
+      owned: ownedMap.has(sp.id),
+      ownedCount: ownedMap.get(sp.id) ?? 0,
+    }))
+    return ok({
+      total: items.length,
+      collected: rows.filter((sp) => ownedMap.has(sp.id)).length,
+      items,
+    })
+  }
+
   /* ----- 灵宠商店 ----- */
 
   if (path === '/pets/shop' && method === 'GET') {
