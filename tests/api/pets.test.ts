@@ -953,6 +953,35 @@ describe('灵宠：每日签到 / 灵宠商店 / 个人仓库', () => {
   })
 })
 
+describe('灵宠：经验丹批量使用', () => {
+  it('一次可以对同一只灵宠用多颗经验丹', async () => {
+    const a = await registerVerified('批量甲')
+    const pet = await claimStarter(a.token)
+    await call('GET', '/pets/me', undefined, a.token) // 签到拿 10 颗经验丹
+
+    const res = await call(
+      'POST',
+      `/pets/${pet.id}/use`,
+      { itemId: 'exp_pill', count: 3 },
+      a.token,
+    )
+    expect(res.status).toBe(200)
+    expect(res.body.data.used).toBe(3)
+    expect(res.body.data.remaining).toBe(7)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.inventory.find((x: any) => x.itemId === 'exp_pill').count).toBe(7)
+
+    const tooMany = await call(
+      'POST',
+      `/pets/${pet.id}/use`,
+      { itemId: 'exp_pill', count: 999 },
+      a.token,
+    )
+    expect(tooMany.status).toBe(400)
+  })
+})
+
 describe('灵宠：封神榜按战力排序', () => {
   it('封神榜不是按时间，而是按战力从高到低', async () => {
     const a = await registerVerified('封神甲')

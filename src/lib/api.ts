@@ -1942,10 +1942,10 @@ export const api = {
       body: { itemId, count },
     }),
 
-  petsUseItem: (petId: string, itemId: string) =>
-    call<{ pet: PetView; itemId: string; remaining: number }>(`/pets/${petId}/use`, {
+  petsUseItem: (petId: string, itemId: string, count = 1) =>
+    call<{ pet: PetView; itemId: string; remaining: number; used: number }>(`/pets/${petId}/use`, {
       method: 'POST',
-      body: { itemId },
+      body: { itemId, count },
     }),
 
   adminPetItems: () => call<{ items: PetItemView[] }>('/admin/pet-items'),

@@ -133,7 +133,6 @@ export function PetShop() {
                   </span>
                   <span className="t-caption faint" style={{ display: 'block' }}>
                     {itemEffectText(it)}
-                    {owned(it.id) > 0 ? ` · 已有 ${owned(it.id)}` : ''}
                   </span>
                 </span>
                 <span className="pet-shop-item__buy">
@@ -146,6 +145,7 @@ export function PetShop() {
                   >
                     {busy === it.id ? '购买中…' : '购买'}
                   </button>
+                  <span className="pet-shop-item__owned">仓库已有：{owned(it.id)}</span>
                 </span>
               </div>
             ))}

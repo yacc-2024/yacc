@@ -1957,20 +1957,38 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const held = Number(inv?.count ?? 0)
     if (held < 1) return fail('仓库里没有这个道具')
 
+    const countNum = Number(body.count ?? 1)
+    if (!Number.isInteger(countNum) || countNum < 1) return fail('使用数量必须是正整数')
+    const count = countNum
+    if (count > held) return fail('仓库里没有这么多道具')
+
     if (item.kind === 'exp_pill') {
       if (pet.status === 'dead') return fail('这只灵宠已经死亡，先用复活卡复活')
-      const cap = cfg.level.caps[pet.rarity as PetRarity] ?? 0
-      if (cap > 0 && pet.level >= cap) return fail('已经是当前稀有度满级，不需要经验丹')
-      if (!(await spendInventory(db, me.id, itemId, 1))) return fail('道具不够')
-      const updated = await giveExp(db, pet, Number(item.value), cfg)
+      if (!(await spendInventory(db, me.id, itemId, count))) return fail('道具不够')
+
+      let cur = pet
+      let used = 0
+      for (let i = 0; i < count; i += 1) {
+        const cap = cfg.level.caps[cur.rarity as PetRarity] ?? 0
+        if (cap > 0 && cur.level >= cap) break
+        cur = await giveExp(db, cur, Number(item.value), cfg)
+        used += 1
+      }
+      if (used === 0) {
+        await addInventory(db, me.id, itemId, count)
+        return fail('已经是当前稀有度满级，不需要经验丹')
+      }
+      if (used < count) await addInventory(db, me.id, itemId, count - used)
       return ok({
-        pet: petView(updated, cfg, spMap),
+        pet: petView(cur, cfg, spMap),
         itemId,
-        remaining: held - 1,
+        used,
+        remaining: held - used,
       })
     }
 
     if (item.kind === 'revive') {
+      if (count !== 1) return fail('复活卡一次只能用 1 张')
       if (pet.status !== 'dead') return fail('只有死亡的灵宠才能使用复活卡')
       if (!(await spendInventory(db, me.id, itemId, 1))) return fail('道具不够')
       await db
@@ -1981,6 +1999,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       return ok({
         pet: fresh ? petView(fresh, cfg, spMap) : null,
         itemId,
+        used: 1,
         remaining: held - 1,
       })
     }

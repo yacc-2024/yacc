@@ -228,3 +228,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 封神榜：ORDER BY power DESC...；Rank.tsx 文案改掉时间排序
 - 删了 Draw.tsx 里「概率可在管理员后台调整」；其它用户端没这类字
 - pets API 56 条（全量 337 左右）
+
+**商店「仓库已有」位置 + 经验丹批量使用（2026-12-26）**
+
+- Shop.tsx：「仓库已有：N」放购买按钮下面；去掉 meta 里的「已有 N」
+- Inventory.tsx：使用弹层加 useCount 输入 + 全部按钮；api.petsUseItem(petId,itemId,count)
+- server use 端点加 count：经验丹循环 giveExp、到满级自动停并退回多扣的；复活卡 count 必须 1；返回 used
+- pets API 57 条

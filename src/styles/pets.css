@@ -1189,3 +1189,35 @@
 .pet-species-tools select.input {
   flex: 0 1 130px;
 }
+
+/* 灵宠商店：仓库已有（购买按钮下方） */
+.pet-shop-item__owned {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+/* 仓库：批量使用数量 */
+.pet-use-count {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  font-size: var(--fs-caption);
+}
+.pet-use-count label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pet-use-count .input {
+  width: 72px;
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: var(--fs-caption);
+}

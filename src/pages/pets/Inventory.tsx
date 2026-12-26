@@ -12,6 +12,7 @@ export function PetInventory() {
   const [error, setError] = useState<string | null>(null)
   const [using, setUsing] = useState<PetInventoryItem | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [useCount, setUseCount] = useState('1')
 
   const load = useCallback(async () => {
     if (mode !== 'online' || !account) return
@@ -66,10 +67,15 @@ export function PetInventory() {
 
   const useOn = async (petId: string, petName: string) => {
     if (!using) return
+    const wanted = Math.max(1, Math.min(using.count, Math.floor(Number(useCount) || 1)))
     setBusy(petId)
     try {
-      await api.petsUseItem(petId, using.itemId)
-      toast(using.kind === 'revive' ? `「${petName}」已复活` : `已对「${petName}」使用${using.name}`)
+      const res = await api.petsUseItem(petId, using.itemId, wanted)
+      toast(
+        using.kind === 'revive'
+          ? `「${petName}」已复活`
+          : `已对「${petName}」使用${using.name} ×${res.used ?? wanted}`,
+      )
       setUsing(null)
       await load()
     } catch (err) {
@@ -127,7 +133,10 @@ export function PetInventory() {
                     type="button"
                     className="btn btn--ghost"
                     disabled={it.count < 1}
-                    onClick={() => setUsing(it)}
+                    onClick={() => {
+                      setUseCount('1')
+                      setUsing(it)
+                    }}
                   >
                     使用
                   </button>
@@ -158,9 +167,32 @@ export function PetInventory() {
           <>
             <p className="t-caption faint" style={{ marginBottom: 8 }}>
               {using.kind === 'exp_pill'
-                ? '选一只要使用经验丹的灵宠（+100 经验）'
+                ? `选一只要使用${using.name}的灵宠（每个 +${using.value} 经验）`
                 : '选一只已经死亡的灵宠复活'}
             </p>
+            {using.kind === 'exp_pill' && using.count > 1 ? (
+              <div className="pet-use-count">
+                <label>
+                  <span>使用数量</span>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={using.count}
+                    value={useCount}
+                    onChange={(e) => setUseCount(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() => setUseCount(String(using.count))}
+                >
+                  全部（{using.count}）
+                </button>
+                <span className="t-caption faint">最多 {using.count} 个</span>
+              </div>
+            ) : null}
             {candidates.length === 0 ? (
               <p className="t-caption faint">
                 {using.kind === 'exp_pill' ? '没有可以使用的灵宠。' : '没有需要复活的灵宠。'}
