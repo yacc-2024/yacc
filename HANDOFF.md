@@ -297,3 +297,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 
 - RandomEventsEditor: openIdx state, header row (name/kind chip/weight/edit/delete) + body only when open; add 自动展开
 - .pet-event-list / .pet-event-card__header / .pet-event-chip / __body CSS
+
+**灵宠商店限购（2026-12-26）**
+
+- pet_items + limit_enabled/limit_count；新表 pet_item_purchases；SCHEMA_VERSION f
+- admin pet-items POST 支持 limitEnabled/limitCount（更新时 undefined 保留旧值）
+- /pets/shop 带 bought/limitLeft；/pets/shop/buy 条件 UPSERT 限购（并发超限退积分）
+- 后台 PetItemAdmin 勾选限购+数量；Shop 显示已购/剩余、售罄禁用、最多可买受剩余限制
+- pets 测试 71 条

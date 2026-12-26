@@ -849,6 +849,10 @@ export interface PetItemView {
   price: number
   active: boolean
   sort: number
+  limitEnabled: boolean
+  limitCount: number
+  bought?: number
+  limitLeft?: number | null
 }
 
 export interface PetCheckin {
@@ -2010,6 +2014,8 @@ export const api = {
     price?: number
     active?: boolean
     sort?: number
+    limitEnabled?: boolean
+    limitCount?: number
   }) => call<{ item: PetItemView }>('/admin/pet-items', { method: 'POST', body: input }),
 
   deleteAdminPetItem: (id: string) =>

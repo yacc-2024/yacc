@@ -77,8 +77,12 @@ export function PetShop() {
     return Math.max(1, Math.min(99, n))
   }
   const setQtyOf = (id: string, value: string) => setQty((q) => ({ ...q, [id]: value }))
-  const maxAffordable = (it: PetItemView) =>
-    Math.max(1, Math.min(99, Math.floor(me.points / Math.max(1, it.price))))
+  const maxAffordable = (it: PetItemView) => {
+    const affordable = Math.floor(me.points / Math.max(1, it.price))
+    const limited = it.limitEnabled ? (it.limitLeft ?? 0) : 99
+    return Math.max(0, Math.min(99, affordable, limited))
+  }
+  const isLimitedOut = (it: PetItemView) => it.limitEnabled && (it.limitLeft ?? 0) <= 0
 
   const buy = async (it: PetItemView) => {
     const n = qtyOf(it.id)
@@ -152,6 +156,11 @@ export function PetShop() {
                   <span className="t-caption faint" style={{ display: 'block' }}>
                     {itemEffectText(it)}
                   </span>
+                  {it.limitEnabled ? (
+                    <span className="t-caption faint" style={{ display: 'block' }}>
+                      每人限购 {it.limitCount} 个 · 已购 {it.bought ?? 0} · 剩余 {it.limitLeft ?? 0}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="pet-shop-item__buy">
                   <span className="pet-shop-item__price t-num">{it.price} 积分 / 个</span>
@@ -185,21 +194,29 @@ export function PetShop() {
                       ＋
                     </button>
                   </span>
-                  <button
-                    type="button"
-                    className="linklike"
-                    disabled={busy === it.id}
-                    onClick={() => setQtyOf(it.id, String(maxAffordable(it)))}
-                  >
-                    最多买 {maxAffordable(it)} 个
-                  </button>
+                  {maxAffordable(it) > 0 ? (
+                    <button
+                      type="button"
+                      className="linklike"
+                      disabled={busy === it.id}
+                      onClick={() => setQtyOf(it.id, String(maxAffordable(it)))}
+                    >
+                      最多买 {maxAffordable(it)} 个
+                    </button>
+                  ) : isLimitedOut(it) ? (
+                    <span className="t-caption faint">已限购完</span>
+                  ) : null}
                   <button
                     type="button"
                     className="btn btn--primary"
-                    disabled={busy === it.id}
+                    disabled={busy === it.id || isLimitedOut(it)}
                     onClick={() => void buy(it)}
                   >
-                    {busy === it.id ? '购买中…' : `购买 ×${qtyOf(it.id)}`}
+                    {isLimitedOut(it)
+                      ? '已限购'
+                      : busy === it.id
+                        ? '购买中…'
+                        : `购买 ×${qtyOf(it.id)}`}
                   </button>
                   <span className="t-caption faint">合计 {it.price * qtyOf(it.id)} 积分</span>
                   <span className="pet-shop-item__owned">仓库已有：{owned(it.id)}</span>

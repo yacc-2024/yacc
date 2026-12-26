@@ -1526,6 +1526,8 @@ export interface PetItemRow {
   price: number
   active: number
   sort: number
+  limit_enabled: number
+  limit_count: number
   created_at: string
   updated_at: string
 }
@@ -1608,6 +1610,8 @@ function petItemView(it: PetItemRow) {
     price: Number(it.price),
     active: it.active === 1,
     sort: Number(it.sort),
+    limitEnabled: it.limit_enabled === 1,
+    limitCount: Number(it.limit_count ?? 0),
   }
 }
 
@@ -2305,7 +2309,23 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const rows = await db
       .prepare('SELECT * FROM pet_items WHERE active = 1 ORDER BY sort ASC, created_at ASC')
       .all<PetItemRow>()
-    return ok({ items: rows.map(petItemView) })
+    const purchased = me
+      ? await db
+          .prepare('SELECT item_id, bought FROM pet_item_purchases WHERE user_id = ?')
+          .bind(me.id)
+          .all<{ item_id: string; bought: number }>()
+      : []
+    const boughtMap = new Map(purchased.map((p) => [p.item_id, Number(p.bought)]))
+    return ok({
+      items: rows.map((it) => {
+        const bought = Number(boughtMap.get(it.id) ?? 0)
+        return {
+          ...petItemView(it),
+          bought,
+          limitLeft: it.limit_enabled === 1 ? Math.max(0, Number(it.limit_count) - bought) : null,
+        }
+      }),
+    })
   }
 
   if (path === '/pets/shop/buy' && method === 'POST') {
@@ -2325,18 +2345,69 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       .bind(itemId)
       .first<PetItemRow>()
     if (!item) return fail('这个道具不在售')
+
+    let leftBefore = 0
+    if (item.limit_enabled === 1) {
+      const br = await db
+        .prepare('SELECT bought FROM pet_item_purchases WHERE user_id = ? AND item_id = ?')
+        .bind(me.id, itemId)
+        .first<{ bought: number }>()
+      const bought = Number(br?.bought ?? 0)
+      leftBefore = Math.max(0, Number(item.limit_count) - bought)
+      if (leftBefore <= 0) return fail(`每人限购 ${item.limit_count} 个，你已经买满了`, 400)
+      if (count > leftBefore) return fail(`每人限购 ${item.limit_count} 个，你还能买 ${leftBefore} 个`, 400)
+    }
+
     const cost = Number(item.price) * count
     if (cost > 0) {
       const paid = await spendPoints(db, me.id, cost)
       if (!paid) return fail('积分不够', 400)
     }
+
+    if (item.limit_enabled === 1) {
+      const nowBuy = nowIso()
+      const claimed = await db
+        .prepare(
+          `INSERT INTO pet_item_purchases (user_id, item_id, bought, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id, item_id) DO UPDATE SET bought = bought + excluded.bought, updated_at = excluded.updated_at
+           WHERE bought + excluded.bought <= ?`,
+        )
+        .bind(me.id, itemId, count, nowBuy, Number(item.limit_count))
+        .run()
+      if (claimed.changes === 0) {
+        // 并发下超过限购：把刚才扣掉的积分退回去
+        if (cost > 0) {
+          await addPoints(db, me.id, cost)
+          await addLedger(db, me.id, cost, 'shop_buy_refund', itemId)
+        }
+        return fail('限购数量不足，请刷新后重试', 400)
+      }
+    }
+
     await addInventory(db, me.id, itemId, count)
     if (cost > 0) await addLedger(db, me.id, -cost, 'shop_buy', itemId)
     const inv = await db
       .prepare('SELECT count FROM pet_inventory WHERE user_id = ? AND item_id = ?')
       .bind(me.id, itemId)
       .first<{ count: number }>()
-    return ok({ itemId, count: Number(inv?.count ?? count), spent: cost })
+    const nextBought = item.limit_enabled === 1
+      ? Number(
+          (
+            await db
+              .prepare('SELECT bought FROM pet_item_purchases WHERE user_id = ? AND item_id = ?')
+              .bind(me.id, itemId)
+              .first<{ bought: number }>()
+          )?.bought ?? 0,
+        )
+      : undefined
+    return ok({
+      itemId,
+      count: Number(inv?.count ?? count),
+      spent: cost,
+      ...(nextBought !== undefined
+        ? { bought: nextBought, limitLeft: Math.max(0, Number(item.limit_count) - nextBought) }
+        : {}),
+    })
   }
 
   /* ----- 使用道具 ----- */
@@ -3200,11 +3271,17 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       if (!old) return fail('找不到这个道具', 404)
       const nextName = name || old.name
       if (nextName.length > 20) return fail('道具名最多 20 个字')
+      const limitEnabled =
+        body.limitEnabled === undefined ? old.limit_enabled : body.limitEnabled ? 1 : 0
+      const rawLimit =
+        body.limitCount === undefined ? old.limit_count : Math.floor(Number(body.limitCount) || 0)
+      const limitCount = Math.max(0, rawLimit)
+      if (limitEnabled === 1 && limitCount < 1) return fail('开启限购时，限购数量至少为 1')
       await db
         .prepare(
-          'UPDATE pet_items SET name = ?, description = ?, kind = ?, value = ?, price = ?, active = ?, sort = ?, updated_at = ? WHERE id = ?',
+          'UPDATE pet_items SET name = ?, description = ?, kind = ?, value = ?, price = ?, active = ?, sort = ?, limit_enabled = ?, limit_count = ?, updated_at = ? WHERE id = ?',
         )
-        .bind(nextName, description, kind, value, price, active, sort, now, idInput)
+        .bind(nextName, description, kind, value, price, active, sort, limitEnabled, limitCount, now, idInput)
         .run()
       const fresh = await db.prepare('SELECT * FROM pet_items WHERE id = ?').bind(idInput).first<PetItemRow>()
       return ok({ item: petItemView(fresh!) })
@@ -3213,12 +3290,15 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     if (!name) return fail('道具名不能为空')
     if (name.length > 20) return fail('道具名最多 20 个字')
     const newId = randomHex(8)
+    const limitEnabled = body.limitEnabled ? 1 : 0
+    const limitCount = Math.max(0, Math.floor(Number(body.limitCount) || 0))
+    if (limitEnabled === 1 && limitCount < 1) return fail('开启限购时，限购数量至少为 1')
     await db
       .prepare(
-        `INSERT INTO pet_items (id, name, description, kind, value, price, active, sort, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pet_items (id, name, description, kind, value, price, active, sort, limit_enabled, limit_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(newId, name, description, kind, value, price, active, sort, now, now)
+      .bind(newId, name, description, kind, value, price, active, sort, limitEnabled, limitCount, now, now)
       .run()
     const row = await db.prepare('SELECT * FROM pet_items WHERE id = ?').bind(newId).first<PetItemRow>()
     return ok({ item: petItemView(row!) })

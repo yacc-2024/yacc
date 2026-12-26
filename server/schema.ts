@@ -719,6 +719,8 @@ CREATE TABLE IF NOT EXISTS pet_items (
   price INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
   sort INTEGER NOT NULL DEFAULT 0,
+  limit_enabled INTEGER NOT NULL DEFAULT 0,
+  limit_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -763,5 +765,14 @@ CREATE TABLE IF NOT EXISTS pet_weekly_titles (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   PRIMARY KEY (week_key, user_id)
+);
+
+-- 个人限购累计（每个用户在单个道具上已购数量）
+CREATE TABLE IF NOT EXISTS pet_item_purchases (
+  user_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  bought INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, item_id)
 );
 `

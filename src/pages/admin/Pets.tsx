@@ -919,6 +919,8 @@ interface ItemDraft {
   price: string
   sort: string
   active: boolean
+  limitEnabled: boolean
+  limitCount: string
 }
 
 const blankItemDraft = (): ItemDraft => ({
@@ -929,6 +931,8 @@ const blankItemDraft = (): ItemDraft => ({
   price: '100',
   sort: '0',
   active: true,
+  limitEnabled: false,
+  limitCount: '1',
 })
 
 function PetItemAdmin({
@@ -962,6 +966,8 @@ function PetItemAdmin({
       price: String(it.price),
       sort: String(it.sort),
       active: it.active,
+      limitEnabled: it.limitEnabled ?? false,
+      limitCount: String(it.limitCount ?? 1),
     })
   }
 
@@ -982,6 +988,8 @@ function PetItemAdmin({
         price: Number(form.price) || 0,
         sort: Number(form.sort) || 0,
         active: form.active,
+        limitEnabled: form.limitEnabled,
+        limitCount: Math.max(0, Math.floor(Number(form.limitCount) || 0)),
       })
       toast(editingId ? '道具已保存' : '道具已添加')
       reset()
@@ -1090,6 +1098,25 @@ function PetItemAdmin({
             />{' '}
             上架中
           </label>
+          <label className="pet-edit-checks" style={{ alignSelf: 'end' }}>
+            <input
+              type="checkbox"
+              checked={form.limitEnabled}
+              onChange={(e) => setField('limitEnabled', e.target.checked)}
+            />{' '}
+            开启限购（每人累计）
+          </label>
+          <label className="pet-edit-field">
+            <span>限购数量（每人最多买几个）</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              disabled={!form.limitEnabled}
+              value={form.limitCount}
+              onChange={(e) => setField('limitCount', e.target.value)}
+            />
+          </label>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void save()}>
@@ -1127,6 +1154,7 @@ function PetItemAdmin({
                 <span className="t-caption faint" style={{ display: 'block' }}>
                   {it.kind === 'exp_pill' ? `使用 +${it.value} 经验` : it.kind === 'revive' ? '复活死亡灵宠' : it.kind === 'energy_pill_low' ? `恢复 ${it.value}% 精力` : it.kind === 'energy_pill_high' ? '回满精力 + 概率「灵光护体」' : it.kind === 'cleanse' ? '清除一切负面效果（不能复活）' : it.kind}
                   {' · '}价格 {it.price} 积分 · 排序 {it.sort}
+                  {it.limitEnabled ? ` · 每人限购 ${it.limitCount} 个` : ''}
                 </span>
               </span>
               <span className="pet-shop-item__buy">

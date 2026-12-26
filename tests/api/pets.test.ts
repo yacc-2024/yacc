@@ -1105,6 +1105,54 @@ describe('灵宠：商店批量购买', () => {
   })
 })
 
+describe('灵宠商店：限购', () => {
+  it('管理员设置限购数量后，每人累计不能超买；可关闭限购', async () => {
+    const a = await registerVerified('限购甲')
+    await claimStarter(a.token)
+    await setPoints(a.id, 1000)
+    const admin = await getAdmin()
+
+    const got = await call('GET', '/admin/pet-items', undefined, admin)
+    const item = got.body.data.items.find((x: any) => x.id === 'exp_pill')
+    expect(item.limitEnabled).toBe(false)
+
+    const saved = await call(
+      'POST',
+      '/admin/pet-items',
+      { ...item, limitEnabled: true, limitCount: 2 },
+      admin,
+    )
+    expect(saved.status).toBe(200)
+    expect(saved.body.data.item.limitEnabled).toBe(true)
+    expect(saved.body.data.item.limitCount).toBe(2)
+
+    const buy2 = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 2 }, a.token)
+    expect(buy2.status).toBe(200)
+    expect(buy2.body.data.limitLeft).toBe(0)
+
+    const buy3 = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 1 }, a.token)
+    expect(buy3.status).toBe(400)
+    expect(buy3.body.error).toContain('限购')
+
+    const shop = await call('GET', '/pets/shop', undefined, a.token)
+    const view = shop.body.data.items.find((x: any) => x.id === 'exp_pill')
+    expect(view.bought).toBe(2)
+    expect(view.limitLeft).toBe(0)
+    expect(view.limitEnabled).toBe(true)
+    expect(view.limitCount).toBe(2)
+
+    // 关闭限购后可以继续买
+    await call(
+      'POST',
+      '/admin/pet-items',
+      { ...item, limitEnabled: false, limitCount: 2 },
+      admin,
+    )
+    const buyMore = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 1 }, a.token)
+    expect(buyMore.status).toBe(200)
+  })
+})
+
 describe('管理员：数值配置可调', () => {
   it('后台改签到积分和签到道具后，签到按新配置发放', async () => {
     const a = await registerVerified('配置签到甲')
