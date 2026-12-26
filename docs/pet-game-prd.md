@@ -994,3 +994,35 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 ### 其他
 - SCHEMA_VERSION → `2026-12-26d`；pets 新列 `effects`；新表 `pet_random_quizzes`
 - 测试：pets API 63 → 67 条（兑换 / 随机事件增益 / 问答 / 清心涤尘丹）
+
+## 32. 灵宠战力榜 Top 20 + 每周天榜称号（2026-12-26）
+
+### 榜单
+- 战力榜 `LIMIT 10` → **20**；排序仍 `power DESC, level DESC, created_at ASC`
+- 页面 Segmented 文案改「战力榜 Top 20」，说明加「每周一 00:00（北京时间）结算，前 20 名获得 7 天称号」
+- leaderboard 响应新增 `weekly: {weekKey, expiresAt}`，每项新增 `weeklyTitle: {title, style, rank} | null`
+- Rank 页在主人名旁渲染新称号铭牌（`.svip--tianbang1..4`）
+
+### 每周结算（`ensurePetWeeklyTitles`，在 handlePetRoutes 入口调用）
+- 时间：`petWeekInfo()` 按北京时间算周一 00:00 起的一周；每周一 00:00 后的第一次访问结算，幂等（settings `pet_weekly_settle` = weekKey；原子 UPDATE 领取）
+- 取**当时**的战力前 20；同一账号多只上榜只按最高名次发一个
+- 称号（方案 G）：
+  - 第1名 `天榜·破晓执炬`（style `tianbang1`）
+  - 第2名 `天榜·守夜星辰`（`tianbang2`）
+  - 第3名 `天榜·回声之刃`（`tianbang3`）
+  - 第4–20名 `天榜·微光同行`（`tianbang4`）
+- 写入 users：titles 加称号、title_expires[title]=下周一 ISO、title_styles[title]=对应 style、
+  shown_titles 把新称号放最前（去重，最多 3 个）
+- 新表 `pet_weekly_titles`（week_key, user_id, pet_id, rank, title, style, created_at, expires_at; PK week_key+user_id）
+- SCHEMA_VERSION → `2026-12-26e`
+- **到期过滤修复**：`parseShown` 接受 title_expires 并过滤已过期的展示称号（全部 8 个调用点都传了），否则过期 weekly 称号还会显示
+
+### 铭牌样式
+- `BadgeStyle` + `BADGE_STYLES` 新增 tianbang1..4
+- components.css 新增四档：黑紫金 / 月华银蓝 / 赤霞古铜 / 青玉墨绿，左侧「壹/贰/叁/灵」灵印，
+  1 名有流光、其余静态；prefers-reduced-motion 关闭动画
+- 设计稿：`docs/pet-weekly-title-design.md` + `docs/design/pet-weekly-title-mockup.svg`
+
+### 测试
+- pets API 67 → 69 条：结算后 1/2/3 各称号、4–20 同名、titleExpires 7 天内、titleStyles/style、leaderboard weeklyTitle；过期后 /auth/me 的 titles 与 shownTitles 不含它
+- 原「最多 10 名」测试改名/断言为 20

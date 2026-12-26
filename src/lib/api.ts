@@ -2015,8 +2015,13 @@ export const api = {
   petsLeaderboard: (scope: 'power' | 'deify') =>
     call<{
       scope: string
+      weekly?: { weekKey: string; expiresAt: string }
       items: Array<
-        PetView & { rank: number; owner: { name: string; uid: string } }
+        PetView & {
+          rank: number
+          owner: { name: string; uid: string }
+          weeklyTitle?: { title: string; style: string; rank: number } | null
+        }
       >
     }>(`/pets/leaderboard?scope=${scope}`, { ttl: 30_000 }),
 

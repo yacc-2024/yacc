@@ -267,3 +267,14 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 新道具 cleanse_pill 清心涤尘丹 800 分（seed 3）；清 debuff + 差心情→normal；不能复活
 - 后台数值配置新增 RandomEventsEditor；PetItemAdmin 加 cleanse 类型
 - SCHEMA_VERSION 2026-12-26d；pets 测试 67 条
+
+**战力榜 Top20 + 每周天榜称号（2026-12-26）**
+
+- petWeekInfo() 北京时间周界；ensurePetWeeklyTitles() 在 handlePetRoutes 入口调用（settings pet_weekly_settle + 原子 UPDATE claim）
+- 称号：1 天榜·破晓执炬 tianbang1；2 天榜·守夜星辰 tianbang2；3 天榜·回声之刃 tianbang3；4-20 天榜·微光同行 tianbang4
+- 写入 users.titles/title_expires/title_styles/shown_titles；新表 pet_weekly_titles；schema 2026-12-26e
+- leaderboard LIMIT 20、weeklyTitle、weekly；Rank.tsx Top20 文案 + svip--tianbangX 徽章
+- parseShown 增加 expires 过滤并更新全部 8 个 call sites（过期 weekly 称号会消失）
+- components.css 四档新铭牌；BadgeStyle/BADGE_STYLES 加 4 个
+- 设计稿 docs/pet-weekly-title-design.md + docs/design/pet-weekly-title-mockup.svg
+- pets 测试 69 条

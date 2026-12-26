@@ -751,4 +751,17 @@ CREATE TABLE IF NOT EXISTS pet_random_quizzes (
   resolved_at TEXT,
   result TEXT
 );
+
+-- 每周天榜称号快照
+CREATE TABLE IF NOT EXISTS pet_weekly_titles (
+  week_key TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  pet_id TEXT,
+  rank INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  style TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  PRIMARY KEY (week_key, user_id)
+);
 `

@@ -1759,6 +1759,124 @@ export interface PetRouteInput {
   request: Request
 }
 
+/* ---------------- 每周天榜称号（每周一 00:00 北京时间结算 · 7 天有效） ---------------- */
+
+function petWeekInfo(now = Date.now()): { weekKey: string; mondayStartUtc: number; nextMondayUtc: number } {
+  const bj = new Date(now + 8 * 3600_000)
+  const y = bj.getUTCFullYear()
+  const m = bj.getUTCMonth()
+  const d = bj.getUTCDate()
+  const daysSinceMonday = (bj.getUTCDay() + 6) % 7
+  const mondayStartUtc = Date.UTC(y, m, d) - 8 * 3600_000 - daysSinceMonday * 86_400_000
+  const nextMondayUtc = mondayStartUtc + 7 * 86_400_000
+  const weekKey = new Date(mondayStartUtc + 8 * 3600_000).toISOString().slice(0, 10)
+  return { weekKey, mondayStartUtc, nextMondayUtc }
+}
+
+export function weeklyTitleForRank(rank: number): string {
+  if (rank === 1) return '天榜·破晓执炬'
+  if (rank === 2) return '天榜·守夜星辰'
+  if (rank === 3) return '天榜·回声之刃'
+  return '天榜·微光同行'
+}
+
+export function weeklyStyleForRank(rank: number): string {
+  return rank <= 3 ? `tianbang${rank}` : 'tianbang4'
+}
+
+function parseJsonStringArray(raw: string | null | undefined): string[] {
+  try {
+    const v = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function parseJsonRecord(raw: string | null | undefined): Record<string, string> {
+  try {
+    const v = JSON.parse(raw ?? '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** 每周一 00:00 后第一次访问时自动结算上一周的榜单（幂等，一周只结算一次） */
+export async function ensurePetWeeklyTitles(db: DB): Promise<void> {
+  const { weekKey, nextMondayUtc } = petWeekInfo()
+  const cur = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_weekly_settle'")
+    .first<{ value: string }>()
+  if (cur?.value === weekKey) return
+
+  await db
+    .prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('pet_weekly_settle', '')")
+    .run()
+  const claim = await db
+    .prepare("UPDATE settings SET value = ? WHERE key = 'pet_weekly_settle' AND value <> ?")
+    .bind(weekKey, weekKey)
+    .run()
+  if (claim.changes === 0) return
+
+  const now = nowIso()
+  const expiresAt = new Date(nextMondayUtc).toISOString()
+  const top = await db
+    .prepare(
+      `SELECT id AS pet_id, owner_id, power FROM pets
+       ORDER BY power DESC, level DESC, created_at ASC LIMIT 20`,
+    )
+    .all<{ pet_id: string; owner_id: string; power: number }>()
+
+  const seen = new Set<string>()
+  for (let i = 0; i < top.length; i += 1) {
+    const row = top[i]
+    if (seen.has(row.owner_id)) continue // 同一账号只按最高名次发一个
+    seen.add(row.owner_id)
+    const rank = i + 1
+    const title = weeklyTitleForRank(rank)
+    const style = weeklyStyleForRank(rank)
+
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO pet_weekly_titles
+         (week_key, user_id, pet_id, rank, title, style, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(weekKey, row.owner_id, row.pet_id, rank, title, style, now, expiresAt)
+      .run()
+
+    const u = await db
+      .prepare('SELECT titles, shown_titles, title_styles, title_expires FROM users WHERE id = ?')
+      .bind(row.owner_id)
+      .first<{
+        titles: string | null
+        shown_titles: string | null
+        title_styles: string | null
+        title_expires: string | null
+      }>()
+    if (!u) continue
+
+    const titles = parseJsonStringArray(u.titles)
+    if (!titles.includes(title)) titles.push(title)
+    const styles = parseJsonRecord(u.title_styles)
+    styles[title] = style
+    const exp = parseJsonRecord(u.title_expires)
+    exp[title] = expiresAt
+
+    const shownAll = parseJsonStringArray(u.shown_titles)
+    const liveShown = shownAll.filter((t) => !exp[t] || exp[t] > now)
+    const shown = [title, ...liveShown.filter((t) => t !== title)].slice(0, 3)
+
+    await db
+      .prepare(
+        'UPDATE users SET titles = ?, shown_titles = ?, title_styles = ?, title_expires = ? WHERE id = ?',
+      )
+      .bind(JSON.stringify(titles), JSON.stringify(shown), JSON.stringify(styles), JSON.stringify(exp), row.owner_id)
+      .run()
+  }
+}
+
 export async function handlePetRoutes(input: PetRouteInput): Promise<Response | null> {
   const { db, me, path, method, url, request } = input
   if (
@@ -1773,6 +1891,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
   }
 
   const cfg = await getPetConfig(db)
+  await ensurePetWeeklyTitles(db)
   const spMap = await loadSpeciesMap(db)
   const speciesPool = activeSpeciesList(spMap)
 
@@ -1795,7 +1914,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
             .prepare(
               `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
                FROM pets p JOIN users u ON u.id = p.owner_id
-               ORDER BY p.power DESC, p.level DESC, p.created_at ASC LIMIT 10`,
+               ORDER BY p.power DESC, p.level DESC, p.created_at ASC LIMIT 20`,
             )
             .all<BoardRow>()
         : await db
@@ -1809,12 +1928,27 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     if (me && me.verified) {
       await bumpQuest(db, me.id, scope === 'power' ? 'view_power_rank' : 'view_deify_rank', 1, cfg)
     }
+    const winfo = petWeekInfo()
+    const weeklyRows = await db
+      .prepare('SELECT user_id, title, style, rank FROM pet_weekly_titles WHERE week_key = ? AND expires_at > ?')
+      .bind(winfo.weekKey, nowIso())
+      .all<{ user_id: string; title: string; style: string; rank: number }>()
+    const weeklyByUser = new Map(weeklyRows.map((w) => [w.user_id, w]))
     return ok({
       scope,
+      weekly: { weekKey: winfo.weekKey, expiresAt: new Date(winfo.nextMondayUtc).toISOString() },
       items: rows.map((r, i) => ({
         rank: i + 1,
         ...petView(r, cfg, spMap),
         owner: { name: r.owner_name, uid: formatUid(r.owner_uid) },
+        weeklyTitle:
+          scope === 'power' && weeklyByUser.has(r.owner_id)
+            ? {
+                title: weeklyByUser.get(r.owner_id)!.title,
+                style: weeklyByUser.get(r.owner_id)!.style,
+                rank: weeklyByUser.get(r.owner_id)!.rank,
+              }
+            : null,
       })),
     })
   }

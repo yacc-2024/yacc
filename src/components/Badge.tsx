@@ -13,6 +13,10 @@ export type BadgeStyle =
   | 'neon'
   | 'rosy'
   | 'plain'
+  | 'tianbang1'
+  | 'tianbang2'
+  | 'tianbang3'
+  | 'tianbang4'
 
 export function badgeKindOf(
   role: string | undefined,
@@ -47,6 +51,10 @@ export const BADGE_STYLES: Array<{ value: BadgeStyle; label: string }> = [
   { value: 'neon', label: '霓虹渐变' },
   { value: 'rosy', label: '玫瑰渐变' },
   { value: 'plain', label: '普通铭牌' },
+  { value: 'tianbang1', label: '天榜·破晓执炬' },
+  { value: 'tianbang2', label: '天榜·守夜星辰' },
+  { value: 'tianbang3', label: '天榜·回声之刃' },
+  { value: 'tianbang4', label: '天榜·微光同行' },
 ]
 
 export function Badge({

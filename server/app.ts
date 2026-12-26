@@ -219,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-26d'
+const SCHEMA_VERSION = '2026-12-26e'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
@@ -429,7 +429,7 @@ function toUser(row: UserRow): User {
         return true
       }
     }),
-    shownTitles: parseShown(row.shown_titles, row.titles, row.title),
+    shownTitles: parseShown(row.shown_titles, row.titles, row.title, row.title_expires as string | null),
     badgeStyle: row.badge_style ?? null,
     signature: row.signature ?? null,
     hideBadge: Number(row.hide_badge ?? 0) === 1,
@@ -681,8 +681,18 @@ function parseShown(
   raw: string | null | undefined,
   titlesRaw: string | null | undefined,
   legacy: string | null,
+  expiresRaw?: string | null,
 ): string[] {
-  const all = parseTitles(titlesRaw, legacy)
+  const titlesAll = parseTitles(titlesRaw, legacy)
+  let exp: Record<string, string> = {}
+  if (expiresRaw) {
+    try {
+      exp = JSON.parse(expiresRaw) as Record<string, string>
+    } catch {
+      exp = {}
+    }
+  }
+  const all = titlesAll.filter((t) => !exp[t] || exp[t] > nowIso())
   if (raw) {
     try {
       const list = JSON.parse(raw)
@@ -2808,7 +2818,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           memberId: row.member_id ?? null,
           label: (() => {
             const IDENTITY = ['管理员', '剧组成员', '认证成员']
-            const shown = parseShown(row.shown_titles, row.titles, row.title).filter(
+            const shown = parseShown(row.shown_titles, row.titles, row.title, row.title_expires as string | null).filter(
               (t) => !IDENTITY.includes(t),
             )
             return shown.length ? shown.join(' · ') : summary.label
@@ -2821,7 +2831,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
         return true
       }
     }),
-          shownTitles: parseShown(row.shown_titles, row.titles, row.title),
+          shownTitles: parseShown(row.shown_titles, row.titles, row.title, row.title_expires as string | null),
           badgeStyle: row.badge_style ?? null,
           titleStyles: parseTitleStyles(row.title_styles),
     privacy: parsePrivacy(row.privacy),
@@ -4689,14 +4699,14 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           badge: shortBadge(r.role as string, r.uid as number | null),
           badgeKind: badgeKind(r.role as string, r.uid as number | null),
           badgeStyle: (r.badge_style as string | null) ?? null,
-          shownTitles: parseShown(r.shown_titles as string | null, r.titles as string | null, r.title as string | null),
+          shownTitles: parseShown(r.shown_titles as string | null, r.titles as string | null, r.title as string | null, r.title_expires as string | null),
           titleStyles: parseTitleStyles(r.title_styles as string | null),
           avatarFrame: (r.avatar_frame as string | null) ?? null,
           label:
             parseShown(
               r.shown_titles as string | null,
               r.titles as string | null,
-              r.title as string | null,
+              r.title as string | null,r.title_expires as string | null
             ).join(' · ') || describeUid(r.uid as number | null).label,
           likes: Number(r.likes ?? 0),
           comments: Number(r.comments ?? 0),
@@ -4819,14 +4829,14 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           badge: shortBadge(row.role as string, row.uid as number | null),
           badgeKind: badgeKind(row.role as string, row.uid as number | null),
           badgeStyle: (row.badge_style as string | null) ?? null,
-          shownTitles: parseShown(row.shown_titles as string | null, row.titles as string | null, row.title as string | null),
+          shownTitles: parseShown(row.shown_titles as string | null, row.titles as string | null, row.title as string | null, row.title_expires as string | null),
           titleStyles: parseTitleStyles(row.title_styles as string | null),
           avatarFrame: (row.avatar_frame as string | null) ?? null,
           label:
             parseShown(
               row.shown_titles as string | null,
               row.titles as string | null,
-              row.title as string | null,
+              row.title as string | null,row.title_expires as string | null
             ).join(' · ') || describeUid(row.uid as number | null).label,
           likes: Number(likes?.n ?? 0),
           liked: Boolean(liked),
@@ -8223,7 +8233,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           shownTitles: parseShown(
             r.shown_titles as string | null,
             r.titles as string | null,
-            r.title as string | null,
+            r.title as string | null,r.title_expires as string | null
           ),
           memberId: (r.member_id as string | null) ?? null,
           keyCode: (r.key_code as string | null) ?? null,

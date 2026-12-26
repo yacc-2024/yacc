@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetWeeklyTitles, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -578,14 +578,14 @@ describe('灵宠：新手任务保底 Lv.10', () => {
 })
 
 describe('灵宠：榜单与封神', () => {
-  it('战力榜按战力降序，最多 10 名', async () => {
+  it('战力榜按战力降序，最多 20 名', async () => {
     const a = await registerVerified('榜单甲')
     const pet = await claimStarter(a.token)
     await patchPet(pet.id, { power: 777777 })
 
     const res = await call('GET', '/pets/leaderboard?scope=power')
     expect(res.status).toBe(200)
-    expect(res.body.data.items.length).toBeLessThanOrEqual(10)
+    expect(res.body.data.items.length).toBeLessThanOrEqual(20)
     expect(res.body.data.items[0].power).toBe(777777)
     expect(res.body.data.items[0].owner.name).toBe('榜单甲')
   })
@@ -1302,6 +1302,75 @@ describe('灵宠：清心涤尘丹', () => {
     expect(used.status).toBe(200)
     expect(used.body.data.pet.effects.length).toBe(0)
     expect(used.body.data.pet.status).toBe('alive')
+  })
+})
+
+describe('灵宠：每周天榜称号', () => {
+  it('结算前 20：1/2/3 名各有称号，4-20 同名；7 天有效并写入称号/铭牌', async () => {
+    const names = ['周榜甲', '周榜乙', '周榜丙', '周榜丁']
+    const pows = [500000, 400000, 300000, 200000]
+    const accts = []
+    for (let i = 0; i < names.length; i += 1) {
+      const a = await registerVerified(names[i])
+      const pet = await claimStarter(a.token)
+      await patchPet(pet.id, { power: pows[i] })
+      accts.push({ a, pet })
+    }
+
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_weekly_settle'").run()
+    await ensurePetWeeklyTitles(env.db)
+
+    const rows = await env.db
+      .prepare('SELECT * FROM pet_weekly_titles ORDER BY rank')
+      .all<{ rank: number; user_id: string; title: string; style: string; expires_at: string }>()
+    expect(rows.length).toBe(4)
+    expect(rows[0].title).toBe('天榜·破晓执炬')
+    expect(rows[1].title).toBe('天榜·守夜星辰')
+    expect(rows[2].title).toBe('天榜·回声之刃')
+    expect(rows[3].title).toBe('天榜·微光同行')
+    expect(rows[0].style).toBe('tianbang1')
+    expect(rows[3].style).toBe('tianbang4')
+
+    const urow = await env.db
+      .prepare('SELECT titles, shown_titles, title_styles, title_expires FROM users WHERE id = ?')
+      .bind(accts[0].a.id)
+      .first<{ titles: string; shown_titles: string; title_styles: string; title_expires: string }>()
+    expect(JSON.parse(urow!.titles)).toContain('天榜·破晓执炬')
+    expect(JSON.parse(urow!.title_styles)['天榜·破晓执炬']).toBe('tianbang1')
+    const exp = new Date(JSON.parse(urow!.title_expires)['天榜·破晓执炬']).getTime()
+    expect(exp).toBeGreaterThan(Date.now())
+    expect(exp - Date.now()).toBeLessThanOrEqual(7 * 24 * 3600_000)
+
+    const board = await call('GET', '/pets/leaderboard?scope=power')
+    expect(board.body.data.items[0].weeklyTitle.title).toBe('天榜·破晓执炬')
+    expect(board.body.data.items[3].weeklyTitle.title).toBe('天榜·微光同行')
+  })
+
+  it('称号过期后：/auth/me 的 titles 与 shownTitles 都不再包含它', async () => {
+    const a = await registerVerified('过期甲')
+    const pet = await claimStarter(a.token)
+    await patchPet(pet.id, { power: 888888 })
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_weekly_settle'").run()
+    await ensurePetWeeklyTitles(env.db)
+
+    const me1 = await call('GET', '/auth/me', undefined, a.token)
+    expect(me1.body.data.user.titles).toContain('天榜·破晓执炬')
+    expect(me1.body.data.user.shownTitles).toContain('天榜·破晓执炬')
+
+    const u = await env.db
+      .prepare('SELECT title_expires FROM users WHERE id = ?')
+      .bind(a.id)
+      .first<{ title_expires: string }>()
+    const exp = JSON.parse(u!.title_expires)
+    exp['天榜·破晓执炬'] = new Date(Date.now() - 1000).toISOString()
+    await env.db
+      .prepare('UPDATE users SET title_expires = ? WHERE id = ?')
+      .bind(JSON.stringify(exp), a.id)
+      .run()
+
+    const me2 = await call('GET', '/auth/me', undefined, a.token)
+    expect(me2.body.data.user.titles).not.toContain('天榜·破晓执炬')
+    expect(me2.body.data.user.shownTitles).not.toContain('天榜·破晓执炬')
   })
 })
 

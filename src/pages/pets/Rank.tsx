@@ -12,7 +12,11 @@ import {
 } from './shared'
 import { PetArt } from './PetArt'
 
-type BoardItem = PetView & { rank: number; owner: { name: string; uid: string } }
+type BoardItem = PetView & {
+  rank: number
+  owner: { name: string; uid: string }
+  weeklyTitle?: { title: string; style: string; rank: number } | null
+}
 
 export function PetRank() {
   const { mode, account } = useApp()
@@ -57,13 +61,13 @@ export function PetRank() {
           value={scope}
           onChange={setScope}
           options={[
-            { value: 'power', label: '战力榜 Top 10' },
+            { value: 'power', label: '战力榜 Top 20' },
             { value: 'deify', label: '封神榜' },
           ]}
         />
         <p className="t-caption faint" style={{ margin: '10px 0 14px' }}>
           {scope === 'power'
-            ? '全服灵宠按战力从高到低，只展示前 10 名。'
+            ? '全服灵宠按战力从高到低，只展示前 20 名。每周一 00:00（北京时间）结算，前 20 名获得 7 天称号。'
             : '达到门槛自动封神，按战力从高到低排。'}
         </p>
 
@@ -96,6 +100,14 @@ export function PetRank() {
                     <Link to={`/u/${item.owner.uid}`} className="linklike">
                       {item.owner.name}
                     </Link>
+                    {item.weeklyTitle ? (
+                      <>
+                        {' '}
+                        <span className={`svip svip--${item.weeklyTitle.style}`}>
+                          {item.weeklyTitle.title}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                 </span>
                 <span className="pet-rank__power t-num">{shortNum(item.power)}</span>
