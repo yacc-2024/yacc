@@ -1342,3 +1342,26 @@
   padding-top: 8px;
   margin-top: 4px;
 }
+
+/* 天榜称号铭牌预览页 */
+.pet-title-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pet-title-preview__row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 14px;
+}
+.pet-title-preview__rank {
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+  font-weight: 700;
+}
+.pet-title-preview__note {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+}

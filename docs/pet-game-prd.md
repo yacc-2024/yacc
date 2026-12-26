@@ -1026,3 +1026,12 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 ### 测试
 - pets API 67 → 69 条：结算后 1/2/3 各称号、4–20 同名、titleExpires 7 天内、titleStyles/style、leaderboard weeklyTitle；过期后 /auth/me 的 titles 与 shownTitles 不含它
 - 原「最多 10 名」测试改名/断言为 20
+
+## 33. 兑换比例后台可调 + 称号铭牌预览页（2026-12-26）
+
+- 设置项 `settings.member_exchange_rate`（默认 10）；`/store/exchange` 改为读它（之前写死 10），`/store` 返回 `exchangeRate`
+- 新接口：`GET/POST /admin/exchange-rate {rate}`（权限 content:publish；1~100000 整数）
+- 后台「商品管理」(`/admin/products`) 顶部新增「会员积分 → 普通积分 兑换比例」卡片，可改并保存
+- 积分商城 / 兑换 Sheet / 积分不足提示 / 预填所需数量 都改用动态比例；抽卡与灵宠商店链接去掉写死的 1:10
+- 新页面 `/admin/pet-title-preview`（灵宠管理页顶部「预览天榜称号铭牌 →」）：用真实 `WeeklyTitleBadge` 渲染 4 档称号 + 说明
+- 测试：pets API 69 → 70 条（管理员改比例 → 商城展示和兑换按 1:5）

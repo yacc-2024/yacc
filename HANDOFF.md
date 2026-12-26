@@ -284,3 +284,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 删掉旧 .svip--tianbang* 配色版 CSS
 - 新增 WeeklyTitleBadge（Badge.tsx）+ .weekly-plaque 样式（组件：外框/内细线/云纹 wings/灵印方章/微字/榜首流光），Rank 与 TitleBadges 都走它
 - 4 档 CSS 变量：--tb-border/text/seal 等
+
+**兑换比例可调 + 铭牌预览（2026-12-26）**
+
+- settings member_exchange_rate 默认 10；/store 返回 exchangeRate；/store/exchange 读设置
+- 新 GET/POST /admin/exchange-rate（content:publish）；Products.tsx 顶部卡片改比例
+- Store.tsx 全部动态 exchangeRate；Shop/Draw 链接去掉 1:10
+- 新页 /admin/pet-title-preview（PetTitlePreview.tsx，用 WeeklyTitleBadge），Pet admin 顶部有 Link
+- pets 测试 70 条

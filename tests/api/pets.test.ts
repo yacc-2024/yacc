@@ -1177,6 +1177,33 @@ describe('会员积分兑换普通积分（1:10）', () => {
   })
 })
 
+describe('管理员：会员积分兑换比例可改', () => {
+  it('默认 1:10，管理员改成 1:5 后商城展示和兑换都按新比例', async () => {
+    const a = await registerVerified('比例甲')
+    await setPoints(a.id, 0)
+    await env.db.prepare('UPDATE user_stats SET member_points = 10 WHERE user_id = ?').bind(a.id).run()
+    const admin = await getAdmin()
+
+    const def = await call('GET', '/admin/exchange-rate', undefined, admin)
+    expect(def.status).toBe(200)
+    expect(def.body.data.rate).toBe(10)
+
+    const set = await call('POST', '/admin/exchange-rate', { rate: 5 }, admin)
+    expect(set.status).toBe(200)
+    const store = await call('GET', '/store', undefined, a.token)
+    expect(store.body.data.exchangeRate).toBe(5)
+
+    const ex = await call('POST', '/store/exchange', { amount: 2 }, a.token)
+    expect(ex.status).toBe(200)
+    expect(ex.body.data.addedPoints).toBe(10)
+
+    const bad = await call('POST', '/admin/exchange-rate', { rate: 0 }, admin)
+    expect(bad.status).toBe(400)
+    const denied = await call('POST', '/admin/exchange-rate', { rate: 5 }, a.token)
+    expect(denied.status).toBe(403)
+  })
+})
+
 describe('灵宠：行动随机事件', () => {
   it('增益事件：行动后获得有期限的经验倍率效果', async () => {
     const admin = await getAdmin()

@@ -84,6 +84,9 @@ const PasswordResetsAdmin = lazy(() =>
 const LoginRequestsAdmin = lazy(() =>
   import('./pages/admin/LoginRequests').then((m) => ({ default: m.LoginRequestsAdmin })),
 )
+const PetTitlePreview = lazy(() =>
+  import('./pages/admin/PetTitlePreview').then((m) => ({ default: m.PetTitlePreview })),
+)
 const ReportsAdmin = lazy(() =>
   import('./pages/admin/Reports').then((m) => ({ default: m.ReportsAdmin })),
 )
@@ -304,6 +307,7 @@ export function App() {
         <Route path="admin/reports" element={<RequireAdmin><ReportsAdmin /></RequireAdmin>} />
         <Route path="admin/password-resets" element={<RequireAdmin><PasswordResetsAdmin /></RequireAdmin>} />
         <Route path="admin/login-requests" element={<RequireAdmin><LoginRequestsAdmin /></RequireAdmin>} />
+        <Route path="admin/pet-title-preview" element={<RequireAdmin><PetTitlePreview /></RequireAdmin>} />
         <Route
           path="admin/shelf"
           element={<RequireAdmin><ShelfReview /></RequireAdmin>}

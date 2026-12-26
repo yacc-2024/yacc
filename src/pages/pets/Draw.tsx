@@ -194,7 +194,7 @@ export function PetDraw() {
         </div>
 
         <p className="t-caption faint" style={{ marginTop: 6 }}>
-          积分不够？<Link to="/store" className="linklike">去积分商城用会员积分兑换（1:10）</Link>
+          积分不够？<Link to="/store" className="linklike">去积分商城用会员积分兑换</Link>
         </p>
 
         {!data.starterClaimed ? (

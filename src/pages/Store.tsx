@@ -34,6 +34,7 @@ export function Store() {
   const [data, setData] = useState<{
     points: number
     memberPoints: number
+    exchangeRate: number
     products: Product[]
     mine: Item[]
     equipped: { avatarFrame: string | null; badgeStyle: string | null; plates: string[] }
@@ -41,6 +42,7 @@ export function Store() {
   const [busy, setBusy] = useState(false)
   const [exchangeOpen, setExchangeOpen] = useState(false)
   const [exchangeAmount, setExchangeAmount] = useState('1')
+  const exchangeRate = data?.exchangeRate ?? 10
 
   const refresh = useCallback(async () => {
     try {
@@ -72,8 +74,8 @@ export function Store() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : '兑换失败'
       if (p.currency !== 'member' && msg.includes('积分不够') && data) {
-        const need = Math.max(1, Math.ceil((p.price - data.points) / 10))
-        toast('积分不够，可用会员积分按 1:10 兑换普通积分', 'error')
+        const need = Math.max(1, Math.ceil((p.price - data.points) / exchangeRate))
+        toast(`积分不够，可用会员积分按 1:${exchangeRate} 兑换普通积分`, 'error')
         setExchangeAmount(String(need))
         setExchangeOpen(true)
       } else {
@@ -85,7 +87,7 @@ export function Store() {
   }
 
   const amountNum = Math.floor(Number(exchangeAmount) || 0)
-  const exchangeGain = amountNum * 10
+  const exchangeGain = amountNum * exchangeRate
   const doExchange = async () => {
     if (amountNum < 1) {
       toast('请输入要兑换的会员积分数量', 'error')
@@ -123,7 +125,7 @@ export function Store() {
           </div>
         </div>
         <div className="store-exchange-bar">
-          <span className="t-caption faint">会员积分可按 1:10 兑换为普通积分</span>
+          <span className="t-caption faint">{`会员积分可按 1:${exchangeRate} 兑换为普通积分`}</span>
           <button
             type="button"
             className="btn btn--ghost"
@@ -255,7 +257,7 @@ export function Store() {
           </>
         }
       >
-        <p className="t-body muted">1 会员积分 = 10 普通积分</p>
+        <p className="t-body muted">{`1 会员积分 = ${exchangeRate} 普通积分`}</p>
         <p className="t-caption faint" style={{ marginTop: 4 }}>
           当前会员积分：{data?.memberPoints ?? 0} · 普通积分：{data?.points ?? 0}
         </p>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
 import { NavBar, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
@@ -356,6 +357,11 @@ export function PetsAdmin() {
     <>
       <NavBar title="灵宠管理" back />
       <div className="page__body">
+        <p style={{ marginTop: 8 }}>
+          <Link to="/admin/pet-title-preview" className="linklike">
+            预览天榜称号铭牌 →
+          </Link>
+        </p>
         <div className="pet-admin-tabs" role="tablist" aria-label="灵宠管理">
           {(
             [

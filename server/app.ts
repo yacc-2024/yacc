@@ -6003,6 +6003,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       return ok({
         points: numberOf(stat?.points, 0),
         memberPoints: numberOf(stat?.member_points, 0),
+        exchangeRate: Math.max(1, Math.floor(Number(await getSetting(db, 'member_exchange_rate', '10')) || 10)),
         products: products.map((p) => ({
           id: p.id,
           title: p.title,
@@ -6037,7 +6038,7 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       const amount = Math.floor(Number(body?.amount ?? 0))
       if (!Number.isFinite(amount) || amount < 1) return fail('兑换数量必须是正整数', 400)
       if (amount > 1000000) return fail('一次兑换太多了', 400)
-      const rate = 10
+      const rate = Math.max(1, Math.floor(Number(await getSetting(db, 'member_exchange_rate', '10')) || 10))
       const spent = await db
         .prepare(
           'UPDATE user_stats SET member_points = member_points - ?, points = points + ?, updated_at = ? WHERE user_id = ? AND member_points >= ?',
@@ -8845,6 +8846,32 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
       if (!target) return fail('找不到这个账号', 404)
       await db.prepare('UPDATE users SET uid = ? WHERE id = ?').bind(raw, target.id).run()
       return ok({ uid: formatUid(raw) })
+    }
+
+    // 会员积分 → 普通积分 兑换比例
+    if (path === '/admin/exchange-rate' && method === 'GET') {
+      const denied = need('content:publish')
+      if (denied) return denied
+      return ok({
+        rate: Math.max(1, Math.floor(Number(await getSetting(db, 'member_exchange_rate', '10')) || 10)),
+      })
+    }
+    if (path === '/admin/exchange-rate' && method === 'POST') {
+      const denied = need('content:publish')
+      if (denied) return denied
+      const body = await readJson(request)
+      if (!body) return fail('请求格式不对')
+      const rate = Math.floor(Number(body.rate))
+      if (!Number.isFinite(rate) || rate < 1 || rate > 100000) {
+        return fail('兑换比例要是 1~100000 的整数')
+      }
+      await db
+        .prepare(
+          "INSERT INTO settings (key, value) VALUES ('member_exchange_rate', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
+        .bind(String(rate))
+        .run()
+      return ok({ rate })
     }
 
     if (path === '/admin/settings' && method === 'POST') {

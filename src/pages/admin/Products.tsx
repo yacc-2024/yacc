@@ -38,6 +38,8 @@ export function ProductsAdmin() {
   const [list, setList] = useState<Product[]>([])
   const [editing, setEditing] = useState<Product | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [exchangeRate, setExchangeRate] = useState('10')
+  const [rateBusy, setRateBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -46,11 +48,35 @@ export function ProductsAdmin() {
     } catch (err) {
       toast(err instanceof Error ? err.message : '加载失败', 'error')
     }
+    try {
+      const r = await api.adminExchangeRate()
+      setExchangeRate(String(r.rate))
+    } catch {
+      /* ignore */
+    }
   }, [toast])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  const saveExchangeRate = async () => {
+    const n = Math.floor(Number(exchangeRate))
+    if (!Number.isFinite(n) || n < 1) {
+      toast('兑换比例要是大于 0 的整数', 'error')
+      return
+    }
+    setRateBusy(true)
+    try {
+      const res = await api.setExchangeRate(n)
+      setExchangeRate(String(res.rate))
+      toast(`已保存：1 会员积分 = ${res.rate} 普通积分`)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setRateBusy(false)
+    }
+  }
 
   const save = async (p: Product) => {
     try {
@@ -104,6 +130,35 @@ export function ProductsAdmin() {
         }
       />
       <div className="page__body">
+        <div className="card" style={{ marginTop: 12 }}>
+          <p className="t-title3">会员积分 → 普通积分 兑换比例</p>
+          <p className="t-caption faint" style={{ marginTop: 4 }}>
+            1 会员积分可以兑换多少普通积分（默认 10）。修改后积分商城的兑换与提示会立即使用新比例。
+          </p>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+            <span>1 会员积分 =</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              step={1}
+              style={{ width: 100 }}
+              aria-label="会员积分兑换比例"
+              value={exchangeRate}
+              onChange={(e) => setExchangeRate(e.target.value)}
+            />
+            <span>普通积分</span>
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={rateBusy}
+              onClick={() => void saveExchangeRate()}
+            >
+              {rateBusy ? '保存中…' : '保存比例'}
+            </button>
+          </div>
+        </div>
+
         {selected.size > 0 ? (
           <div className="bulkbar" style={{ marginTop: 12 }}>
             <span className="grow t-caption">已选 {selected.size} 件</span>

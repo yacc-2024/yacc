@@ -1410,6 +1410,7 @@ export const api = {
     call<{
       points: number
       memberPoints: number
+      exchangeRate: number
       products: Array<{
         id: string
         title: string
@@ -1444,6 +1445,11 @@ export const api = {
       points: number
       memberPoints: number
     }>('/store/exchange', { method: 'POST', body: { amount } }),
+
+  adminExchangeRate: () => call<{ rate: number }>('/admin/exchange-rate'),
+
+  setExchangeRate: (rate: number) =>
+    call<{ rate: number }>('/admin/exchange-rate', { method: 'POST', body: { rate } }),
 
   equipItem: (purchaseId: string, unequip = false) =>
     call<{ equipped: string }>('/store/equip', {
