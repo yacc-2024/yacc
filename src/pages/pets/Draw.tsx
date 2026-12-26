@@ -290,7 +290,6 @@ export function PetDraw() {
           {cfg.gacha.tenPity
             ? `十连保底：10 张里至少 1 张${rarityLabel(cfg.gacha.tenPity)}及以上。`
             : '十连不设保底。'}
-          概率可在管理员后台调整。
         </p>
       </div>
     </>

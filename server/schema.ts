@@ -703,4 +703,36 @@ CREATE TABLE IF NOT EXISTS asset_grants (
 );
 
 CREATE INDEX IF NOT EXISTS idx_asset_grants_time ON asset_grants (created_at);
+
+-- 灵宠商店道具（管理员可增删改）
+CREATE TABLE IF NOT EXISTS pet_items (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  value INTEGER NOT NULL DEFAULT 0,
+  price INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- 个人仓库
+CREATE TABLE IF NOT EXISTS pet_inventory (
+  user_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, item_id)
+);
+
+-- 每日签到
+CREATE TABLE IF NOT EXISTS pet_checkins (
+  user_id TEXT PRIMARY KEY,
+  last_date TEXT NOT NULL,
+  streak INTEGER NOT NULL DEFAULT 1,
+  total INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
 `

@@ -840,6 +840,151 @@ describe('灵宠：数值平衡 v3（稀有以上初始战力档下调）', () =
   })
 })
 
+describe('灵宠：每日签到 / 灵充商店 / 个人仓库', () => {
+  it('每日首次打开灵宠界面自动签到：+1000 积分、经验丹×10、复活卡×10；同一天不重复', async () => {
+    const a = await registerVerified('签到甲')
+    await claimStarter(a.token)
+    const beforeRow = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    const before = Number(beforeRow?.points ?? 0)
+
+    const me1 = await call('GET', '/pets/me', undefined, a.token)
+    expect(me1.body.data.checkin.justChecked).toBe(true)
+    expect(me1.body.data.checkin.reward).toEqual({ points: 1000, expPill: 10, reviveCard: 10 })
+    const afterRow = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(afterRow?.points)).toBe(before + 1000)
+
+    const inv = me1.body.data.inventory
+    expect(inv.find((x: any) => x.itemId === 'exp_pill').count).toBe(10)
+    expect(inv.find((x: any) => x.itemId === 'revive_card').count).toBe(10)
+
+    const me2 = await call('GET', '/pets/me', undefined, a.token)
+    expect(me2.body.data.checkin.justChecked).toBe(false)
+    const after2 = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(after2?.points)).toBe(before + 1000)
+  })
+
+  it('灵充商店：默认有经验丹 / 复活卡，花积分买道具进仓库', async () => {
+    const a = await registerVerified('商店甲')
+    await claimStarter(a.token)
+    const shop = await call('GET', '/pets/shop')
+    expect(shop.status).toBe(200)
+    const ids = shop.body.data.items.map((x: any) => x.id)
+    expect(ids).toContain('exp_pill')
+    expect(ids).toContain('revive_card')
+
+    await setPoints(a.id, 1000)
+    const buy = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 1 }, a.token)
+    expect(buy.status).toBe(200)
+    expect(buy.body.data.spent).toBe(100)
+
+    const row = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(row?.points)).toBe(900)
+    const inv = await env.db
+      .prepare('SELECT count FROM pet_inventory WHERE user_id = ? AND item_id = ?')
+      .bind(a.id, 'exp_pill')
+      .first<{ count: number }>()
+    expect(Number(inv?.count)).toBe(1)
+  })
+
+  it('经验丹：使用后灵宠加经验、仓库 -1；复活卡：只能复活死亡的灵宠', async () => {
+    const a = await registerVerified('道具甲')
+    const pet = await claimStarter(a.token)
+    const me = await call('GET', '/pets/me', undefined, a.token) // 触发签到拿道具
+    const before = me.body.data.pets[0]
+
+    const useExp = await call('POST', `/pets/${pet.id}/use`, { itemId: 'exp_pill' }, a.token)
+    expect(useExp.status).toBe(200)
+    expect(useExp.body.data.remaining).toBe(9)
+    const after = useExp.body.data.pet
+    expect(after.level > before.level || after.exp > before.exp).toBe(true)
+
+    // 复活卡在灵宠活着时不能用
+    const bad = await call('POST', `/pets/${pet.id}/use`, { itemId: 'revive_card' }, a.token)
+    expect(bad.status).toBe(400)
+
+    // 把它弄死再复活
+    const admin = await getAdmin()
+    await call('POST', `/admin/pets/${pet.id}`, { status: 'dead' }, admin)
+    const revive = await call('POST', `/pets/${pet.id}/use`, { itemId: 'revive_card' }, a.token)
+    expect(revive.status).toBe(200)
+    expect(revive.body.data.pet.status).toBe('alive')
+    expect(revive.body.data.remaining).toBe(9)
+  })
+
+  it('后台可新增 / 修改道具价格；下架后商店不显示', async () => {
+    const admin = await getAdmin()
+    const got = await call('GET', '/admin/pet-items', undefined, admin)
+    expect(got.body.data.items.length).toBe(2)
+
+    const created = await call(
+      'POST',
+      '/admin/pet-items',
+      { name: '测试丹', description: '测试', kind: 'exp_pill', value: 50, price: 20, active: true },
+      admin,
+    )
+    expect(created.status).toBe(200)
+    const item = created.body.data.item
+    let shop = await call('GET', '/pets/shop')
+    expect(shop.body.data.items.some((x: any) => x.id === item.id)).toBe(true)
+
+    await call('POST', '/admin/pet-items', { id: item.id, name: '测试丹', kind: 'exp_pill', value: 50, price: 33, active: true }, admin)
+    shop = await call('GET', '/pets/shop')
+    expect(shop.body.data.items.find((x: any) => x.id === item.id).price).toBe(33)
+
+    await call('POST', '/admin/pet-items', { id: item.id, name: '测试丹', kind: 'exp_pill', value: 50, price: 33, active: false }, admin)
+    shop = await call('GET', '/pets/shop')
+    expect(shop.body.data.items.some((x: any) => x.id === item.id)).toBe(false)
+
+    const a = await registerVerified('商店乙')
+    const denied = await call('POST', '/admin/pet-items', { name: 'x', kind: 'exp_pill', price: 1 }, a.token)
+    expect(denied.status).toBe(403)
+  })
+})
+
+describe('灵宠：封神榜按战力排序', () => {
+  it('封神榜不是按时间，而是按战力从高到低', async () => {
+    const a = await registerVerified('封神甲')
+    const b = await registerVerified('封神乙')
+    const pa = await claimStarter(a.token)
+    const pb = await claimStarter(b.token)
+    const admin = await getAdmin()
+
+    // 先封一个弱的
+    await call(
+      'POST',
+      `/admin/pets/${pa.id}`,
+      { rarity: 'legend', level: 1000, atk: 300, def: 300, hp: 4000, intel: 200, deified: true },
+      admin,
+    )
+    // 后封一个强的
+    await call(
+      'POST',
+      `/admin/pets/${pb.id}`,
+      { rarity: 'legend', level: 1000, atk: 500, def: 500, hp: 6000, intel: 400, deified: true },
+      admin,
+    )
+
+    const board = await call('GET', '/pets/leaderboard?scope=deify')
+    expect(board.status).toBe(200)
+    const items = board.body.data.items
+    expect(items.length).toBe(2)
+    expect(items[0].id).toBe(pb.id)
+    expect(items[0].power).toBeGreaterThanOrEqual(items[1].power)
+  })
+})
+
 describe('灵宠：管理员全服发放', () => {
   it('全服发普通积分：每个人都到账，并留下发放记录', async () => {
     const a = await registerVerified('发放甲')

@@ -17,12 +17,19 @@ export function Pets() {
   const load = useCallback(async () => {
     if (mode !== 'online' || !account) return
     try {
-      setData(await api.petsMe())
+      const next = await api.petsMe()
+      if (next.checkin?.justChecked && next.checkin.reward) {
+        const r = next.checkin.reward
+        toast(
+          `每日签到：+${r.points} 积分 · 经验丹×${r.expPill} · 复活卡×${r.reviveCard}`,
+        )
+      }
+      setData(next)
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败')
     }
-  }, [mode, account])
+  }, [mode, account, toast])
 
   useEffect(() => {
     void load()
@@ -129,6 +136,12 @@ export function Pets() {
             去抽取 →
           </Link>
         </div>
+
+        {data.checkin ? (
+          <p className="pet-checkin">
+            每日签到已领取 · 连续 {data.checkin.streak} 天
+          </p>
+        ) : null}
 
         {!data.starterClaimed ? (
           <div className="card pet-welcome">
@@ -257,6 +270,12 @@ export function Pets() {
           </Link>
           <Link to="/pets/rank?scope=deify" className="card pet-link">
             灵宠封神榜
+          </Link>
+          <Link to="/pets/shop" className="card pet-link">
+            灵充商店
+          </Link>
+          <Link to="/pets/inventory" className="card pet-link">
+            我的仓库
           </Link>
         </div>
       </div>

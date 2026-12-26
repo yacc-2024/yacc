@@ -1047,3 +1047,145 @@
   padding: 4px 12px;
   font-size: var(--fs-caption);
 }
+
+/* 每日签到提示 */
+.pet-checkin {
+  margin-top: 8px;
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* 灵充商店 */
+.pet-shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.pet-shop-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-shop-item__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 16px;
+  background: var(--accent-weak);
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+.pet-shop-item__name {
+  font-weight: 700;
+  font-size: var(--fs-title3);
+}
+.pet-shop-item__buy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.pet-shop-item__price {
+  font-size: var(--fs-tag);
+  color: var(--text-2);
+  font-weight: 700;
+}
+.pet-shop-item__buy .btn {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: var(--fs-tag);
+}
+
+/* 个人仓库 */
+.pet-inventory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.pet-inventory-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-inventory-item__count {
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: var(--accent-weak);
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+.pet-inventory-item .btn {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: var(--fs-tag);
+}
+
+/* 管理后台标签页 */
+.pet-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 14px;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--control-bg);
+}
+.pet-admin-tab {
+  flex: 1 1 auto;
+  min-width: 74px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  cursor: pointer;
+}
+.pet-admin-tab--on {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+.pet-item-form {
+  margin-top: 6px;
+}
+
+/* 品种搜索 + 分页 */
+.pet-species-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.pet-species-tools .input {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: var(--fs-caption);
+}
+.pet-species-tools select.input {
+  flex: 0 1 130px;
+}

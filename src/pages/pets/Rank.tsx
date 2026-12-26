@@ -64,7 +64,7 @@ export function PetRank() {
         <p className="t-caption faint" style={{ margin: '10px 0 14px' }}>
           {scope === 'power'
             ? '全服灵宠按战力从高到低，只展示前 10 名。'
-            : '达到门槛自动封神，按封神时间先后排。'}
+            : '达到门槛自动封神，按战力从高到低排。'}
         </p>
 
         {!items ? (

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useApp } from '../../state/AppContext'
 import { NavBar, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
-import { api, type AssetGrantRecord, type PetSpeciesAdmin, type PetView } from '../../lib/api'
+import { api, type AssetGrantRecord, type PetItemView, type PetSpeciesAdmin, type PetView } from '../../lib/api'
 import { formatDateTime } from '../../lib/format'
 import { rarityLabel, formLabel } from '../pets/shared'
 import { PetEditForm } from './PetEditForm'
@@ -39,6 +39,12 @@ export function PetsAdmin() {
   const [spFile, setSpFile] = useState<File | null>(null)
   const [spFileKey, setSpFileKey] = useState(0)
   const [editingSpecies, setEditingSpecies] = useState<string | null>(null)
+  const [spQuery, setSpQuery] = useState('')
+  const [spRarityFilter, setSpRarityFilter] = useState('')
+  const [spPage, setSpPage] = useState(0)
+  const SP_PAGE_SIZE = 12
+  const [items, setItems] = useState<PetItemView[] | null>(null)
+  const [tab, setTab] = useState<'species' | 'config' | 'pets' | 'grant' | 'items'>('species')
 
   const PET_PAGE = 20
   const [petQueryInput, setPetQueryInput] = useState('')
@@ -73,6 +79,12 @@ export function PetsAdmin() {
       setSpecies(res.items)
     } catch {
       setSpecies([])
+    }
+    try {
+      const res = await api.adminPetItems()
+      setItems(res.items)
+    } catch {
+      setItems([])
     }
     try {
       const res = await api.adminGrants()
@@ -325,10 +337,49 @@ export function PetsAdmin() {
     }
   }
 
+  const spFiltered = (species ?? []).filter((sp) => {
+    const q = spQuery.trim().toLowerCase()
+    if (q && !`${sp.name} ${sp.description}`.toLowerCase().includes(q)) return false
+    if (spRarityFilter === '__none__') return !sp.rarity
+    if (spRarityFilter && sp.rarity !== spRarityFilter) return false
+    return true
+  })
+  const spPageCount = Math.max(1, Math.ceil(spFiltered.length / SP_PAGE_SIZE))
+  const spSafePage = Math.min(spPage, spPageCount - 1)
+  const spPaged = spFiltered.slice(
+    spSafePage * SP_PAGE_SIZE,
+    (spSafePage + 1) * SP_PAGE_SIZE,
+  )
+
   return (
     <>
       <NavBar title="灵宠管理" back />
       <div className="page__body">
+        <div className="pet-admin-tabs" role="tablist" aria-label="灵宠管理">
+          {(
+            [
+              ['species', '品种'],
+              ['config', '数值配置'],
+              ['pets', '全服灵宠'],
+              ['grant', '全服发放'],
+              ['items', '商店道具'],
+            ] as Array<[typeof tab, string]>
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              className={`pet-admin-tab${tab === k ? ' pet-admin-tab--on' : ''}`}
+              onClick={() => setTab(k)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'species' ? (
+          <>
         <h2 className="section__title" style={{ marginTop: 8 }}>
           品种管理（{species?.length ?? 0}）
         </h2>
@@ -388,15 +439,46 @@ export function PetsAdmin() {
           </button>
         </div>
 
+        <div className="pet-species-tools">
+          <input
+            className="input"
+            placeholder="搜品种名 / 简介"
+            value={spQuery}
+            onChange={(e) => {
+              setSpQuery(e.target.value)
+              setSpPage(0)
+            }}
+          />
+          <select
+            className="input"
+            value={spRarityFilter}
+            aria-label="按稀有度筛选"
+            onChange={(e) => {
+              setSpRarityFilter(e.target.value)
+              setSpPage(0)
+            }}
+          >
+            <option value="">全部稀有度</option>
+            <option value="common">普通</option>
+            <option value="rare">稀有</option>
+            <option value="epic">史诗</option>
+            <option value="legend">传说</option>
+            <option value="collection">典藏</option>
+            <option value="__none__">不限稀有度</option>
+          </select>
+          <span className="t-caption faint">共 {spFiltered.length} 个</span>
+        </div>
+
         {species === null ? (
           <Spinner label="正在加载品种" />
-        ) : species.length === 0 ? (
+        ) : spFiltered.length === 0 ? (
           <p className="t-caption faint" style={{ marginTop: 12 }}>
-            还没有品种。新增一个品种后，新抽到的灵宠就会用它做名字和外观（没上传图片前还是元素字占位）。
+            没有符合条件的品种。
           </p>
         ) : (
-          <div className="pet-species-list">
-            {species.map((sp) => (
+          <>
+            <div className="pet-species-list">
+              {spPaged.map((sp) => (
               <div key={sp.id} className="pet-species-row">
                 {sp.imageUrl ? (
                   <img className="pet-species-thumb pet-art" src={sp.imageUrl} alt="" loading="lazy" />
@@ -488,10 +570,37 @@ export function PetsAdmin() {
                   )}
                 </div>
               </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <div className="pet-admin-pager">
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={spSafePage === 0}
+                onClick={() => setSpPage(spSafePage - 1)}
+              >
+                上一页
+              </button>
+              <span className="t-caption faint">
+                第 {spSafePage + 1} / {spPageCount} 页
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={spSafePage >= spPageCount - 1}
+                onClick={() => setSpPage(spSafePage + 1)}
+              >
+                下一页
+              </button>
+            </div>
+          </>
         )}
 
+          </>
+        ) : null}
+
+        {tab === 'grant' ? (
+          <>
         <h2 className="section__title" style={{ marginTop: 26 }}>
           全服发放
         </h2>
@@ -601,6 +710,11 @@ export function PetsAdmin() {
           </>
         ) : null}
 
+          </>
+        ) : null}
+
+        {tab === 'config' ? (
+          <>
         <h2 className="section__title" style={{ marginTop: 26 }}>
           数值配置
         </h2>
@@ -631,6 +745,11 @@ export function PetsAdmin() {
           </>
         )}
 
+          </>
+        ) : null}
+
+        {tab === 'pets' ? (
+          <>
         <h2 className="section__title" style={{ marginTop: 26 }}>
           全服灵宠（{petTotal}）
         </h2>
@@ -706,6 +825,10 @@ export function PetsAdmin() {
         ) : (
           <p className="t-caption faint">还没有灵宠。</p>
         )}
+          </>
+        ) : null}
+
+        {tab === 'items' ? <PetItemAdmin items={items} onChanged={() => void load()} /> : null}
       </div>
     </>
   )
@@ -793,5 +916,236 @@ function SpeciesEditForm({
         </button>
       </div>
     </div>
+  )
+}
+
+interface ItemDraft {
+  name: string
+  description: string
+  kind: string
+  value: string
+  price: string
+  sort: string
+  active: boolean
+}
+
+const blankItemDraft = (): ItemDraft => ({
+  name: '',
+  description: '',
+  kind: 'exp_pill',
+  value: '100',
+  price: '100',
+  sort: '0',
+  active: true,
+})
+
+function PetItemAdmin({
+  items,
+  onChanged,
+}: {
+  items: PetItemView[] | null
+  onChanged: () => void
+}) {
+  const { toast } = useApp()
+  const confirm = useConfirm()
+  const [form, setForm] = useState<ItemDraft>(blankItemDraft)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const setField = <K extends keyof ItemDraft>(k: K, v: ItemDraft[K]) =>
+    setForm((f) => ({ ...f, [k]: v }))
+
+  const reset = () => {
+    setEditingId(null)
+    setForm(blankItemDraft())
+  }
+
+  const edit = (it: PetItemView) => {
+    setEditingId(it.id)
+    setForm({
+      name: it.name,
+      description: it.description,
+      kind: it.kind,
+      value: String(it.value),
+      price: String(it.price),
+      sort: String(it.sort),
+      active: it.active,
+    })
+  }
+
+  const save = async () => {
+    const name = form.name.trim()
+    if (!name) {
+      toast('道具名不能为空', 'error')
+      return
+    }
+    setBusy(true)
+    try {
+      await api.saveAdminPetItem({
+        ...(editingId ? { id: editingId } : {}),
+        name,
+        description: form.description.trim(),
+        kind: form.kind,
+        value: Number(form.value) || 0,
+        price: Number(form.price) || 0,
+        sort: Number(form.sort) || 0,
+        active: form.active,
+      })
+      toast(editingId ? '道具已保存' : '道具已添加')
+      reset()
+      onChanged()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async (it: PetItemView) => {
+    const yes = await confirm({
+      title: `删除道具「${it.name}」？`,
+      message: '有玩家仓库里还有这个道具时不能删除（可以改成下架）。',
+      confirmText: '删除',
+    })
+    if (!yes) return
+    setBusy(true)
+    try {
+      await api.deleteAdminPetItem(it.id)
+      toast('道具已删除')
+      onChanged()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <h2 className="section__title" style={{ marginTop: 8 }}>
+        商店道具（{items?.length ?? 0}）
+      </h2>
+      <p className="t-caption faint" style={{ marginBottom: 10 }}>
+        灵充商店里用积分兑换的道具。名字、说明、效果类型、效果数值、价格、排序、是否上架都能改。
+        经验丹：使用后给灵宠加经验；复活卡：复活一只死亡的灵宠。
+      </p>
+
+      <div className="card pet-item-form">
+        <p className="t-title3" style={{ marginBottom: 4 }}>
+          {editingId ? `编辑道具：${form.name || editingId}` : '新增道具'}
+        </p>
+        <div className="pet-edit-grid">
+          <label className="pet-edit-field">
+            <span>道具名</span>
+            <input
+              className="input"
+              value={form.name}
+              maxLength={20}
+              onChange={(e) => setField('name', e.target.value)}
+            />
+          </label>
+          <label className="pet-edit-field">
+            <span>效果类型</span>
+            <select className="input" value={form.kind} onChange={(e) => setField('kind', e.target.value)}>
+              <option value="exp_pill">经验丹（使用 → 加经验）</option>
+              <option value="revive">复活卡（复活死亡灵宠）</option>
+            </select>
+          </label>
+          <label className="pet-edit-field">
+            <span>效果数值（经验丹 = 加多少经验）</span>
+            <input
+              className="input"
+              type="number"
+              value={form.value}
+              onChange={(e) => setField('value', e.target.value)}
+            />
+          </label>
+          <label className="pet-edit-field">
+            <span>价格（积分）</span>
+            <input
+              className="input"
+              type="number"
+              value={form.price}
+              onChange={(e) => setField('price', e.target.value)}
+            />
+          </label>
+          <label className="pet-edit-field">
+            <span>排序（越小越靠前）</span>
+            <input
+              className="input"
+              type="number"
+              value={form.sort}
+              onChange={(e) => setField('sort', e.target.value)}
+            />
+          </label>
+          <label className="pet-edit-field">
+            <span>说明</span>
+            <input
+              className="input"
+              value={form.description}
+              maxLength={200}
+              onChange={(e) => setField('description', e.target.value)}
+            />
+          </label>
+          <label className="pet-edit-checks" style={{ alignSelf: 'end' }}>
+            <input
+              type="checkbox"
+              checked={form.active}
+              onChange={(e) => setField('active', e.target.checked)}
+            />{' '}
+            上架中
+          </label>
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void save()}>
+            {busy ? '保存中…' : editingId ? '保存修改' : '新增道具'}
+          </button>
+          {editingId ? (
+            <button type="button" className="btn btn--ghost" disabled={busy} onClick={reset}>
+              取消编辑
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {items === null ? (
+        <Spinner label="正在加载道具" />
+      ) : items.length === 0 ? (
+        <p className="t-caption faint" style={{ marginTop: 12 }}>
+          还没有道具。
+        </p>
+      ) : (
+        <div className="pet-shop-list" style={{ marginTop: 12 }}>
+          {items.map((it) => (
+            <div key={it.id} className="pet-shop-item">
+              <span className="pet-shop-item__glyph" aria-hidden="true">
+                {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : '物'}
+              </span>
+              <span className="grow">
+                <span className="pet-shop-item__name">
+                  {it.name}
+                  {!it.active ? <span className="t-caption faint">（已下架）</span> : null}
+                </span>
+                <span className="t-caption faint" style={{ display: 'block' }}>
+                  {it.description || '没有说明'}
+                </span>
+                <span className="t-caption faint" style={{ display: 'block' }}>
+                  {it.kind === 'exp_pill' ? `使用 +${it.value} 经验` : it.kind === 'revive' ? '复活死亡灵宠' : it.kind}
+                  {' · '}价格 {it.price} 积分 · 排序 {it.sort}
+                </span>
+              </span>
+              <span className="pet-shop-item__buy">
+                <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => edit(it)}>
+                  编辑
+                </button>
+                <button type="button" className="linklike" disabled={busy} onClick={() => void remove(it)}>
+                  删除
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   )
 }

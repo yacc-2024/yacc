@@ -216,3 +216,15 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 需求 55/35/15/5/0.1 合计 110.1 → 归一化：common 55/110.1、rare 35/110.1、epic 15/110.1、legend 5/110.1、collection 0.1/110.1
 - `balanceVersion → 5`，getPetConfig 迁移时重置 `gacha.rates`
 - 测试加了归一化断言；pets API 51 条
+
+**签到 / 仓库 / 灵充商店 / 封神榜排序 / 后台 UI 重构（2026-12-26）**
+
+- 新表：pet_items、pet_inventory、pet_checkins；SCHEMA_VERSION `2026-12-26b`
+- 签到：GET /pets/me 每天首次自动（verified）→ +1000 分、exp_pill×10、revive_card×10（pet_config.checkin 可调）
+- 道具：ensurePetItemsSeed 默认 exp_pill(100经验/100分) revive_card(500分)；POST /pets/:id/use
+- 商店：GET /pets/shop、POST /pets/shop/buy；页面 /pets/shop、/pets/inventory（App.tsx 已加路由）
+- 后台 /admin/pets 改成 5 标签（品种/数值配置/全服灵宠/全服发放/商店道具）；品种加搜索+稀有度筛选+12/页分页
+- 新 admin API：GET/POST /admin/pet-items、DELETE /admin/pet-items/:id; 记得 guard 里加了 `/admin/pet-items`
+- 封神榜：ORDER BY power DESC...；Rank.tsx 文案改掉时间排序
+- 删了 Draw.tsx 里「概率可在管理员后台调整」；其它用户端没这类字
+- pets API 56 条（全量 337 左右）

@@ -81,6 +81,8 @@ export interface PetConfig {
   }
   deify: { minLevel: number; minPower: number }
   starter: { free: boolean }
+  /** 每日签到奖励：积分 + 经验丹 + 复活卡 */
+  checkin: { points: number; expPill: number; reviveCard: number }
   quests: Array<{ key: string; exp: number; need?: number }>
   naming: { maxLength: number }
 }
@@ -149,6 +151,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   },
   deify: { minLevel: 1000, minPower: 1888888 },
   starter: { free: true },
+  checkin: { points: 1000, expPill: 10, reviveCard: 10 },
   quests: [
     { key: 'starter', exp: 300 },
     { key: 'meditate', exp: 500, need: 2 },
@@ -1320,6 +1323,147 @@ export async function ensurePetBalanceV4(db: DB): Promise<void> {
     .run()
 }
 
+/* ---------------- 灵宠商店道具 / 个人仓库 / 每日签到 ---------------- */
+
+export interface PetItemRow {
+  id: string
+  name: string
+  description: string
+  kind: string
+  value: number
+  price: number
+  active: number
+  sort: number
+  created_at: string
+  updated_at: string
+}
+
+export const DEFAULT_PET_ITEMS = [
+  {
+    id: 'exp_pill',
+    name: '经验丹',
+    description: '使用后让一只灵宠获得 100 经验。',
+    kind: 'exp_pill',
+    value: 100,
+    price: 100,
+    sort: 1,
+  },
+  {
+    id: 'revive_card',
+    name: '复活卡',
+    description: '让一只死亡的灵宠复活。',
+    kind: 'revive',
+    value: 1,
+    price: 500,
+    sort: 2,
+  },
+]
+
+export async function ensurePetItemsSeed(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_items_seed'")
+    .first<{ value: string }>()
+  if (mark?.value === '1') return
+  const now = nowIso()
+  for (const it of DEFAULT_PET_ITEMS) {
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO pet_items (id, name, description, kind, value, price, active, sort, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+      )
+      .bind(it.id, it.name, it.description, it.kind, it.value, it.price, it.sort, now, now)
+      .run()
+  }
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_items_seed', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
+}
+
+function petItemView(it: PetItemRow) {
+  return {
+    id: it.id,
+    name: it.name,
+    description: it.description,
+    kind: it.kind,
+    value: Number(it.value),
+    price: Number(it.price),
+    active: it.active === 1,
+    sort: Number(it.sort),
+  }
+}
+
+async function addInventory(db: DB, userId: string, itemId: string, amount: number): Promise<void> {
+  if (amount <= 0) return
+  await db
+    .prepare(
+      `INSERT INTO pet_inventory (user_id, item_id, count, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, item_id) DO UPDATE SET count = count + excluded.count, updated_at = excluded.updated_at`,
+    )
+    .bind(userId, itemId, amount, nowIso())
+    .run()
+}
+
+async function spendInventory(
+  db: DB,
+  userId: string,
+  itemId: string,
+  amount: number,
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      'UPDATE pet_inventory SET count = count - ?, updated_at = ? WHERE user_id = ? AND item_id = ? AND count >= ?',
+    )
+    .bind(amount, nowIso(), userId, itemId, amount)
+    .run()
+  return res.changes > 0
+}
+
+/** 每日签到（北京时间 0 点刷新）；返回是否刚签、连续天数、奖励 */
+async function doPetCheckin(
+  db: DB,
+  userId: string,
+  cfg: PetConfig,
+): Promise<{
+  justChecked: boolean
+  streak: number
+  reward: { points: number; expPill: number; reviveCard: number } | null
+}> {
+  const today = dayKey()
+  const row = await db
+    .prepare('SELECT last_date, streak FROM pet_checkins WHERE user_id = ?')
+    .bind(userId)
+    .first<{ last_date: string; streak: number }>()
+  if (row?.last_date === today) {
+    return { justChecked: false, streak: Number(row.streak ?? 0), reward: null }
+  }
+  const yesterday = new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10)
+  const streak = row?.last_date === yesterday ? Number(row.streak ?? 0) + 1 : 1
+  const r = cfg.checkin
+  await addPoints(db, userId, r.points)
+  await addLedger(db, userId, r.points, 'checkin', today)
+  await addInventory(db, userId, 'exp_pill', r.expPill)
+  await addInventory(db, userId, 'revive_card', r.reviveCard)
+  await db
+    .prepare(
+      `INSERT INTO pet_checkins (user_id, last_date, streak, total, updated_at)
+       VALUES (?, ?, ?, 1, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         last_date = excluded.last_date,
+         streak = excluded.streak,
+         total = pet_checkins.total + 1,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(userId, today, streak, nowIso())
+    .run()
+  return {
+    justChecked: true,
+    streak,
+    reward: { points: r.points, expPill: r.expPill, reviveCard: r.reviveCard },
+  }
+}
+
 /* ---------------- 配置校验（后台保存时） ---------------- */
 
 function validatePetConfig(cfg: PetConfig): string | null {
@@ -1374,6 +1518,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     !path.startsWith('/admin/pets') &&
     !path.startsWith('/pet-species') &&
     !path.startsWith('/admin/pet-species') &&
+    !path.startsWith('/admin/pet-items') &&
     path !== '/admin/grants'
   ) {
     return null
@@ -1410,7 +1555,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
               `SELECT p.*, u.name AS owner_name, u.uid AS owner_uid
                FROM pets p JOIN users u ON u.id = p.owner_id
                WHERE p.deified_at IS NOT NULL
-               ORDER BY p.deified_at ASC LIMIT 100`,
+               ORDER BY p.power DESC, p.level DESC, p.deified_at ASC LIMIT 100`,
             )
             .all<BoardRow>()
     if (me && me.verified) {
@@ -1466,6 +1611,9 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     if (denied) return denied
     if (!me) return fail('未登录', 401)
 
+    // 每日首次打开灵宠界面 → 自动签到（1000 积分 + 经验丹×10 + 复活卡×10）
+    const checkin = me.verified ? await doPetCheckin(db, me.id, cfg) : null
+
     // 历史漏发/异常情况的修复：全部新手任务完成后保底到 Lv.10
     await ensureNewbieLevel10(db, me.id, cfg)
 
@@ -1516,6 +1664,36 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       }
     }
 
+    const invRows = await db
+      .prepare(
+        `SELECT i.item_id, i.count, t.name, t.description, t.kind, t.value, t.price, t.active, t.sort
+         FROM pet_inventory i LEFT JOIN pet_items t ON t.id = i.item_id
+         WHERE i.user_id = ? AND i.count > 0
+         ORDER BY COALESCE(t.sort, 9999) ASC, i.item_id ASC`,
+      )
+      .bind(me.id)
+      .all<{
+        item_id: string
+        count: number
+        name: string | null
+        description: string | null
+        kind: string | null
+        value: number | null
+        price: number | null
+        active: number | null
+        sort: number | null
+      }>()
+    const inventory = invRows.map((r) => ({
+      itemId: r.item_id,
+      count: Number(r.count),
+      name: r.name ?? r.item_id,
+      description: r.description ?? '',
+      kind: r.kind ?? '',
+      value: Number(r.value ?? 0),
+      price: Number(r.price ?? 0),
+      active: r.active === 1,
+    }))
+
     return ok({
       pets: pets.map((p) => petView(p, cfg, spMap)),
       room: room
@@ -1527,6 +1705,8 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       quests: await questView(db, me.id, cfg),
       config: cfg,
       isVerified: me.verified,
+      checkin,
+      inventory,
     })
   }
 
@@ -1711,6 +1891,101 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       await addLedger(db, me.id, refund, 'draw_abandon_refund', batchId)
     }
     return ok({ refunded: refund })
+  }
+
+  /* ----- 灵充商店 ----- */
+
+  if (path === '/pets/shop' && method === 'GET') {
+    const rows = await db
+      .prepare('SELECT * FROM pet_items WHERE active = 1 ORDER BY sort ASC, created_at ASC')
+      .all<PetItemRow>()
+    return ok({ items: rows.map(petItemView) })
+  }
+
+  if (path === '/pets/shop/buy' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const itemId = String(body.itemId ?? '')
+    const countNum = Number(body.count ?? 1)
+    if (!Number.isInteger(countNum) || countNum < 1 || countNum > 99) {
+      return fail('数量必须是 1~99 的整数')
+    }
+    const count = countNum
+    const item = await db
+      .prepare('SELECT * FROM pet_items WHERE id = ? AND active = 1')
+      .bind(itemId)
+      .first<PetItemRow>()
+    if (!item) return fail('这个道具不在售')
+    const cost = Number(item.price) * count
+    if (cost > 0) {
+      const paid = await spendPoints(db, me.id, cost)
+      if (!paid) return fail('积分不够', 400)
+    }
+    await addInventory(db, me.id, itemId, count)
+    if (cost > 0) await addLedger(db, me.id, -cost, 'shop_buy', itemId)
+    const inv = await db
+      .prepare('SELECT count FROM pet_inventory WHERE user_id = ? AND item_id = ?')
+      .bind(me.id, itemId)
+      .first<{ count: number }>()
+    return ok({ itemId, count: Number(inv?.count ?? count), spent: cost })
+  }
+
+  /* ----- 使用道具 ----- */
+
+  const useMatch = /^\/pets\/([a-z0-9]+)\/use$/.exec(path)
+  if (useMatch && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const itemId = String(body.itemId ?? '')
+    const pet = await petById(db, useMatch[1])
+    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    const item = await db
+      .prepare('SELECT * FROM pet_items WHERE id = ?')
+      .bind(itemId)
+      .first<PetItemRow>()
+    if (!item) return fail('没有这个道具')
+    const inv = await db
+      .prepare('SELECT count FROM pet_inventory WHERE user_id = ? AND item_id = ?')
+      .bind(me.id, itemId)
+      .first<{ count: number }>()
+    const held = Number(inv?.count ?? 0)
+    if (held < 1) return fail('仓库里没有这个道具')
+
+    if (item.kind === 'exp_pill') {
+      if (pet.status === 'dead') return fail('这只灵宠已经死亡，先用复活卡复活')
+      const cap = cfg.level.caps[pet.rarity as PetRarity] ?? 0
+      if (cap > 0 && pet.level >= cap) return fail('已经是当前稀有度满级，不需要经验丹')
+      if (!(await spendInventory(db, me.id, itemId, 1))) return fail('道具不够')
+      const updated = await giveExp(db, pet, Number(item.value), cfg)
+      return ok({
+        pet: petView(updated, cfg, spMap),
+        itemId,
+        remaining: held - 1,
+      })
+    }
+
+    if (item.kind === 'revive') {
+      if (pet.status !== 'dead') return fail('只有死亡的灵宠才能使用复活卡')
+      if (!(await spendInventory(db, me.id, itemId, 1))) return fail('道具不够')
+      await db
+        .prepare("UPDATE pets SET status = 'alive', updated_at = ? WHERE id = ?")
+        .bind(nowIso(), pet.id)
+        .run()
+      const fresh = await petById(db, pet.id)
+      return ok({
+        pet: fresh ? petView(fresh, cfg, spMap) : null,
+        itemId,
+        remaining: held - 1,
+      })
+    }
+
+    return fail('这个道具暂时没有可用的效果')
   }
 
   /* ----- 解锁小窝位置 ----- */
@@ -2265,6 +2540,80 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       productTitle,
       note,
     })
+  }
+
+  /* ----- 管理员：灵宠商店道具 ----- */
+
+  if (path === '/admin/pet-items' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    const rows = await db
+      .prepare('SELECT * FROM pet_items ORDER BY sort ASC, created_at ASC')
+      .all<PetItemRow>()
+    return ok({ items: rows.map(petItemView) })
+  }
+
+  if (path === '/admin/pet-items' && method === 'POST') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const name = String(body.name ?? '').trim()
+    const description = String(body.description ?? '').trim().slice(0, 200)
+    const kind = String(body.kind ?? '')
+    if (!['exp_pill', 'revive'].includes(kind)) return fail('道具效果只能是经验丹或复活卡')
+    const value = Math.max(0, Math.floor(Number(body.value) || 0))
+    const price = Math.max(0, Math.floor(Number(body.price) || 0))
+    const sort = Number.isFinite(Number(body.sort)) ? Number(body.sort) : 0
+    const active = body.active === undefined ? 1 : body.active ? 1 : 0
+    const idInput = String(body.id ?? '')
+    const now = nowIso()
+
+    if (idInput) {
+      const old = await db.prepare('SELECT * FROM pet_items WHERE id = ?').bind(idInput).first<PetItemRow>()
+      if (!old) return fail('找不到这个道具', 404)
+      const nextName = name || old.name
+      if (nextName.length > 20) return fail('道具名最多 20 个字')
+      await db
+        .prepare(
+          'UPDATE pet_items SET name = ?, description = ?, kind = ?, value = ?, price = ?, active = ?, sort = ?, updated_at = ? WHERE id = ?',
+        )
+        .bind(nextName, description, kind, value, price, active, sort, now, idInput)
+        .run()
+      const fresh = await db.prepare('SELECT * FROM pet_items WHERE id = ?').bind(idInput).first<PetItemRow>()
+      return ok({ item: petItemView(fresh!) })
+    }
+
+    if (!name) return fail('道具名不能为空')
+    if (name.length > 20) return fail('道具名最多 20 个字')
+    const newId = randomHex(8)
+    await db
+      .prepare(
+        `INSERT INTO pet_items (id, name, description, kind, value, price, active, sort, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(newId, name, description, kind, value, price, active, sort, now, now)
+      .run()
+    const row = await db.prepare('SELECT * FROM pet_items WHERE id = ?').bind(newId).first<PetItemRow>()
+    return ok({ item: petItemView(row!) })
+  }
+
+  const adminItemOne = /^\/admin\/pet-items\/([a-z0-9]+)$/.exec(path)
+  if (adminItemOne && method === 'DELETE') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const owned = await db
+      .prepare('SELECT COUNT(*) AS n FROM pet_inventory WHERE item_id = ? AND count > 0')
+      .bind(adminItemOne[1])
+      .first<{ n: number }>()
+    if (Number(owned?.n ?? 0) > 0) {
+      return fail('有玩家的仓库里还有这个道具，先停用不能删除', 400)
+    }
+    await db.prepare('DELETE FROM pet_items WHERE id = ?').bind(adminItemOne[1]).run()
+    return ok({ deleted: true })
   }
 
   /* ----- 管理员：品种管理 ----- */

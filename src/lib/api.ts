@@ -838,6 +838,34 @@ export interface PetSpeciesAdmin {
   updatedAt: string
 }
 
+export interface PetItemView {
+  id: string
+  name: string
+  description: string
+  kind: string
+  value: number
+  price: number
+  active: boolean
+  sort: number
+}
+
+export interface PetCheckin {
+  justChecked: boolean
+  streak: number
+  reward: { points: number; expPill: number; reviveCard: number } | null
+}
+
+export interface PetInventoryItem {
+  itemId: string
+  count: number
+  name: string
+  description: string
+  kind: string
+  value: number
+  price: number
+  active: boolean
+}
+
 export interface PetMeData {
   pets: PetView[]
   room: { open: boolean; slotsUnlocked: number; openedAt: string | null }
@@ -851,6 +879,8 @@ export interface PetMeData {
     items: PetView[]
   }>
   quests: Array<{ key: string; exp: number; need: number; progress: number; completed: boolean }>
+  checkin: PetCheckin | null
+  inventory: PetInventoryItem[]
   config: {
     gacha: {
       singleCost: number
@@ -1903,6 +1933,36 @@ export const api = {
     }>(`/pets/${id}/battle`, { method: 'POST', body: { trial: true } }),
 
   petsBattleView: (id: string) => call<PetBattleView>(`/pets/battles/${id}`),
+
+  petsShop: () => call<{ items: PetItemView[] }>('/pets/shop'),
+
+  petsBuy: (itemId: string, count = 1) =>
+    call<{ itemId: string; count: number; spent: number }>('/pets/shop/buy', {
+      method: 'POST',
+      body: { itemId, count },
+    }),
+
+  petsUseItem: (petId: string, itemId: string) =>
+    call<{ pet: PetView; itemId: string; remaining: number }>(`/pets/${petId}/use`, {
+      method: 'POST',
+      body: { itemId },
+    }),
+
+  adminPetItems: () => call<{ items: PetItemView[] }>('/admin/pet-items'),
+
+  saveAdminPetItem: (input: {
+    id?: string
+    name: string
+    description?: string
+    kind: string
+    value?: number
+    price?: number
+    active?: boolean
+    sort?: number
+  }) => call<{ item: PetItemView }>('/admin/pet-items', { method: 'POST', body: input }),
+
+  deleteAdminPetItem: (id: string) =>
+    call<{ deleted: boolean }>(`/admin/pet-items/${id}`, { method: 'DELETE', body: {} }),
 
   petsQuestView: (scope: 'power' | 'deify') =>
     call<{ scope: string }>('/pets/quests/view', { method: 'POST', body: { scope } }),

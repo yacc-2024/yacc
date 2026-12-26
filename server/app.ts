@@ -35,7 +35,7 @@ import {
   normaliseSpec,
   type IdSpec,
 } from './uid'
-import { ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetSpeciesSeed, handlePetRoutes } from './pets'
+import { ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetItemsSeed, ensurePetSpeciesSeed, handlePetRoutes } from './pets'
 
 export interface Env {
   db: DB
@@ -219,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-26a'
+const SCHEMA_VERSION = '2026-12-26b'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
@@ -246,6 +246,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         await ensurePetBalanceV2(db)
         await ensurePetBalanceV3(db)
         await ensurePetBalanceV4(db)
+        await ensurePetItemsSeed(db)
         const repairMark = await db
           .prepare('SELECT value FROM settings WHERE key = ?')
           .bind(STARTUP_REPAIR_KEY)
@@ -373,6 +374,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await ensurePetBalanceV2(db)
       await ensurePetBalanceV3(db)
       await ensurePetBalanceV4(db)
+      await ensurePetItemsSeed(db)
       await ensureIdentityTitles(db)
       await db
         .prepare(

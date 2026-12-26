@@ -832,3 +832,44 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - `balanceVersion → 5`：旧配置（存了旧 rates）自动重置 rates 为新默认
 - 十连保底（至少 1 张史诗+）仍保留；十连保底替换的级别内相对权重也跟着新 rates 走
 - 测试：新增归一化后的五档率断言（和 = 1、各值等于 55/110.1 …）
+
+## 26. 签到 / 仓库 / 灵充商店 / 封神榜排序 / 后台 UI 重构（2026-12-26）
+
+### 每日签到
+- 认证用户每天**首次打开灵宠界面（GET /pets/me）自动签到**：+1000 积分、经验丹×10、复活卡×10（北京时间 0 点重置）
+- 新表 `pet_checkins`（user_id PK、last_date、streak、total）；同日重复打开不重复发
+- 签到奖励在 `pet_config.checkin = { points: 1000, expPill: 10, reviveCard: 10 }` 可调
+- /pets/me 响应加 `checkin: { justChecked, streak, reward }`；首页自动 toast「每日签到：+1000 积分 · 经验丹×10 · 复活卡×10」+ 一行「每日签到已领取 · 连续 N 天」
+
+### 道具 & 个人仓库
+- 新表 `pet_items`（id, name, description, kind, value, price, active, sort）、`pet_inventory`（user_id, item_id, count）
+- 默认道具（`ensurePetItemsSeed`）：`exp_pill` 经验丹（value=100 经验，price=100）、`revive_card` 复活卡（price=500）
+- 使用道具：`POST /pets/:id/use {itemId}`
+  - 经验丹：活着且未满级 → `giveExp(+value)`，仓库 -1，可能升级/封神
+  - 复活卡：只对 status='dead' 的灵宠 → status='alive'，仓库 -1
+- `/pets/me` 响应加 `inventory: [{itemId,count,name,description,kind,value,price,active}]`
+
+### 灵充商店
+- 页面 `/pets/shop`：显示上架道具 + 价格 + 已有数量；购买（1 个/次，确认框）
+- 接口：`GET /pets/shop`、`POST /pets/shop/buy {itemId, count}`（积分扣款、写 ledger `shop_buy`、加仓库）
+- 入口：灵宠主页「灵充商店 / 我的仓库」两个卡片
+- 个人仓库页 `/pets/inventory`：展示持有道具与数量；可点「使用」→ Sheet 选灵宠（经验丹选活宠、复活卡选死宠）
+
+### 管理员：商店道具 + 后台 UI 重构
+- 新接口 `GET/POST /admin/pet-items`、`DELETE /admin/pet-items/:id`（权限 content:publish）
+  - 可改：名字、说明、效果类型（exp_pill/revive）、效果数值、价格、排序、上下架
+  - 有玩家仓库里还有该道具时不能删（可下架）
+- **后台 `/admin/pets` 重排为 5 个标签页**：品种 / 数值配置 / 全服灵宠 / 全服发放 / 商店道具
+  - 品种：搜索 + 稀有度筛选 + 分页（每页 12 条），不再 400 条铺满
+  - 全服灵宠：搜索 + 分页 20 条；展开调整全部数值（原有）
+  - 数值配置：JSON（全部数值）；全服发放（原有）
+  - 商店道具：新表单（新增/编辑/删除）
+- 用户端删掉所有「管理员后台调整」类文案（如抽取页那句）
+
+### 封神榜排序
+- 从「按封神时间 asc」改为 **按战力从高到低**：`ORDER BY p.power DESC, p.level DESC, p.deified_at ASC`
+- 榜单页文案改为「达到门槛自动封神，按战力从高到低排。」
+
+### 其他
+- `SCHEMA_VERSION = 2026-12-26b`
+- 测试：pets API 51 → 56 条（签到、商店、仓库、道具使用、道具后台、封神榜排序）
