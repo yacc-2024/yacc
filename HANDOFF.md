@@ -203,3 +203,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `balanceVersion: 3`；老配置自动重置 stats
 - 新增 `ensurePetBalanceV3(db)`（app.ensureSchema 调）：已有灵宠按旧档相对位置映射进新档，base 同 factor，pending 批次 items 也缩放；`pet_balance_version='3'`
 - 测试 pets API 49 条
+
+**事故修复：v3 迁移循环 + v4 重铺（2026-12-26）**
+
+- bug：v2/v3 迁移守卫写成 `=== '2'/'3'` → v3 写 3 后 v2 又会跑（÷10），v3 再把战力映射回下限 → 每个请求循环压一次，存量灵宠都被压到各档下限
+- 修复 `cc34ca0`：守卫 `Number(mark.value) >= N`；加了「v3 后调 v2/v3 不改数值」的回归测试
+- v4：`ensurePetBalanceV4(db)` 用 id 哈希在新档内重新铺开存量灵宠（四维等比缩到 target、base 同 factor、pending items 同样）；`pet_balance_version='4'`
+- 测试 pets API 51 条

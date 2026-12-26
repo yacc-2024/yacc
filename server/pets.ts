@@ -1187,6 +1187,130 @@ export async function ensurePetBalanceV3(db: DB): Promise<void> {
     .run()
 }
 
+/* ---------------- 数值平衡 v4：修复被压扁的存量灵宠 ---------------- */
+
+function unitHash(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0) / 4294967296
+}
+
+/** 把四维按 factor 缩放到最接近 target 的战力（反复微调，避免取整偏差） */
+function rescaleStatsToPower(
+  stats: { atk: number; def: number; hp: number; intel: number },
+  target: number,
+  cfg: PetConfig,
+): { atk: number; def: number; hp: number; intel: number; factor: number } {
+  let factor = target / Math.max(1, powerOf(stats, cfg))
+  let out = { atk: 1, def: 1, hp: 1, intel: 1 }
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    out = {
+      atk: Math.max(1, Math.round(stats.atk * factor)),
+      def: Math.max(1, Math.round(stats.def * factor)),
+      hp: Math.max(1, Math.round(stats.hp * factor)),
+      intel: Math.max(1, Math.round(stats.intel * factor)),
+    }
+    const np = powerOf(out, cfg)
+    if (Math.abs(np - target) <= Math.max(1, target * 0.02)) break
+    factor *= target / Math.max(1, np)
+  }
+  return { ...out, factor }
+}
+
+/**
+ * v4：上一版 v3 迁移的版本守卫写错，导致每个请求循环压一次，存量灵宠被压到档位下限、同档全一样。
+ * 这里用 id 的确定性哈希在新档位内重新铺开（一次性）。
+ */
+export async function ensurePetBalanceV4(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
+    .first<{ value: string }>()
+  if (mark && Number(mark.value) >= 4) return
+  const cfg = await getPetConfig(db)
+
+  const rows = await db
+    .prepare(
+      'SELECT id, rarity, atk, def, hp, intel, base_atk, base_def, base_hp, base_intel FROM pets',
+    )
+    .all<{
+      id: string
+      rarity: string
+      atk: number
+      def: number
+      hp: number
+      intel: number
+      base_atk: number
+      base_def: number
+      base_hp: number
+      base_intel: number
+    }>()
+  for (const r of rows) {
+    const band = PET_BALANCE_V3_BANDS[r.rarity] ?? PET_BALANCE_V3_BANDS.common
+    const u = (unitHash(r.id + ':a') + unitHash(r.id + ':b')) / 2
+    const target = Math.round(band[0] + u * (band[1] - band[0]))
+    const scaled = rescaleStatsToPower(r, target, cfg)
+    const f = scaled.factor
+    await db
+      .prepare(
+        `UPDATE pets SET atk = ?, def = ?, hp = ?, intel = ?, base_atk = ?, base_def = ?,
+           base_hp = ?, base_intel = ?, power = ? WHERE id = ?`,
+      )
+      .bind(
+        scaled.atk,
+        scaled.def,
+        scaled.hp,
+        scaled.intel,
+        Math.max(1, Math.round(Number(r.base_atk) * f)),
+        Math.max(1, Math.round(Number(r.base_def) * f)),
+        Math.max(1, Math.round(Number(r.base_hp) * f)),
+        Math.max(1, Math.round(Number(r.base_intel) * f)),
+        powerOf(scaled, cfg),
+        r.id,
+      )
+      .run()
+  }
+
+  const batches = await db
+    .prepare("SELECT id, items FROM pet_batches WHERE status = 'pending'")
+    .all<{ id: string; items: string }>()
+  for (const b of batches) {
+    try {
+      const items = JSON.parse(b.items) as Array<Record<string, unknown>>
+      items.forEach((it, idx) => {
+        const band = PET_BALANCE_V3_BANDS[String(it.rarity ?? 'common')] ?? PET_BALANCE_V3_BANDS.common
+        const u = (unitHash(b.id + ':' + idx + ':a') + unitHash(b.id + ':' + idx + ':b')) / 2
+        const target = Math.round(band[0] + u * (band[1] - band[0]))
+        const cur = {
+          atk: Number(it.atk),
+          def: Number(it.def),
+          hp: Number(it.hp),
+          intel: Number(it.intel),
+        }
+        const scaled = rescaleStatsToPower(cur, target, cfg)
+        it.atk = scaled.atk
+        it.def = scaled.def
+        it.hp = scaled.hp
+        it.intel = scaled.intel
+      })
+      await db
+        .prepare('UPDATE pet_batches SET items = ? WHERE id = ?')
+        .bind(JSON.stringify(items), b.id)
+        .run()
+    } catch {
+      /* 坏数据跳过 */
+    }
+  }
+
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_balance_version', '4') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
+}
+
 /* ---------------- 配置校验（后台保存时） ---------------- */
 
 function validatePetConfig(cfg: PetConfig): string | null {

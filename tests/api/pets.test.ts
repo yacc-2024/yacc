@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, ensurePetBalanceV2, ensurePetBalanceV3, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -801,7 +801,33 @@ describe('灵宠：数值平衡 v3（稀有以上初始战力档下调）', () =
     const mark = await env.db
       .prepare("SELECT value FROM settings WHERE key = 'pet_balance_version'")
       .first<{ value: string }>()
-    expect(mark?.value).toBe('3')
+    expect(mark?.value).toBe('4')
+  })
+
+  it('v4 repair: collapsed pets re-spread within their band', async () => {
+    const a = await registerVerified('\u4fee\u590d\u7532')
+    const pet = await claimStarter(a.token)
+    await env.db
+      .prepare(
+        'UPDATE pets SET rarity = ?, atk = 150, def = 150, hp = 1800, intel = 120, base_atk = 150, base_def = 150, base_hp = 1800, base_intel = 120, power = 3000 WHERE id = ?',
+      )
+      .bind('epic', pet.id)
+      .run()
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_balance_version'").run()
+    await ensurePetBalanceV4(env.db)
+
+    const row = await env.db
+      .prepare('SELECT power FROM pets WHERE id = ?')
+      .bind(pet.id)
+      .first<{ power: number }>()
+    expect(row!.power).toBeGreaterThanOrEqual(3000)
+    expect(row!.power).toBeLessThanOrEqual(8000)
+    expect(row!.power).toBeGreaterThan(3000)
+
+    const again = await env.db.prepare('SELECT power FROM pets WHERE id = ?').bind(pet.id).first()
+    await ensurePetBalanceV4(env.db)
+    const after = await env.db.prepare('SELECT power FROM pets WHERE id = ?').bind(pet.id).first()
+    expect(after).toEqual(again)
   })
 })
 

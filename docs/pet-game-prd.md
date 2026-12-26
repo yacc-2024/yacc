@@ -796,3 +796,20 @@
   - 待选十连批次 pet_batches.items 同样按此规则缩放
   - 标记 settings `pet_balance_version = '3'`
 - 战力公式/伤害公式不变；测试：pets API 49 条（新档端点验算 + v3 迁移）
+
+## 24. 修复 v3 迁移循环 + v4 存量灵宠重新铺开（2026-12-26）
+
+**事故**：v3 迁移的版本守卫写成了 `mark === '2'` / `mark === '3'`。
+v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁移又满足「不是 2」→ 再 ÷10，
+随后 v3 又按旧档位把战力映射回新档下限……每个请求循环压一次，存量灵宠全被压到各档下限（同稀有度全一样）。
+
+- 修复（`cc34ca0`）：守卫改为版本号只增 `if (mark && Number(mark.value) >= N) return`；
+  加回归测试「v3 之后再调 v2/v3 不会改数值」
+- 线上已确认数值稳定在档位下限、不再继续下降
+
+**v4 修复**（`ensurePetBalanceV4`）：被压扁的存量灵宠用 id 的确定性哈希在新档内重新铺开
+- `u = (fnv(id+':a') + fnv(id+':b')) / 2`，`target = newLo + u × (newHi − newLo)`
+- 四维等比缩放到 target 战力（循环微调，避免取整偏差）；base_* 同 factor；power 重算
+- pending 十连批次同样处理
+- settings `pet_balance_version = '4'`，只执行一次
+- 测试：pets API 50 → 51 条（v4 repair）
