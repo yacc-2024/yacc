@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1240" height="880" viewBox="0 0 1240 880">
 <defs>
 <radialGradient id="bg" cx="50%" cy="18%" r="90%"><stop offset="0" stop-color="#191527"/><stop offset="1" stop-color="#07080e"/></radialGradient>
-<linearGradient id="bg-rank1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#150e27"/><stop offset="1" stop-color="#2d1d49"/></linearGradient>
-<linearGradient id="txt-rank1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffe7a8"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe7a8"/></linearGradient>
-<linearGradient id="bg-rank2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c2031"/><stop offset="1" stop-color="#1b3550"/></linearGradient>
-<linearGradient id="txt-rank2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e6f5ff"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#e6f5ff"/></linearGradient>
-<linearGradient id="bg-rank3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#25130f"/><stop offset="1" stop-color="#3e2417"/></linearGradient>
-<linearGradient id="txt-rank3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd4ad"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#ffd4ad"/></linearGradient>
+<linearGradient id="bg-rank1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b1107"/><stop offset="1" stop-color="#33200c"/></linearGradient>
+<linearGradient id="txt-rank1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffe4ae"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe4ae"/></linearGradient>
+<linearGradient id="bg-rank2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111823"/><stop offset="1" stop-color="#253243"/></linearGradient>
+<linearGradient id="txt-rank2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#eef5fc"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#eef5fc"/></linearGradient>
+<linearGradient id="bg-rank3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d120c"/><stop offset="1" stop-color="#332014"/></linearGradient>
+<linearGradient id="txt-rank3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f5cfa4"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#f5cfa4"/></linearGradient>
 <linearGradient id="bg-rank4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b2523"/><stop offset="1" stop-color="#173a35"/></linearGradient>
 <linearGradient id="txt-rank4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d8efe2"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#d8efe2"/></linearGradient>
 </defs>
@@ -23,48 +23,48 @@
 <text x="60" y="106" fill="#9b93a8" font-size="15" font-family="PingFang SC,sans-serif" letter-spacing="1">每周全服战力前 20 · 称号有效期 7 天 · 先看稿，确认后再做</text>
 <line x1="60" y1="132" x2="1180" y2="132" stroke="#655b7a" stroke-opacity="0.45"/>
 <g transform="translate(70,196)">
-<rect x="0" y="0" width="640" height="66" rx="16" fill="url(#bg-rank1)" stroke="#f6d58c" stroke-width="1.5"/>
-<rect x="3.5" y="3.5" width="633" height="59" rx="12.5" fill="none" stroke="#fff2c9" stroke-opacity="0.42" stroke-width="1"/>
-<path d="M18 16 l7 5 l-7 5 M18 42 l7 5 l-7 5" fill="none" stroke="#f6d58c" stroke-opacity="0.55" stroke-width="1"/>
-<path d="M622 16 l7 5 l-7 5 M622 42 l7 5 l-7 5" fill="none" stroke="#f6d58c" stroke-opacity="0.55" stroke-width="1"/>
-<rect x="26" y="13" width="40" height="40" rx="9" fill="#3b2a16" stroke="#f6d58c" stroke-width="1"/>
-<text x="46" y="40" text-anchor="middle" fill="#ffe6a4" font-size="22" font-family="Songti SC,Noto Serif SC,serif">壹</text>
+<rect x="0" y="0" width="640" height="66" rx="16" fill="url(#bg-rank1)" stroke="#ffc86b" stroke-width="1.5"/>
+<rect x="3.5" y="3.5" width="633" height="59" rx="12.5" fill="none" stroke="#ffe0a0" stroke-opacity="0.42" stroke-width="1"/>
+<path d="M18 16 l7 5 l-7 5 M18 42 l7 5 l-7 5" fill="none" stroke="#ffc86b" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M622 16 l7 5 l-7 5 M622 42 l7 5 l-7 5" fill="none" stroke="#ffc86b" stroke-opacity="0.55" stroke-width="1"/>
+<rect x="26" y="13" width="40" height="40" rx="9" fill="#4a2e10" stroke="#ffc86b" stroke-width="1"/>
+<text x="46" y="40" text-anchor="middle" fill="#ffe4ae" font-size="22" font-family="Songti SC,Noto Serif SC,serif">壹</text>
 <text x="84" y="42" fill="url(#txt-rank1)" font-size="27" font-family="Songti SC,Noto Serif SC,serif" font-weight="600" letter-spacing="4">天榜·万灵至尊</text>
-<text x="616" y="40" text-anchor="end" fill="#ffdd96" fill-opacity="0.7" font-size="10" font-family="PingFang SC,sans-serif" letter-spacing="1">WEEKLY · TOP 20</text>
+<text x="616" y="40" text-anchor="end" fill="#ffc86b" fill-opacity="0.7" font-size="10" font-family="PingFang SC,sans-serif" letter-spacing="1">WEEKLY · TOP 20</text>
 <circle cx="14" cy="33" r="2.2" fill="#ffe8aa"><animate attributeName="opacity" values="0.2;1;0.2" dur="2.8s" repeatCount="indefinite"/></circle>
 <circle cx="626" cy="33" r="2.2" fill="#ffe8aa"><animate attributeName="opacity" values="1;0.2;1" dur="3.6s" repeatCount="indefinite"/></circle>
-<rect x="86" y="47" width="260" height="1" fill="#f6d58c" fill-opacity="0.35"><animate attributeName="width" values="60;260;60" dur="5s" repeatCount="indefinite"/></rect>
+<rect x="86" y="47" width="260" height="1" fill="#ffc86b" fill-opacity="0.35"><animate attributeName="width" values="60;260;60" dur="5s" repeatCount="indefinite"/></rect>
 </g>
 <text x="750" y="228" fill="#f3e7ce" font-size="22" font-family="PingFang SC,sans-serif" font-weight="600">第 1 名 <tspan fill="#9d94ad" font-size="14" font-weight="400">/ 1 人</tspan></text>
-<text x="750" y="256" fill="#f6d58c" font-size="18" font-family="Songti SC,serif" letter-spacing="2">天榜·万灵至尊</text>
-<text x="750" y="284" fill="#8f869d" font-size="12" font-family="PingFang SC,sans-serif">黑金紫霞 · 金纹内缘 · 壹字灵印</text>
+<text x="750" y="256" fill="#ffc86b" font-size="18" font-family="Songti SC,serif" letter-spacing="2">天榜·万灵至尊</text>
+<text x="750" y="284" fill="#8f869d" font-size="12" font-family="PingFang SC,sans-serif">玄黑琥珀 · 橙金内缘 · 壹字灵印</text>
 <text x="750" y="305" fill="#776f87" font-size="12" font-family="PingFang SC,sans-serif">动效：流光（4s 缓慢流动）+ 星光微闪</text>
 <g transform="translate(70,348)">
-<rect x="0" y="0" width="640" height="66" rx="16" fill="url(#bg-rank2)" stroke="#b8d9ee" stroke-width="1.5"/>
-<rect x="3.5" y="3.5" width="633" height="59" rx="12.5" fill="none" stroke="#eaf6ff" stroke-opacity="0.42" stroke-width="1"/>
-<path d="M18 16 l7 5 l-7 5 M18 42 l7 5 l-7 5" fill="none" stroke="#b8d9ee" stroke-opacity="0.55" stroke-width="1"/>
-<path d="M622 16 l7 5 l-7 5 M622 42 l7 5 l-7 5" fill="none" stroke="#b8d9ee" stroke-opacity="0.55" stroke-width="1"/>
-<rect x="26" y="13" width="40" height="40" rx="9" fill="#183249" stroke="#b8d9ee" stroke-width="1"/>
-<text x="46" y="40" text-anchor="middle" fill="#e6f5ff" font-size="22" font-family="Songti SC,Noto Serif SC,serif">贰</text>
+<rect x="0" y="0" width="640" height="66" rx="16" fill="url(#bg-rank2)" stroke="#cfd9e6" stroke-width="1.5"/>
+<rect x="3.5" y="3.5" width="633" height="59" rx="12.5" fill="none" stroke="#f4f9ff" stroke-opacity="0.42" stroke-width="1"/>
+<path d="M18 16 l7 5 l-7 5 M18 42 l7 5 l-7 5" fill="none" stroke="#cfd9e6" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M622 16 l7 5 l-7 5 M622 42 l7 5 l-7 5" fill="none" stroke="#cfd9e6" stroke-opacity="0.55" stroke-width="1"/>
+<rect x="26" y="13" width="40" height="40" rx="9" fill="#27313f" stroke="#cfd9e6" stroke-width="1"/>
+<text x="46" y="40" text-anchor="middle" fill="#eef5fc" font-size="22" font-family="Songti SC,Noto Serif SC,serif">贰</text>
 <text x="84" y="42" fill="url(#txt-rank2)" font-size="27" font-family="Songti SC,Noto Serif SC,serif" font-weight="600" letter-spacing="4">天榜·太虚灵仙</text>
-<text x="616" y="40" text-anchor="end" fill="#c6e5fa" fill-opacity="0.7" font-size="10" font-family="PingFang SC,sans-serif" letter-spacing="1">WEEKLY · TOP 20</text>
+<text x="616" y="40" text-anchor="end" fill="#cfd9e6" fill-opacity="0.7" font-size="10" font-family="PingFang SC,sans-serif" letter-spacing="1">WEEKLY · TOP 20</text>
 </g>
 <text x="750" y="380" fill="#f3e7ce" font-size="22" font-family="PingFang SC,sans-serif" font-weight="600">第 2 名 <tspan fill="#9d94ad" font-size="14" font-weight="400">/ 1 人</tspan></text>
-<text x="750" y="408" fill="#b8d9ee" font-size="18" font-family="Songti SC,serif" letter-spacing="2">天榜·太虚灵仙</text>
-<text x="750" y="436" fill="#8f869d" font-size="12" font-family="PingFang SC,sans-serif">月华银蓝 · 银纹内缘 · 贰字灵印</text>
+<text x="750" y="408" fill="#cfd9e6" font-size="18" font-family="Songti SC,serif" letter-spacing="2">天榜·太虚灵仙</text>
+<text x="750" y="436" fill="#8f869d" font-size="12" font-family="PingFang SC,sans-serif">月华白银 · 银纹内缘 · 贰字灵印</text>
 <text x="750" y="457" fill="#776f87" font-size="12" font-family="PingFang SC,sans-serif">动效：轻霜微光（6s 呼吸）</text>
 <g transform="translate(70,500)">
-<rect x="0" y="0" width="640" height="66" rx="16" fill="url(#bg-rank3)" stroke="#dca77c" stroke-width="1.5"/>
-<rect x="3.5" y="3.5" width="633" height="59" rx="12.5" fill="none" stroke="#ffd9b8" stroke-opacity="0.42" stroke-width="1"/>
-<path d="M18 16 l7 5 l-7 5 M18 42 l7 5 l-7 5" fill="none" stroke="#dca77c" stroke-opacity="0.55" stroke-width="1"/>
-<path d="M622 16 l7 5 l-7 5 M622 42 l7 5 l-7 5" fill="none" stroke="#dca77c" stroke-opacity="0.55" stroke-width="1"/>
-<rect x="26" y="13" width="40" height="40" rx="9" fill="#40261a" stroke="#dca77c" stroke-width="1"/>
-<text x="46" y="40" text-anchor="middle" fill="#ffd3ad" font-size="22" font-family="Songti SC,Noto Serif SC,serif">叁</text>
+<rect x="0" y="0" width="640" height="66" rx="16" fill="url(#bg-rank3)" stroke="#c9946a" stroke-width="1.5"/>
+<rect x="3.5" y="3.5" width="633" height="59" rx="12.5" fill="none" stroke="#f0c9a4" stroke-opacity="0.42" stroke-width="1"/>
+<path d="M18 16 l7 5 l-7 5 M18 42 l7 5 l-7 5" fill="none" stroke="#c9946a" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M622 16 l7 5 l-7 5 M622 42 l7 5 l-7 5" fill="none" stroke="#c9946a" stroke-opacity="0.55" stroke-width="1"/>
+<rect x="26" y="13" width="40" height="40" rx="9" fill="#3a2416" stroke="#c9946a" stroke-width="1"/>
+<text x="46" y="40" text-anchor="middle" fill="#f5cfa4" font-size="22" font-family="Songti SC,Noto Serif SC,serif">叁</text>
 <text x="84" y="42" fill="url(#txt-rank3)" font-size="27" font-family="Songti SC,Noto Serif SC,serif" font-weight="600" letter-spacing="4">天榜·星河灵君</text>
-<text x="616" y="40" text-anchor="end" fill="#e9b48c" fill-opacity="0.7" font-size="10" font-family="PingFang SC,sans-serif" letter-spacing="1">WEEKLY · TOP 20</text>
+<text x="616" y="40" text-anchor="end" fill="#c9946a" fill-opacity="0.7" font-size="10" font-family="PingFang SC,sans-serif" letter-spacing="1">WEEKLY · TOP 20</text>
 </g>
 <text x="750" y="532" fill="#f3e7ce" font-size="22" font-family="PingFang SC,sans-serif" font-weight="600">第 3 名 <tspan fill="#9d94ad" font-size="14" font-weight="400">/ 1 人</tspan></text>
-<text x="750" y="560" fill="#dca77c" font-size="18" font-family="Songti SC,serif" letter-spacing="2">天榜·星河灵君</text>
+<text x="750" y="560" fill="#c9946a" font-size="18" font-family="Songti SC,serif" letter-spacing="2">天榜·星河灵君</text>
 <text x="750" y="588" fill="#8f869d" font-size="12" font-family="PingFang SC,sans-serif">赤霞古铜 · 铜纹内缘 · 叁字灵印</text>
 <text x="750" y="609" fill="#776f87" font-size="12" font-family="PingFang SC,sans-serif">动效：无动画（静态高级）</text>
 <g transform="translate(70,652)">

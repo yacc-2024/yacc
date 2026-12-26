@@ -7975,13 +7975,15 @@ html[data-legacy="1"] .app {
 }
 
 .weekly-plaque--1 {
-  --tb-border: #f6d58c;
-  --tb-border2: rgba(255, 242, 201, 0.42);
-  --tb-text: #ffe7a8;
-  --tb-seal: #3b2a16;
-  --tb-glow: rgba(246, 213, 140, 0.4);
-  background: linear-gradient(100deg, #150e27 0%, #2d1d49 60%, #3c2b61 100%);
-  text-shadow: 0 0 6px rgba(255, 231, 168, 0.35);
+  --tb-border: #ffc86b;
+  --tb-border2: rgba(255, 224, 160, 0.48);
+  --tb-text: #ffe4ae;
+  --tb-seal: #4a2e10;
+  --tb-glow: rgba(255, 174, 63, 0.45);
+  background:
+    radial-gradient(130% 190% at 18% 0%, rgba(255, 173, 64, 0.26), transparent 55%),
+    linear-gradient(100deg, #1b1107 0%, #33200c 55%, #4a2d10 100%);
+  text-shadow: 0 0 6px rgba(255, 224, 160, 0.38);
 }
 .weekly-plaque--1::after {
   content: "";
@@ -7991,7 +7993,7 @@ html[data-legacy="1"] .app {
   width: 34%;
   height: 220%;
   transform: rotate(18deg);
-  background: linear-gradient(90deg, transparent, rgba(255, 231, 168, 0.5), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 214, 130, 0.55), transparent);
   animation: weekly-plaque-shine 4s ease-in-out infinite;
   pointer-events: none;
 }
@@ -8001,20 +8003,22 @@ html[data-legacy="1"] .app {
 }
 
 .weekly-plaque--2 {
-  --tb-border: #b8d9ee;
-  --tb-border2: rgba(234, 246, 255, 0.42);
-  --tb-text: #e6f5ff;
-  --tb-seal: #183249;
-  --tb-glow: rgba(184, 217, 238, 0.3);
-  background: linear-gradient(100deg, #0c2031 0%, #1b3550 70%, #244663 100%);
+  --tb-border: #cfd9e6;
+  --tb-border2: rgba(244, 249, 255, 0.45);
+  --tb-text: #eef5fc;
+  --tb-seal: #27313f;
+  --tb-glow: rgba(207, 217, 230, 0.35);
+  background:
+    radial-gradient(130% 190% at 18% 0%, rgba(220, 231, 244, 0.16), transparent 55%),
+    linear-gradient(100deg, #111823 0%, #253243 65%, #34455a 100%);
 }
 .weekly-plaque--3 {
-  --tb-border: #dca77c;
-  --tb-border2: rgba(255, 217, 184, 0.42);
-  --tb-text: #ffd4ad;
-  --tb-seal: #40261a;
-  --tb-glow: rgba(220, 167, 124, 0.3);
-  background: linear-gradient(100deg, #25130f 0%, #3e2417 70%, #4b2d1d 100%);
+  --tb-border: #c9946a;
+  --tb-border2: rgba(240, 201, 164, 0.4);
+  --tb-text: #f5cfa4;
+  --tb-seal: #3a2416;
+  --tb-glow: rgba(201, 148, 106, 0.3);
+  background: linear-gradient(100deg, #1d120c 0%, #332014 70%, #422a1a 100%);
 }
 .weekly-plaque--4 {
   --tb-border: #92bfa9;
