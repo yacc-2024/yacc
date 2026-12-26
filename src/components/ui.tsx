@@ -468,6 +468,32 @@ interface ConfirmOptions {
   confirmText?: string
   cancelText?: string
   danger?: boolean
+  /** 传了就有「今日不再提示」勾选框，今天确认后同 key 的确认框今天不再弹出 */
+  todayKey?: string
+}
+
+function beijingDayKey(): string {
+  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)
+}
+
+function confirmSilenceKey(todayKey: string): string {
+  return `yacc:confirm-no-more:${todayKey}`
+}
+
+function isConfirmSilenced(todayKey: string): boolean {
+  try {
+    return localStorage.getItem(confirmSilenceKey(todayKey)) === beijingDayKey()
+  } catch {
+    return false
+  }
+}
+
+function silenceConfirmToday(todayKey: string): void {
+  try {
+    localStorage.setItem(confirmSilenceKey(todayKey), beijingDayKey())
+  } catch {
+    /* ignore */
+  }
 }
 
 const ConfirmContext = createContext<(opts: ConfirmOptions) => Promise<boolean>>(
@@ -482,14 +508,19 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<
     (ConfirmOptions & { resolve: (v: boolean) => void }) | null
   >(null)
+  const [rememberToday, setRememberToday] = useState(false)
 
   const confirm = useCallback((opts: ConfirmOptions) => {
+    if (opts.todayKey && isConfirmSilenced(opts.todayKey)) return Promise.resolve(true)
     return new Promise<boolean>((resolve) => {
+      setRememberToday(false)
       setState({ ...opts, resolve })
     })
   }, [])
 
   const close = (value: boolean) => {
+    if (value && state?.todayKey && rememberToday) silenceConfirmToday(state.todayKey)
+    setRememberToday(false)
     state?.resolve(value)
     setState(null)
   }
@@ -519,6 +550,26 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         }
       >
         {state?.message ? <p className="t-body muted">{state.message}</p> : null}
+        {state?.todayKey ? (
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              marginTop: 12,
+              fontSize: 'var(--fs-caption)',
+              color: 'var(--text-2)',
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={rememberToday}
+              onChange={(e) => setRememberToday(e.target.checked)}
+            />
+            今日不再提示
+          </label>
+        ) : null}
       </Sheet>
     </ConfirmContext.Provider>
   )

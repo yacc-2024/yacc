@@ -587,6 +587,7 @@ CREATE TABLE IF NOT EXISTS pets (
   buff_kind TEXT,
   buff_until TEXT,
   buff_mult REAL,
+  effects TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -738,5 +739,16 @@ CREATE TABLE IF NOT EXISTS pet_checkins (
   streak INTEGER NOT NULL DEFAULT 1,
   total INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL
+);
+
+-- 随机事件 · 待回答的问答
+CREATE TABLE IF NOT EXISTS pet_random_quizzes (
+  id TEXT PRIMARY KEY,
+  pet_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT,
+  result TEXT
 );
 `

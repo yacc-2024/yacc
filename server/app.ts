@@ -219,7 +219,7 @@ const fail = (error: string, status = 400) => json({ ok: false, error }, status)
 const schemas = new WeakMap<DB, Promise<void>>()
 
 /** 结构版本：每次加字段就改这里，改过之后老库会重新跑一遍补列 */
-const SCHEMA_VERSION = '2026-12-26c'
+const SCHEMA_VERSION = '2026-12-26d'
 const STARTUP_REPAIR_KEY = 'migrate:startup-repairs'
 const STARTUP_REPAIR_VERSION = '2026-12-18c'
 
@@ -341,6 +341,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         'ALTER TABLE pets ADD COLUMN buff_kind TEXT',
         'ALTER TABLE pets ADD COLUMN buff_until TEXT',
         'ALTER TABLE pets ADD COLUMN buff_mult REAL',
+        'ALTER TABLE pets ADD COLUMN effects TEXT',
         'ALTER TABLE pet_species ADD COLUMN image_url TEXT',
         'ALTER TABLE pet_species ADD COLUMN rarity TEXT',
       ]) {
@@ -6017,6 +6018,33 @@ async function handleApiInner(request: Request, env: Env): Promise<Response> {
           badgeStyle: me.badgeStyle ?? null,
           plates: me.plates ?? [],
         },
+      })
+    }
+
+    if (path === '/store/exchange' && method === 'POST') {
+      if (!me) return fail('未登录', 401)
+      const body = await readJson(request)
+      const amount = Math.floor(Number(body?.amount ?? 0))
+      if (!Number.isFinite(amount) || amount < 1) return fail('兑换数量必须是正整数', 400)
+      if (amount > 1000000) return fail('一次兑换太多了', 400)
+      const rate = 10
+      const spent = await db
+        .prepare(
+          'UPDATE user_stats SET member_points = member_points - ?, points = points + ?, updated_at = ? WHERE user_id = ? AND member_points >= ?',
+        )
+        .bind(amount, amount * rate, nowIso(), me.id, amount)
+        .run()
+      if (spent.changes === 0) return fail('会员积分不够', 400)
+      const after = await db
+        .prepare('SELECT points, member_points FROM user_stats WHERE user_id = ?')
+        .bind(me.id)
+        .first<{ points: number; member_points: number }>()
+      return ok({
+        rate,
+        exchanged: amount,
+        addedPoints: amount * rate,
+        points: numberOf(after?.points, 0),
+        memberPoints: numberOf(after?.member_points, 0),
       })
     }
 

@@ -10,6 +10,7 @@ export function itemEffectText(it: { kind: string; value: number }): string {
   if (it.kind === 'revive') return '让一只死亡的灵宠复活'
   if (it.kind === 'energy_pill_low') return `恢复 ${it.value}% 精力`
   if (it.kind === 'energy_pill_high') return '回满精力 + 概率「灵光护体」（行动经验 +50%）'
+  if (it.kind === 'cleanse') return '清除一切负面效果（不能复活）'
   return ''
 }
 
@@ -129,6 +130,10 @@ export function PetShop() {
           </Link>
         </div>
 
+        <p className="t-caption faint" style={{ marginTop: 6 }}>
+          积分不够？<Link to="/store" className="linklike">去积分商城用会员积分兑换（1:10）</Link>
+        </p>
+
         <h2 className="section__title">商店道具</h2>
         {items.length === 0 ? (
           <EmptyState icon="heart" title="商店里暂时没有道具" desc="过段时间再来看看。" />
@@ -137,7 +142,7 @@ export function PetShop() {
             {items.map((it) => (
               <div key={it.id} className="pet-shop-item">
                 <span className="pet-shop-item__glyph" aria-hidden="true">
-                  {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : it.kind === 'energy_pill_low' ? '气' : it.kind === 'energy_pill_high' ? '灵' : '物'}
+                  {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : it.kind === 'energy_pill_low' ? '气' : it.kind === 'energy_pill_high' ? '灵' : it.kind === 'cleanse' ? '净' : '物'}
                 </span>
                 <span className="grow">
                   <span className="pet-shop-item__name">{it.name}</span>

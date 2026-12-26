@@ -257,3 +257,13 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - Shop.tsx：qty state(req per item) + −/＋ + 输入 + 最多买 N + 合计 + 购买 ×N；调用 api.petsBuy(id,n)
 - CSS .pet-shop-qty
 - 后端 shop/buy 原已支持 count（1~99）；测试 63 条
+
+**兑换 / 确认优化 / 随机事件 / 清心涤尘丹 / 经验曲线（2026-12-26）**
+
+- /store/exchange（1:10）+ Store 兑换 Sheet & 积分不足自动弹；Draw/Shop 兑换链接
+- ConfirmProvider todayKey + localStorage（北京日期），Draw 三个确认框用；十连「全部放弃」→「十连抽取」= 确认放弃返10%后自动再 draw ten
+- config: randomEvents{chance,events[]}、level.earlyExpBoost/earlyExpBoostMaxLevel/expLevelExponent；行动 expMul 10/10/15→12/12/18，属性范围上调
+- pets.effects JSON、pet_random_quizzes 表、POST /pets/quiz-answer、/pets/me quizzes、PetDetail 问答 Sheet & 效果徽章
+- 新道具 cleanse_pill 清心涤尘丹 800 分（seed 3）；清 debuff + 差心情→normal；不能复活
+- 后台数值配置新增 RandomEventsEditor；PetItemAdmin 加 cleanse 类型
+- SCHEMA_VERSION 2026-12-26d；pets 测试 67 条

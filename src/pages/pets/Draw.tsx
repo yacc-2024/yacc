@@ -100,6 +100,7 @@ export function PetDraw() {
       title: kind === 'single' ? '单抽一次？' : '十连抽一次？',
       message: `将消耗 ${cost} 积分。${kind === 'ten' ? '十连出 10 张，只能选 1 张留下。' : ''}`,
       confirmText: '抽取',
+      todayKey: kind === 'single' ? 'pet-draw-single-confirm' : 'pet-draw-ten-confirm',
     })
     if (!yes) return
     setBusy(true)
@@ -135,26 +136,41 @@ export function PetDraw() {
     }
   }
 
-  const abandonBatch = async () => {
+  const abandonAndDraw = async () => {
     if (!batch) return
     const refundAmount =
       batch.refund ?? Math.floor(cfg.gacha.tenCost * cfg.gacha.tenAbandonRefundRate)
+    const nextCost = cfg.gacha.tenCost
+    if (data.points + refundAmount < nextCost) {
+      toast(
+        `积分不够：放弃可返还 ${refundAmount} 积分，还差 ${nextCost - data.points - refundAmount} 积分`,
+        'error',
+      )
+      return
+    }
     const yes = await confirm({
-      title: '全部放弃这 10 张？',
-      message: `将放弃这次十连的全部结果，返还 ${refundAmount} 积分（${Math.round(
+      title: '全部放弃并再次十连？',
+      message: `是否放弃全部灵宠？将放弃这次十连的全部结果，返还 ${refundAmount} 积分（${Math.round(
         cfg.gacha.tenAbandonRefundRate * 100,
-      )}%）。放弃后不能恢复。`,
-      confirmText: '全部放弃',
+      )}%），然后花费 ${nextCost} 积分再次十连。放弃后不能恢复。`,
+      confirmText: '放弃并十连',
+      todayKey: 'pet-draw-abandon-confirm',
     })
     if (!yes) return
     setBusy(true)
     try {
       const res = await api.petsDrawAbandon(batch.id)
-      toast(`已全部放弃，返还 ${res.refunded} 积分`)
+      toast(`已放弃，返还 ${res.refunded} 积分`)
       setBatch(null)
+      const res2 = await api.petsDraw('ten')
+      if (res2.mode === 'ten') {
+        setSingleResult(null)
+        setBatch({ id: res2.batch.id, items: res2.batch.items, refund: res2.refund })
+        toast('十连出结果了，挑一张留下')
+      }
       await load()
     } catch (err) {
-      toast(err instanceof Error ? err.message : '放弃失败', 'error')
+      toast(err instanceof Error ? err.message : '再次十连失败', 'error')
     } finally {
       setBusy(false)
     }
@@ -177,6 +193,10 @@ export function PetDraw() {
           </div>
         </div>
 
+        <p className="t-caption faint" style={{ marginTop: 6 }}>
+          积分不够？<Link to="/store" className="linklike">去积分商城用会员积分兑换（1:10）</Link>
+        </p>
+
         {!data.starterClaimed ? (
           <div className="card pet-welcome">
             <p className="pet-welcome__title">先领第一只灵宠</p>
@@ -195,18 +215,18 @@ export function PetDraw() {
             </p>
             <div className="pet-draw-batchbar">
               <span className="t-caption faint">
-                也可以全部放弃，返还 10% 积分（约{' '}
+                想再来一次？点右侧「十连抽取」，会先放弃这次的全部结果并返还 10% 积分（约{' '}
                 {batch.refund ??
                   Math.floor(cfg.gacha.tenCost * cfg.gacha.tenAbandonRefundRate)}{' '}
                 积分）
               </span>
               <button
                 type="button"
-                className="btn btn--ghost"
+                className="btn btn--primary"
                 disabled={busy}
-                onClick={() => void abandonBatch()}
+                onClick={() => void abandonAndDraw()}
               >
-                全部放弃
+                十连抽取
               </button>
             </div>
             <div className="pet-grid pet-grid--draft">

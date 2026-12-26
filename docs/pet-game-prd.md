@@ -946,3 +946,51 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - 返回 `spent`、`count`（购买后该道具持有数）
 - 校验：数量 1~99 整数；超过持有上限/积分不足返回 400
 - 测试：pets API 62 → 63 条（一次买 3 个 300 分、余 700；100 个被拒）
+
+## 31. 兑换 / 抽卡确认优化 / 随机事件 / 清心涤尘丹 / 经验曲线（2026-12-26）
+
+### 会员积分 → 普通积分（1:10）
+- 新接口 `POST /store/exchange {amount}`：扣 `member_points` amount，加 `points` amount×10；返回 rate/exchanged/addedPoints/points/memberPoints
+- 积分商城钱包下方加「兑换积分」入口 → Sheet：数量输入、1/10/50/全部、实时「可得 N 普通积分」
+- 在积分商城买普通积分商品却积分不够时 → 自动提示并打开兑换 Sheet，预填「还差多少会员积分」（向上取整）
+- 抽卡页 / 灵宠商店加「去积分商城用会员积分兑换（1:10）」链接
+
+### 确认框「今日不再提示」 + 十连改版
+- `ConfirmOptions.todayKey`：传了就显示「今日不再提示」勾选框；确认且勾选 → localStorage 写 `yacc:confirm-no-more:<key>` = 北京日期，同 key 当天确认框直接通过（不再弹）
+- 应用到：单抽确认（todayKey pet-draw-single-confirm）、十连确认（pet-draw-ten-confirm）、放弃并十连（pet-draw-abandon-confirm）
+- 十连结果页原来「全部放弃」按钮 → 改为「十连抽取」：
+  - 点击 → 确认「是否放弃全部灵宠？返还 10% 积分，然后花费十连积分再抽一次」
+  - 确认后自动 abandon + 立即 draw ten；先检查「当前积分 + 返还 >= 十连费用」
+  - 不再需要单独点放弃
+
+### 行动随机事件（冥想 / 修炼 / 探险）
+- config 新增 `randomEvents: { chance: 0.12, events: PetRandomEventDef[] }`
+  - 事件 `kind`: `quiz`（问答）/ `buff`（直接增益）/ `debuff`（直接减益）
+  - `weight` 权重；`text` 题干/描述；quiz 有 `options` + `answer`（0 基）
+  - 问答：`success` / `failure` = `{name, expMul, minutes}`；直接事件用 `outcome`
+  - 默认 4 个事件：仙缘问答、五行问心（问答）、福至心灵（buff）、心魔滋生（debuff）
+- 行动结束后按 `chance` 抽一次 → 再按 weight 选事件：
+  - quiz：写 `pet_random_quizzes` 返回 `event:{type:'quiz', id, petId, name, text, options}`（不泄露答案）
+  - 其他：立即给宠物加 `effects` 效果并返回 `event:{type:'effect', ...}`
+- 效果存 pets.effects(JSON)：`{name, kind:'buff'|'debuff', expMul, until}`；行动经验 × 所有生效效果的 expMul
+- 新接口 `POST /pets/quiz-answer {id, choice}`：答对 success / 答错 failure → 加对应效果；同一 quiz 只能答一次
+- `/pets/me` 返回 `quizzes:[...]`（未答题，24h 内）；PetDetail 自动显示答题 Sheet（选项按钮）
+- 管理后台：数值配置里新增「随机事件」编辑区（总概率、事件名/类型/权重/描述/选项/答案/成功与失败效果），可增删事件
+
+### 清心涤尘丹（还原丹）
+- 新默认道具：`cleanse_pill`（kind `cleanse`），清心涤尘丹，800 积分，sort 5（seed 版本 → 3）
+- 使用：清除**所有 debuff 效果**；若心情是差/很差 → 恢复为「一般」；死亡状态不能清（也不能复活）
+- 无负面效果时不可用（返回 400）
+- 商店效果文案 / 管理员道具类型下拉已加；仓库使用弹层可用（一次 1 颗）
+
+### 行动经验 / 属性收益 & 前期加速、后期放缓
+- config.level 新增：`earlyExpBoost = 1.5`、`earlyExpBoostMaxLevel = 100`、`expLevelExponent = 0.85`
+  - `earlyMul = 1 + earlyExpBoost × max(0, 1 − level / earlyExpBoostMaxLevel)`（1 级 ×2.5 → 100 级 ×1）
+  - 行动经验 = `round(level ^ expLevelExponent × expMul × mood × buff × effectMul × earlyMul)`
+  - 属性收益同样乘 `earlyMul`（前期更高）
+- 默认行动数值上调：冥想 12 / 修炼 12 / 探险 18（原 10/10/15）；冥想加智力 2–4、修炼加攻/防 2–3
+- 效果：低等级 ~2×→ 100 级后 1×，且 `level^0.85` 使后期每级变慢
+
+### 其他
+- SCHEMA_VERSION → `2026-12-26d`；pets 新列 `effects`；新表 `pet_random_quizzes`
+- 测试：pets API 63 → 67 条（兑换 / 随机事件增益 / 问答 / 清心涤尘丹）

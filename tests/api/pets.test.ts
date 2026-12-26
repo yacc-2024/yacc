@@ -931,7 +931,7 @@ describe('灵宠：每日签到 / 灵宠商店 / 个人仓库', () => {
   it('后台可新增 / 修改道具价格；下架后商店不显示', async () => {
     const admin = await getAdmin()
     const got = await call('GET', '/admin/pet-items', undefined, admin)
-    expect(got.body.data.items.length).toBe(4)
+    expect(got.body.data.items.length).toBe(5)
 
     const created = await call(
       'POST',
@@ -1154,6 +1154,154 @@ describe('管理员：数值配置可调', () => {
       .bind(a.id)
       .first<{ points: number }>()
     expect(Number(afterRow?.points)).toBe(before + 777)
+  })
+})
+
+describe('会员积分兑换普通积分（1:10）', () => {
+  it('1 会员积分 → 10 普通积分，可选择兑换数量；不够会被拒', async () => {
+    const a = await registerVerified('兑换甲')
+    await setPoints(a.id, 10)
+    await env.db.prepare('UPDATE user_stats SET member_points = 100 WHERE user_id = ?').bind(a.id).run()
+
+    const res = await call('POST', '/store/exchange', { amount: 7 }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.rate).toBe(10)
+    expect(res.body.data.addedPoints).toBe(70)
+    expect(res.body.data.points).toBe(80)
+    expect(res.body.data.memberPoints).toBe(93)
+
+    const zero = await call('POST', '/store/exchange', { amount: 0 }, a.token)
+    expect(zero.status).toBe(400)
+    const tooMuch = await call('POST', '/store/exchange', { amount: 1000 }, a.token)
+    expect(tooMuch.status).toBe(400)
+  })
+})
+
+describe('灵宠：行动随机事件', () => {
+  it('增益事件：行动后获得有期限的经验倍率效果', async () => {
+    const admin = await getAdmin()
+    const saved = await call(
+      'POST',
+      '/admin/pets/config',
+      {
+        config: {
+          randomEvents: {
+            chance: 1,
+            events: [
+              {
+                id: 'ev_buff',
+                name: '测试增益',
+                kind: 'buff',
+                weight: 1,
+                text: '测试',
+                options: [],
+                answer: 0,
+                outcome: { name: '测试增益', expMul: 1.5, minutes: 60 },
+              },
+            ],
+          },
+        },
+      },
+      admin,
+    )
+    expect(saved.status).toBe(200)
+
+    const a = await registerVerified('事件甲')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.event.type).toBe('effect')
+    expect(res.body.data.event.kind).toBe('buff')
+    expect(res.body.data.pet.effects.length).toBe(1)
+    expect(res.body.data.pet.effects[0].name).toBe('测试增益')
+  })
+
+  it('问答事件：答对得增益；同一问答不能重复作答', async () => {
+    const admin = await getAdmin()
+    await call(
+      'POST',
+      '/admin/pets/config',
+      {
+        config: {
+          randomEvents: {
+            chance: 1,
+            events: [
+              {
+                id: 'ev_quiz',
+                name: '测试问答',
+                kind: 'quiz',
+                weight: 1,
+                text: '1+1=?',
+                options: ['1', '2', '3'],
+                answer: 1,
+                success: { name: '答对啦', expMul: 1.5, minutes: 60 },
+                failure: { name: '答错了', expMul: 0.8, minutes: 60 },
+              },
+            ],
+          },
+        },
+      },
+      admin,
+    )
+    const a = await registerVerified('事件乙')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.body.data.event.type).toBe('quiz')
+    expect(res.body.data.event.options).toEqual(['1', '2', '3'])
+    const id = res.body.data.event.id
+
+    const ans = await call('POST', '/pets/quiz-answer', { id, choice: 1 }, a.token)
+    expect(ans.status).toBe(200)
+    expect(ans.body.data.correct).toBe(true)
+    expect(ans.body.data.name).toBe('答对啦')
+    expect(ans.body.data.pet.effects.length).toBe(1)
+
+    const again = await call('POST', '/pets/quiz-answer', { id, choice: 0 }, a.token)
+    expect(again.status).toBe(409)
+  })
+})
+
+describe('灵宠：清心涤尘丹', () => {
+  it('清除减益效果（不改死亡状态、不能复活）', async () => {
+    const admin = await getAdmin()
+    await call(
+      'POST',
+      '/admin/pets/config',
+      {
+        config: {
+          randomEvents: {
+            chance: 1,
+            events: [
+              {
+                id: 'ev_bad',
+                name: '测试减益',
+                kind: 'debuff',
+                weight: 1,
+                text: '测试',
+                options: [],
+                answer: 0,
+                outcome: { name: '测试心魔', expMul: 0.8, minutes: 60 },
+              },
+            ],
+          },
+        },
+      },
+      admin,
+    )
+    const a = await registerVerified('清心甲')
+    const pet = await claimStarter(a.token)
+    const res = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(res.body.data.pet.effects[0].kind).toBe('debuff')
+
+    await setPoints(a.id, 1000)
+    const bought = await call('POST', '/pets/shop/buy', { itemId: 'cleanse_pill' }, a.token)
+    expect(bought.status).toBe(200)
+    expect(bought.body.data.spent).toBe(800)
+
+    const used = await call('POST', `/pets/${pet.id}/use`, { itemId: 'cleanse_pill' }, a.token)
+    expect(used.status).toBe(200)
+    expect(used.body.data.pet.effects.length).toBe(0)
+    expect(used.body.data.pet.status).toBe('alive')
   })
 })
 

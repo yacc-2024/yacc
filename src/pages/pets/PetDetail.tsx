@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
-import { NavBar, EmptyState, useConfirm } from '../../components/ui'
+import { NavBar, EmptyState, Sheet, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
-import { api, type PetMeData } from '../../lib/api'
+import { api, type PetMeData, type PetQuiz } from '../../lib/api'
 import {
   ACTION_LABEL,
   GENDER_LABEL,
@@ -34,6 +34,8 @@ export function PetDetail() {
   const [data, setData] = useState<PetMeData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [quiz, setQuiz] = useState<PetQuiz | null>(null)
+  const [answering, setAnswering] = useState(false)
 
   const load = useCallback(async () => {
     if (mode !== 'online' || !account) return
@@ -50,6 +52,12 @@ export function PetDetail() {
     void load()
   }, [load])
   usePageRefresh(load)
+
+  useEffect(() => {
+    if (!data) return
+    const pending = data.quizzes?.find((q) => q.petId === id)
+    if (pending) setQuiz((prev) => (prev && prev.id === pending.id ? prev : pending))
+  }, [data, id])
 
   const pet = data?.pets.find((p) => p.id === id)
 
@@ -101,12 +109,44 @@ export function PetDetail() {
       if (typeof res.gains.atk === 'number') parts.push(`攻击 +${res.gains.atk}`)
       if (typeof res.gains.def === 'number') parts.push(`防御 +${res.gains.def}`)
       if (typeof res.gains.hp === 'number') parts.push(`血量 +${res.gains.hp}`)
+      if (res.event?.type === 'effect') {
+        parts.push(`随机事件「${res.event.name}」${res.event.kind === 'buff' ? '增益' : '减益'}`)
+      }
       toast(parts.length ? `${ACTION_LABEL[kind]}：${parts.join('，')}` : `${ACTION_LABEL[kind]}完成`)
+      if (res.event?.type === 'quiz') {
+        setQuiz({
+          id: res.event.id,
+          petId: res.event.petId,
+          name: res.event.name,
+          text: res.event.text,
+          options: res.event.options,
+        })
+        toast(`触发随机事件「${res.event.name}」，请作答`)
+      }
       await load()
     } catch (err) {
       toast(err instanceof Error ? err.message : '行动失败', 'error')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const answerQuiz = async (choice: number) => {
+    if (!quiz) return
+    setAnswering(true)
+    try {
+      const res = await api.petsAnswerQuiz(quiz.id, choice)
+      toast(
+        res.correct
+          ? `答对了！获得「${res.name}」：经验 ×${res.expMul}，${res.minutes} 分钟`
+          : `答错了…受到「${res.name}」：经验 ×${res.expMul}，${res.minutes} 分钟`,
+      )
+      setQuiz(null)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '作答失败', 'error')
+    } finally {
+      setAnswering(false)
     }
   }
 
@@ -182,6 +222,15 @@ export function PetDetail() {
                 {BUFF_LABEL[pet.buff.kind] ?? pet.buff.kind} · 行动经验 ×{pet.buff.mult}
               </span>
             ) : null}
+            {(pet.effects ?? []).map((ef, idx) => (
+              <span
+                key={`${ef.name}-${idx}`}
+                className={`pet-card__badge${ef.kind === 'debuff' ? ' pet-effect-bad' : ''}`}
+              >
+                {ef.kind === 'debuff' ? '减益' : '增益'} · {ef.name} · 经验 ×{ef.expMul} · 剩{' '}
+                {Math.max(1, Math.ceil((new Date(ef.until).getTime() - Date.now()) / 60_000))} 分
+              </span>
+            ))}
           </div>
         </div>
 
@@ -296,6 +345,43 @@ export function PetDetail() {
           </Link>
         </p>
       </div>
+
+      <Sheet
+        open={!!quiz}
+        title={quiz?.name ?? '随机事件'}
+        onClose={() => setQuiz(null)}
+        footer={
+          <button type="button" className="btn btn--ghost" onClick={() => setQuiz(null)}>
+            稍后再答
+          </button>
+        }
+      >
+        {quiz ? (
+          <>
+            <p className="t-body" style={{ marginBottom: 12 }}>
+              {quiz.text}
+            </p>
+            <div className="list">
+              {quiz.options.map((opt, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="list__row"
+                  disabled={answering}
+                  onClick={() => void answerQuiz(i)}
+                >
+                  <span className="grow" style={{ textAlign: 'left' }}>
+                    {opt}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="t-caption faint" style={{ marginTop: 10 }}>
+              答对有增益，答错可能受到减益。
+            </p>
+          </>
+        ) : null}
+      </Sheet>
     </>
   )
 }

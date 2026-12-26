@@ -1037,6 +1037,7 @@ function PetItemAdmin({
               <option value="revive">复活卡（复活死亡灵宠）</option>
               <option value="energy_pill_low">低阶精力丹（按 value% 恢复精力）</option>
               <option value="energy_pill_high">高阶精力丹（回满精力 + 概率增益）</option>
+              <option value="cleanse">清心涤尘丹（清除负面效果）</option>
             </select>
           </label>
           <label className="pet-edit-field">
@@ -1107,7 +1108,7 @@ function PetItemAdmin({
           {items.map((it) => (
             <div key={it.id} className="pet-shop-item">
               <span className="pet-shop-item__glyph" aria-hidden="true">
-                {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : it.kind === 'energy_pill_low' ? '气' : it.kind === 'energy_pill_high' ? '灵' : '物'}
+                {it.kind === 'exp_pill' ? '丹' : it.kind === 'revive' ? '复' : it.kind === 'energy_pill_low' ? '气' : it.kind === 'energy_pill_high' ? '灵' : it.kind === 'cleanse' ? '净' : '物'}
               </span>
               <span className="grow">
                 <span className="pet-shop-item__name">
@@ -1118,7 +1119,7 @@ function PetItemAdmin({
                   {it.description || '没有说明'}
                 </span>
                 <span className="t-caption faint" style={{ display: 'block' }}>
-                  {it.kind === 'exp_pill' ? `使用 +${it.value} 经验` : it.kind === 'revive' ? '复活死亡灵宠' : it.kind === 'energy_pill_low' ? `恢复 ${it.value}% 精力` : it.kind === 'energy_pill_high' ? '回满精力 + 概率「灵光护体」' : it.kind}
+                  {it.kind === 'exp_pill' ? `使用 +${it.value} 经验` : it.kind === 'revive' ? '复活死亡灵宠' : it.kind === 'energy_pill_low' ? `恢复 ${it.value}% 精力` : it.kind === 'energy_pill_high' ? '回满精力 + 概率「灵光护体」' : it.kind === 'cleanse' ? '清除一切负面效果（不能复活）' : it.kind}
                   {' · '}价格 {it.price} 积分 · 排序 {it.sort}
                 </span>
               </span>

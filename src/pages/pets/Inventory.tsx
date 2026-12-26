@@ -128,7 +128,7 @@ export function PetInventory() {
                     {it.description}
                   </span>
                 </span>
-                {['exp_pill', 'revive', 'energy_pill_low', 'energy_pill_high'].includes(it.kind) ? (
+                {['exp_pill', 'revive', 'energy_pill_low', 'energy_pill_high', 'cleanse'].includes(it.kind) ? (
                   <button
                     type="button"
                     className="btn btn--ghost"
@@ -170,9 +170,11 @@ export function PetInventory() {
                 ? `选一只要使用${using.name}的灵宠（每个 +${using.value} 经验）`
                 : using.kind === 'energy_pill_low' || using.kind === 'energy_pill_high'
                   ? `选一只要恢复精力的灵宠（${using.name}）`
-                  : '选一只已经死亡的灵宠复活'}
+                  : using.kind === 'cleanse'
+                    ? `选一只要清除负面效果的灵宠（${using.name}）`
+                    : '选一只已经死亡的灵宠复活'}
             </p>
-            {using.kind !== 'revive' && using.count > 1 ? (
+            {(using.kind === 'exp_pill' || using.kind === 'energy_pill_low' || using.kind === 'energy_pill_high') && using.count > 1 ? (
               <div className="pet-use-count">
                 <label>
                   <span>使用数量</span>

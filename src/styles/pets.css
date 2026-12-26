@@ -1302,3 +1302,43 @@
   text-align: center;
   font-size: var(--fs-tag);
 }
+
+/* 积分商城：会员积分兑换条 */
+.store-exchange-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.store-exchange-bar .btn {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: var(--fs-tag);
+}
+
+/* 随机事件负面效果徽章 */
+.pet-effect-bad {
+  background: rgba(220, 80, 80, 0.15);
+  color: #b33;
+}
+
+/* 后台：随机事件编辑 */
+.pet-event-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pet-event-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.pet-event-outcome {
+  border-top: 1px dashed var(--line);
+  padding-top: 8px;
+  margin-top: 4px;
+}

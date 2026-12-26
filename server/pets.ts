@@ -33,6 +33,32 @@ interface StatRange {
   intel: [number, number]
 }
 
+export interface PetRandomEventOutcome {
+  name: string
+  expMul: number
+  minutes: number
+}
+
+export interface PetRandomEventDef {
+  id: string
+  name: string
+  kind: 'quiz' | 'buff' | 'debuff'
+  weight: number
+  text: string
+  options: string[]
+  answer: number
+  outcome?: PetRandomEventOutcome
+  success?: PetRandomEventOutcome
+  failure?: PetRandomEventOutcome
+}
+
+export interface PetEffectItem {
+  name: string
+  kind: 'buff' | 'debuff'
+  expMul: number
+  until: string
+}
+
 export interface PetConfig {
   /** 数值平衡版本：2 = 2026-12-26 初始数值整体 ÷10 的新档 */
   balanceVersion: number
@@ -50,6 +76,12 @@ export interface PetConfig {
     growthRate: number
     /** 第一只灵宠到几级开放灵宠小窝 */
     roomOpenLevel: number
+    /** 前期经验额外倍率（1 = 最高 +100%） */
+    earlyExpBoost: number
+    /** 在 level = 这个值时前期加成降到 0 */
+    earlyExpBoostMaxLevel: number
+    /** 经验随等级的增长指数（1 = 线性；<1 后期变慢） */
+    expLevelExponent: number
   }
   forms: { adult: number; complete: number; super: number; demi: number; full: number; over: number }
   stats: { initialRanges: Record<PetRarity, StatRange> }
@@ -93,6 +125,8 @@ export interface PetConfig {
   starter: { free: boolean }
   /** 每日签到奖励：积分 + 任意道具（itemId + 数量） */
   checkin: { points: number; items: Array<{ itemId: string; count: number }> }
+  /** 行动随机事件（冥想/修炼/探险都可能触发） */
+  randomEvents: { chance: number; events: PetRandomEventDef[] }
   quests: Array<{ key: string; exp: number; need?: number }>
   naming: { maxLength: number }
 }
@@ -118,6 +152,9 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
     caps: { common: 150, rare: 280, epic: 520, legend: 1314, collection: 0 },
     growthRate: 0.002,
     roomOpenLevel: 10,
+    earlyExpBoost: 1.5,
+    earlyExpBoostMaxLevel: 100,
+    expLevelExponent: 0.85,
   },
   forms: { adult: 120, complete: 520, super: 1000, demi: 1314, full: 1520, over: 2778 },
   stats: {
@@ -132,9 +169,9 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   power: { atkDefWeight: 10, hpWeight: 0.5, intelWeight: 5 },
   elements: { counterBonus: 0.1, cycle: ['metal', 'wood', 'earth', 'water', 'fire'], opposed: ['light', 'dark'] },
   actions: {
-    meditate: { energy: 10, cooldownSec: 600, intelMin: 1, intelMax: 3, expMul: 10 },
-    train: { energy: 15, cooldownSec: 600, atkMin: 1, atkMax: 2, expMul: 10 },
-    explore: { energy: 20, cooldownSec: 3600, expMul: 15 },
+    meditate: { energy: 10, cooldownSec: 600, intelMin: 2, intelMax: 4, expMul: 12 },
+    train: { energy: 15, cooldownSec: 600, atkMin: 2, atkMax: 3, expMul: 12 },
+    explore: { energy: 20, cooldownSec: 3600, expMul: 18 },
   },
   exploreEvents: [
     { kind: 'nothing', chance: 0.7 },
@@ -168,6 +205,53 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
     items: [
       { itemId: 'exp_pill', count: 10 },
       { itemId: 'revive_card', count: 10 },
+    ],
+  },
+  randomEvents: {
+    chance: 0.12,
+    events: [
+      {
+        id: 'quiz_dao',
+        name: '仙缘问答',
+        kind: 'quiz',
+        weight: 25,
+        text: '「修行之道，贵在何处？」请选择最合道心的一项。',
+        options: ['贪多求快', '循序渐进', '心浮气躁', '半途而废'],
+        answer: 1,
+        success: { name: '灵光顿悟', expMul: 1.5, minutes: 120 },
+        failure: { name: '道心受损', expMul: 0.85, minutes: 60 },
+      },
+      {
+        id: 'quiz_water',
+        name: '五行问心',
+        kind: 'quiz',
+        weight: 20,
+        text: '五行之中，水生何物？',
+        options: ['金', '木', '火', '土'],
+        answer: 1,
+        success: { name: '灵泉润心', expMul: 1.3, minutes: 60 },
+        failure: { name: '灵气反噬', expMul: 0.9, minutes: 60 },
+      },
+      {
+        id: 'blessing_epiphany',
+        name: '福至心灵',
+        kind: 'buff',
+        weight: 25,
+        text: '一缕紫气自天而降，你顿觉灵台清明。',
+        options: [],
+        answer: 0,
+        outcome: { name: '福至心灵', expMul: 1.5, minutes: 90 },
+      },
+      {
+        id: 'curse_heart_demon',
+        name: '心魔滋生',
+        kind: 'debuff',
+        weight: 20,
+        text: '修炼时心念浮动，心魔悄然滋生。',
+        options: [],
+        answer: 0,
+        outcome: { name: '心魔滋生', expMul: 0.8, minutes: 60 },
+      },
     ],
   },
   quests: [
@@ -389,6 +473,7 @@ interface PetRow {
   buff_kind: string | null
   buff_until: string | null
   buff_mult: number | null
+  effects: string | null
   mood: string
   status: string
   power: number
@@ -488,6 +573,7 @@ function petView(p: PetRow, cfg: PetConfig, spMap?: SpeciesMap) {
       p.buff_until && p.buff_kind && new Date(p.buff_until).getTime() > Date.now()
         ? { kind: p.buff_kind, until: p.buff_until, mult: Number(p.buff_mult ?? 1) }
         : null,
+    effects: activePetEffects(p),
     baseAtk: p.base_atk,
     baseDef: p.base_def,
     baseHp: p.base_hp,
@@ -590,6 +676,41 @@ async function ensureEnergy(db: DB, pet: PetRow, cfg: PetConfig): Promise<PetRow
 }
 
 /** 当前生效的「灵光护体」增益倍率（过期了就不算） */
+/** 当前生效的随机事件效果（过期过滤） */
+export function activePetEffects(pet: { effects?: string | null }): PetEffectItem[] {
+  if (!pet.effects) return []
+  try {
+    const arr = JSON.parse(pet.effects) as PetEffectItem[]
+    if (!Array.isArray(arr)) return []
+    return arr.filter(
+      (e) => e && e.until && new Date(e.until).getTime() > Date.now() && Number.isFinite(Number(e.expMul)),
+    )
+  } catch {
+    return []
+  }
+}
+
+/** 追加一个临时增益 / 减益（给行动经验乘算） */
+async function addPetEffect(
+  db: DB,
+  pet: PetRow,
+  outcome: PetRandomEventOutcome,
+  kind: 'buff' | 'debuff',
+): Promise<void> {
+  if (!outcome) return
+  const list = activePetEffects(pet)
+  list.push({
+    name: outcome.name || (kind === 'buff' ? '增益' : '负面状态'),
+    kind,
+    expMul: Math.max(0.01, Number(outcome.expMul) || 1),
+    until: new Date(Date.now() + Math.max(1, Number(outcome.minutes) || 60) * 60_000).toISOString(),
+  })
+  await db
+    .prepare('UPDATE pets SET effects = ?, updated_at = ? WHERE id = ?')
+    .bind(JSON.stringify(list), nowIso(), pet.id)
+    .run()
+}
+
 function activeBuffMult(pet: PetRow): number {
   if (!pet.buff_until || !pet.buff_mult) return 1
   return new Date(pet.buff_until).getTime() > Date.now() ? Number(pet.buff_mult) : 1
@@ -1444,6 +1565,14 @@ export const DEFAULT_PET_ITEMS = [
     value: 100,
     price: 400,
     sort: 4,
+  },  {
+    id: 'cleanse_pill',
+    name: '清心涤尘丹',
+    description: '清除一切负面效果（不能复活），并把心情平复为一般。',
+    kind: 'cleanse',
+    value: 1,
+    price: 800,
+    sort: 5,
   },
 ]
 
@@ -1451,7 +1580,7 @@ export async function ensurePetItemsSeed(db: DB): Promise<void> {
   const mark = await db
     .prepare("SELECT value FROM settings WHERE key = 'pet_items_seed'")
     .first<{ value: string }>()
-  if (mark?.value === '2') return
+  if (mark?.value === '3') return
   const now = nowIso()
   for (const it of DEFAULT_PET_ITEMS) {
     await db
@@ -1464,7 +1593,7 @@ export async function ensurePetItemsSeed(db: DB): Promise<void> {
   }
   await db
     .prepare(
-      "INSERT INTO settings (key, value) VALUES ('pet_items_seed', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      "INSERT INTO settings (key, value) VALUES ('pet_items_seed', '3') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     )
     .run()
 }
@@ -1813,6 +1942,29 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       active: r.active === 1,
     }))
 
+    const quizRows = await db
+      .prepare(
+        'SELECT id, pet_id, payload FROM pet_random_quizzes WHERE user_id = ? AND resolved_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 20',
+      )
+      .bind(me.id, new Date(Date.now() - 24 * 3600_000).toISOString())
+      .all<{ id: string; pet_id: string; payload: string }>()
+    const quizzes = quizRows.flatMap((q) => {
+      try {
+        const ev = JSON.parse(q.payload) as PetRandomEventDef
+        return [
+          {
+            id: q.id,
+            petId: q.pet_id,
+            name: ev.name,
+            text: ev.text,
+            options: Array.isArray(ev.options) ? ev.options : [],
+          },
+        ]
+      } catch {
+        return []
+      }
+    })
+
     return ok({
       pets: pets.map((p) => petView(p, cfg, spMap)),
       room: room
@@ -1826,6 +1978,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       isVerified: me.verified,
       checkin,
       inventory,
+      quizzes,
     })
   }
 
@@ -2173,6 +2326,29 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       })
     }
 
+    if (item.kind === 'cleanse') {
+      if (count !== 1) return fail('清心涤尘丹一次只能用 1 颗')
+      if (pet.status === 'dead') return fail('这只灵宠已经死亡，清心涤尘丹不能复活它')
+      const active = activePetEffects(pet)
+      const left = active.filter((e) => e.kind !== 'debuff')
+      const badMood = pet.mood === 'bad' || pet.mood === 'awful'
+      if (left.length === active.length && !badMood) {
+        return fail('没有需要清除的负面效果')
+      }
+      if (!(await spendInventory(db, me.id, itemId, 1))) return fail('道具不够')
+      await db
+        .prepare('UPDATE pets SET effects = ?, mood = ?, updated_at = ? WHERE id = ?')
+        .bind(JSON.stringify(left), badMood ? 'normal' : pet.mood, nowIso(), pet.id)
+        .run()
+      const fresh = await petById(db, pet.id)
+      return ok({
+        pet: fresh ? petView(fresh, cfg, spMap) : null,
+        itemId,
+        used: 1,
+        remaining: held - 1,
+      })
+    }
+
     return fail('这个道具暂时没有可用的效果')
   }
 
@@ -2303,40 +2479,51 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
 
     const moodMul = cfg.mood.multipliers[pet.mood as PetMood] ?? 1
     const buffMul = activeBuffMult(pet)
-    const gainMul = moodMul * buffMul
+    const effectMul = activePetEffects(pet).reduce((m, e) => m * (Number(e.expMul) || 1), 1)
+    const gainMul = moodMul * buffMul * effectMul
+    // 前期升级快（低等级额外经验），后期速度放缓（level^expLevelExponent）
+    const earlyBase = Math.max(
+      0,
+      1 - pet.level / Math.max(1, Number(cfg.level.earlyExpBoostMaxLevel ?? 100)),
+    )
+    const earlyMul = 1 + Math.max(0, Number(cfg.level.earlyExpBoost ?? 0)) * earlyBase
+    const levelExpBase = Math.pow(
+      pet.level,
+      Number(cfg.level.expLevelExponent ?? 1) || 1,
+    )
     const levelFactor = 1 + pet.level / 100
     const gains: Record<string, number | string> = {}
     let expGain = 0
 
     if (kind === 'meditate') {
-      const add = Math.max(1, round(randomInt(cfg.actions.meditate.intelMin, cfg.actions.meditate.intelMax) * levelFactor * moodMul))
+      const add = Math.max(1, round(randomInt(cfg.actions.meditate.intelMin, cfg.actions.meditate.intelMax) * levelFactor * moodMul * earlyMul))
       gains.intel = add
       await db
         .prepare('UPDATE pets SET intel = intel + ?, updated_at = ? WHERE id = ?')
         .bind(add, nowIso(), pet.id)
         .run()
-      expGain = round(pet.level * cfg.actions.meditate.expMul * gainMul)
+      expGain = round(levelExpBase * cfg.actions.meditate.expMul * gainMul * earlyMul)
     } else if (kind === 'train') {
       const which = randomFloat() < 0.5 ? 'atk' : 'def'
       const add = Math.max(
         1,
-        round(randomInt(cfg.actions.train.atkMin, cfg.actions.train.atkMax) * levelFactor * moodMul),
+        round(randomInt(cfg.actions.train.atkMin, cfg.actions.train.atkMax) * levelFactor * moodMul * earlyMul),
       )
       gains[which] = add
       await db
         .prepare(`UPDATE pets SET ${which} = ${which} + ?, updated_at = ? WHERE id = ?`)
         .bind(add, nowIso(), pet.id)
         .run()
-      expGain = round(pet.level * cfg.actions.train.expMul * gainMul)
+      expGain = round(levelExpBase * cfg.actions.train.expMul * gainMul * earlyMul)
     } else {
-      expGain = round(pet.level * cfg.actions.explore.expMul * gainMul)
+      expGain = round(levelExpBase * cfg.actions.explore.expMul * gainMul * earlyMul)
       const event = pickWeighted(
         Object.fromEntries(cfg.exploreEvents.map((e) => [e.kind, e.chance])) as Record<string, number>,
       )
       gains.event = event
       if (event === 'find') {
         const which = (['atk', 'def', 'hp', 'intel'] as const)[randomInt(0, 3)]
-        const statGain = Math.max(1, round(randomInt(1, 2) * levelFactor * moodMul))
+        const statGain = Math.max(1, round(randomInt(1, 2) * levelFactor * moodMul * earlyMul))
         gains[which] = statGain
         await db
           .prepare(`UPDATE pets SET ${which} = ${which} + ?, updated_at = ? WHERE id = ?`)
@@ -2368,10 +2555,118 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
 
     await bumpQuest(db, me.id, kind, 1, cfg)
 
+    // 随机事件：冥想 / 修炼 / 探险都可能触发（低概率）
+    let eventPayload: Record<string, unknown> | null = null
+    const re = cfg.randomEvents
+    if (
+      re &&
+      Array.isArray(re.events) &&
+      re.events.length > 0 &&
+      randomFloat() < Math.max(0, Math.min(1, Number(re.chance) || 0))
+    ) {
+      let totalWeight = 0
+      for (const ev0 of re.events) totalWeight += Math.max(0, Number(ev0.weight) || 0)
+      let rollWeight = randomFloat() * totalWeight
+      let picked: PetRandomEventDef | null = null
+      for (const ev0 of re.events) {
+        const w = Math.max(0, Number(ev0.weight) || 0)
+        if (rollWeight < w) {
+          picked = ev0
+          break
+        }
+        rollWeight -= w
+      }
+      if (!picked) picked = re.events[0]
+
+      if (picked.kind === 'quiz') {
+        const quizId = randomHex(8)
+        await db
+          .prepare(
+            'INSERT INTO pet_random_quizzes (id, pet_id, user_id, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind(quizId, fresh.id, me.id, JSON.stringify(picked), nowIso())
+          .run()
+        eventPayload = {
+          type: 'quiz',
+          id: quizId,
+          petId: fresh.id,
+          name: picked.name,
+          text: picked.text,
+          options: Array.isArray(picked.options) ? picked.options : [],
+        }
+      } else if (picked.outcome) {
+        await addPetEffect(db, fresh, picked.outcome, picked.kind === 'debuff' ? 'debuff' : 'buff')
+        fresh = (await petById(db, fresh.id)) ?? fresh
+        eventPayload = {
+          type: 'effect',
+          name: picked.name,
+          kind: picked.kind,
+          text: picked.text,
+          effect: picked.outcome,
+        }
+      }
+    }
+
     return ok({
       pet: petView(fresh, cfg, spMap),
       gains: { ...gains, exp: expGain },
       energy: fresh.energy,
+      event: eventPayload,
+    })
+  }
+
+  /* ----- 随机事件：答题 ----- */
+
+  if (path === '/pets/quiz-answer' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const id = String(body.id ?? '')
+    const choice = Number(body.choice)
+    const row = await db
+      .prepare('SELECT * FROM pet_random_quizzes WHERE id = ? AND user_id = ?')
+      .bind(id, me.id)
+      .first<{
+        id: string
+        pet_id: string
+        user_id: string
+        payload: string
+        resolved_at: string | null
+      }>()
+    if (!row) return fail('找不到这个随机事件', 404)
+    if (row.resolved_at) return fail('这个随机事件已经答过了', 409)
+    let ev: PetRandomEventDef
+    try {
+      ev = JSON.parse(row.payload) as PetRandomEventDef
+    } catch {
+      return fail('随机事件数据损坏了', 500)
+    }
+    const options = Array.isArray(ev.options) ? ev.options : []
+    if (!Number.isInteger(choice) || choice < 0 || choice >= options.length) {
+      return fail('请选择一个选项', 400)
+    }
+    const pet = await petById(db, row.pet_id)
+    if (!pet || pet.owner_id !== me.id) return fail('找不到这只灵宠', 404)
+    const correct = choice === Number(ev.answer)
+    const out = correct ? ev.success : ev.failure
+    const claimed = await db
+      .prepare(
+        'UPDATE pet_random_quizzes SET resolved_at = ?, result = ? WHERE id = ? AND resolved_at IS NULL',
+      )
+      .bind(nowIso(), JSON.stringify({ correct, name: out?.name ?? '' }), id)
+      .run()
+    if (claimed.changes === 0) return fail('这个随机事件已经答过了', 409)
+    if (out) await addPetEffect(db, pet, out, correct ? 'buff' : 'debuff')
+    const fresh = await petById(db, pet.id)
+    return ok({
+      correct,
+      kind: correct ? 'buff' : 'debuff',
+      name: out?.name ?? '',
+      expMul: out?.expMul ?? 1,
+      minutes: out?.minutes ?? 0,
+      pet: fresh ? petView(fresh, cfg, spMap) : null,
     })
   }
 
@@ -2756,7 +3051,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const name = String(body.name ?? '').trim()
     const description = String(body.description ?? '').trim().slice(0, 200)
     const kind = String(body.kind ?? '')
-    if (!['exp_pill', 'revive', 'energy_pill_low', 'energy_pill_high'].includes(kind)) {
+    if (!['exp_pill', 'revive', 'energy_pill_low', 'energy_pill_high', 'cleanse'].includes(kind)) {
       return fail('道具效果类型不合法')
     }
     const value = Math.max(0, Math.floor(Number(body.value) || 0))

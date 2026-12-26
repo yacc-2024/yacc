@@ -813,6 +813,7 @@ export interface PetView {
   deifiedAt: string | null
   shown: boolean
   buff?: { kind: string; until: string; mult: number } | null
+  effects?: Array<{ name: string; kind: string; expMul: number; until: string }>
   createdAt?: string
   baseAtk?: number
   baseDef?: number
@@ -867,6 +868,24 @@ export interface PetInventoryItem {
   active: boolean
 }
 
+export interface PetQuiz {
+  id: string
+  petId: string
+  name: string
+  text: string
+  options: string[]
+}
+
+export type PetActionEvent =
+  | { type: 'quiz'; id: string; petId: string; name: string; text: string; options: string[] }
+  | {
+      type: 'effect'
+      name: string
+      kind: string
+      text: string
+      effect: { name: string; expMul: number; minutes: number }
+    }
+
 export interface PetMeData {
   pets: PetView[]
   room: { open: boolean; slotsUnlocked: number; openedAt: string | null }
@@ -882,6 +901,7 @@ export interface PetMeData {
   quests: Array<{ key: string; exp: number; need: number; progress: number; completed: boolean }>
   checkin: PetCheckin | null
   inventory: PetInventoryItem[]
+  quizzes: PetQuiz[]
   config: {
     gacha: {
       singleCost: number
@@ -1416,6 +1436,15 @@ export const api = {
   buyProduct: (productId: string) =>
     call<{ id: string; balance: number }>('/store/buy', { method: 'POST', body: { productId } }),
 
+  exchangePoints: (amount: number) =>
+    call<{
+      rate: number
+      exchanged: number
+      addedPoints: number
+      points: number
+      memberPoints: number
+    }>('/store/exchange', { method: 'POST', body: { amount } }),
+
   equipItem: (purchaseId: string, unequip = false) =>
     call<{ equipped: string }>('/store/equip', {
       method: 'POST',
@@ -1892,10 +1921,22 @@ export const api = {
     }),
 
   petsAction: (id: string, kind: 'meditate' | 'train' | 'explore') =>
-    call<{ pet: PetView; gains: Record<string, number | string>; energy: number }>(
-      `/pets/${id}/action`,
-      { method: 'POST', body: { kind } },
-    ),
+    call<{
+      pet: PetView
+      gains: Record<string, number | string>
+      energy: number
+      event: PetActionEvent | null
+    }>(`/pets/${id}/action`, { method: 'POST', body: { kind } }),
+
+  petsAnswerQuiz: (id: string, choice: number) =>
+    call<{
+      correct: boolean
+      kind: string
+      name: string
+      expMul: number
+      minutes: number
+      pet: PetView | null
+    }>('/pets/quiz-answer', { method: 'POST', body: { id, choice } }),
 
   petsRename: (id: string, name: string) =>
     call<{ id: string; name: string }>(`/pets/${id}/rename`, {
