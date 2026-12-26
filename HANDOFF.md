@@ -323,3 +323,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - scope=power SQL 加相关子查询 per owner 最强一只；ensurePetWeeklyTitles 同 SQL
 - Rank 文案改；personal 榜不变
 - pets 测试 73
+
+**周榜口径变更重发称号（2026-12-26）**
+
+- settings pet_weekly_settle 值改为 `${weekKey}|v2`（PET_WEEKLY_SETTLE_VERSION=2）
+- 同周 resettle：按旧快照，title_expires 匹配时清 titles/styles/expires/shown → 删旧快照 → 按最强宠榜单重发
+- pets 测试 74

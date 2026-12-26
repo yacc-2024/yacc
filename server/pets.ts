@@ -1806,22 +1806,69 @@ function parseJsonRecord(raw: string | null | undefined): Record<string, string>
   }
 }
 
+/** 结算规则版本：改榜单口径后可 +1，触发本周重新结算 */
+const PET_WEEKLY_SETTLE_VERSION = '2'
+
+function weeklySettleValue(weekKey: string): string {
+  return `${weekKey}|v${PET_WEEKLY_SETTLE_VERSION}`
+}
+
 /** 每周一 00:00 后第一次访问时自动结算上一周的榜单（幂等，一周只结算一次） */
 export async function ensurePetWeeklyTitles(db: DB): Promise<void> {
   const { weekKey, nextMondayUtc } = petWeekInfo()
+  const settleValue = weeklySettleValue(weekKey)
   const cur = await db
     .prepare("SELECT value FROM settings WHERE key = 'pet_weekly_settle'")
     .first<{ value: string }>()
-  if (cur?.value === weekKey) return
+  if (cur?.value === settleValue) return
 
   await db
     .prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('pet_weekly_settle', '')")
     .run()
   const claim = await db
     .prepare("UPDATE settings SET value = ? WHERE key = 'pet_weekly_settle' AND value <> ?")
-    .bind(weekKey, weekKey)
+    .bind(settleValue, settleValue)
     .run()
   if (claim.changes === 0) return
+
+  // 同一周重新结算（例如榜单口径变更）：先撤掉本周旧快照对应的称号，再重发
+  const oldAwards = await db
+    .prepare('SELECT user_id, title, expires_at FROM pet_weekly_titles WHERE week_key = ?')
+    .bind(weekKey)
+    .all<{ user_id: string; title: string; expires_at: string }>()
+  for (const old of oldAwards) {
+    const u = await db
+      .prepare('SELECT titles, shown_titles, title_styles, title_expires FROM users WHERE id = ?')
+      .bind(old.user_id)
+      .first<{
+        titles: string | null
+        shown_titles: string | null
+        title_styles: string | null
+        title_expires: string | null
+      }>()
+    if (!u) continue
+    const oldExp = parseJsonRecord(u.title_expires)
+    // 只清理确实是这次周奖励发出去的（避免误删管理员/其它来源的同名称号）
+    if (oldExp[old.title] !== old.expires_at) continue
+    const oldTitles = parseJsonStringArray(u.titles).filter((t) => t !== old.title)
+    const oldStyles = parseJsonRecord(u.title_styles)
+    delete oldStyles[old.title]
+    delete oldExp[old.title]
+    const oldShown = parseJsonStringArray(u.shown_titles).filter((t) => t !== old.title)
+    await db
+      .prepare(
+        'UPDATE users SET titles = ?, shown_titles = ?, title_styles = ?, title_expires = ? WHERE id = ?',
+      )
+      .bind(
+        JSON.stringify(oldTitles),
+        JSON.stringify(oldShown),
+        JSON.stringify(oldStyles),
+        JSON.stringify(oldExp),
+        old.user_id,
+      )
+      .run()
+  }
+  await db.prepare('DELETE FROM pet_weekly_titles WHERE week_key = ?').bind(weekKey).run()
 
   const now = nowIso()
   const expiresAt = new Date(nextMondayUtc).toISOString()

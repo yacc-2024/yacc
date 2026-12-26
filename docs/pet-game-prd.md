@@ -1088,3 +1088,14 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - 个人战力总榜（scope=personal）不变：仍是全部灵宠战力和
 - Rank 页战力榜说明改为「每人只取最强的一只灵宠，按战力从高到低展示前 20 名…」
 - 测试 pets API 72 → 73：同账号 10000+100 只显示 10000 那只；周结算该账号第 1、另一账号第 2（名次不跳）
+
+## 38. 周榜口径变更后重新发放本周称号（2026-12-26）
+
+- `ensurePetWeeklyTitles` 的结算标记升级为 `${weekKey}|v2`（`PET_WEEKLY_SETTLE_VERSION='2'`），
+  旧标记 `weekKey` 会被视为待结算 → 部署后第一次访问自动重算本周
+- 同周重新结算时：读取本周旧 `pet_weekly_titles` 快照 → 对每个旧得主，
+  **只在 title_expires[title] 等于快照 expires_at 时**移除该称号的 titles/title_styles/title_expires/shown_titles
+  → 删除本周旧快照 → 用新「每人最强一只」口径重选前 20 并重新发放（名次连续）
+- 避免误删管理员或其它来源的同名称号（用到期时间匹配判断）
+- 测试 pets API 73 → 74：首轮甲1/乙2/丙3 → 改战力 → 模拟旧标记触发重结算 → 丙1/乙2/甲3；
+  甲的旧称号从 titles/shownTitles/titleStyles 全部清掉，新称号 + 新铭牌样式正确

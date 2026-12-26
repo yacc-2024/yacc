@@ -1380,6 +1380,59 @@ describe('灵宠：清心涤尘丹', () => {
   })
 })
 
+describe('灵宠：同周重新发放天榜称号', () => {
+  it('按新榜单重发：旧称号/展示/铭牌被清掉，新称号按新名次发', async () => {
+    const a = await registerVerified('重发甲')
+    const pa = await claimStarter(a.token)
+    await patchPet(pa.id, { power: 1000 })
+    const b = await registerVerified('重发乙')
+    const pb = await claimStarter(b.token)
+    await patchPet(pb.id, { power: 500 })
+    const c = await registerVerified('重发丙')
+    const pc = await claimStarter(c.token)
+    await patchPet(pc.id, { power: 300 })
+
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_weekly_settle'").run()
+    await ensurePetWeeklyTitles(env.db)
+
+    // 首轮：甲=破晓、乙=守夜、丙=回声
+    let meA = await call('GET', '/auth/me', undefined, a.token)
+    expect(meA.body.data.user.titles).toContain('天榜·破晓执炬')
+    const marker = await env.db
+      .prepare("SELECT value FROM settings WHERE key = 'pet_weekly_settle'")
+      .first<{ value: string }>()
+    expect(marker?.value).toContain('|v2')
+
+    // 改变战力：丙第一、乙第二、甲第三
+    await patchPet(pa.id, { power: 100 })
+    await patchPet(pc.id, { power: 2000 })
+
+    // 模拟上一版口径的标记 → 触发本周重新结算
+    await env.db
+      .prepare("UPDATE settings SET value = ? WHERE key = 'pet_weekly_settle'")
+      .bind((marker?.value ?? '').split('|')[0])
+      .run()
+    await ensurePetWeeklyTitles(env.db)
+
+    const rows = await env.db
+      .prepare('SELECT user_id, rank, title FROM pet_weekly_titles ORDER BY rank')
+      .all<{ user_id: string; rank: number; title: string }>()
+    expect(rows.length).toBe(3)
+    expect(rows[0].user_id).toBe(c.id)
+    expect(rows[0].title).toBe('天榜·破晓执炬')
+    expect(rows[1].user_id).toBe(b.id)
+    expect(rows[2].user_id).toBe(a.id)
+    expect(rows[2].title).toBe('天榜·回声之刃')
+
+    meA = await call('GET', '/auth/me', undefined, a.token)
+    expect(meA.body.data.user.titles).not.toContain('天榜·破晓执炬')
+    expect(meA.body.data.user.titles).toContain('天榜·回声之刃')
+    expect(meA.body.data.user.shownTitles).not.toContain('天榜·破晓执炬')
+    expect(meA.body.data.user.titleStyles['天榜·破晓执炬']).toBeUndefined()
+    expect(meA.body.data.user.titleStyles['天榜·回声之刃']).toBe('tianbang3')
+  })
+})
+
 describe('灵宠：战力榜每人只取最强的一只', () => {
   it('同账号多只灵宠只取最强；周结算也按此口径（不跳名次）', async () => {
     const a = await registerVerified('最强甲')
