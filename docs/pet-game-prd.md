@@ -1063,3 +1063,19 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
   服务端读 `title_styles` 时把这些键过滤掉 → `TitleBadges` 拿不到 style → 回退成身份默认铭牌。
   （榜单行用的是 `weeklyTitle.style` 直接渲染，所以榜单当时反而是新的铭牌。）
 - 修复：服务端 `BADGE_STYLES` 白名单加上 `tianbang1..4`；测试加 `/auth/me` 的 titleStyles 断言。
+
+## 36. 个人战力总榜 + 铭牌 2/3 档改色（2026-12-26）
+
+### 个人战力总榜
+- `GET /pets/leaderboard?scope=personal`：按 `owner_id` 分组，`SUM(power)` = 账号全部灵宠战力和，取前 20
+  - 排序 `total_power DESC, MAX(power) DESC, MIN(created_at) ASC`；返回 `{rank, owner:{name,uid}, power, petCount}`
+  - 未触发 weekly 称号逻辑（个人总榜不参与每周天榜）；不动查榜任务
+- Rank 页 Segmented 新增「个人战力总榜」tab（scope: power / personal / deify）
+  - 每行：名次 + 玩家名（链到主页）+ 拥有灵宠数 + 总战力
+  - 说明：按账号统计全部灵宠的战力之和，展示全服前 20 名
+- 测试 pets API 71 → 72：账号 A 3 只 100+200+300=600，账号 B 1 只 700 → B 第 1；A petCount 3 / power 600
+
+### 铭牌配色调整
+- 第 2 名 → 紫霞月华（#180f2c→#2c1c4d，边 #c9a6f2，字 #ecdcff）
+- 第 3 名 → 沧浪青蓝（#071c2a→#10394f，边 #7ecfe8，字 #d6f4ff）
+- 第 1 名保持玄黑琥珀橙金，第 4–20 青玉不变；同步设计稿 + SVG

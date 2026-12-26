@@ -8003,22 +8003,24 @@ html[data-legacy="1"] .app {
 }
 
 .weekly-plaque--2 {
-  --tb-border: #cfd9e6;
-  --tb-border2: rgba(244, 249, 255, 0.45);
-  --tb-text: #eef5fc;
-  --tb-seal: #27313f;
-  --tb-glow: rgba(207, 217, 230, 0.35);
+  --tb-border: #c9a6f2;
+  --tb-border2: rgba(230, 209, 255, 0.45);
+  --tb-text: #ecdcff;
+  --tb-seal: #2a1b44;
+  --tb-glow: rgba(183, 138, 238, 0.38);
   background:
-    radial-gradient(130% 190% at 18% 0%, rgba(220, 231, 244, 0.16), transparent 55%),
-    linear-gradient(100deg, #111823 0%, #253243 65%, #34455a 100%);
+    radial-gradient(130% 190% at 18% 0%, rgba(178, 120, 255, 0.22), transparent 55%),
+    linear-gradient(100deg, #180f2c 0%, #2c1c4d 65%, #3c2b66 100%);
 }
 .weekly-plaque--3 {
-  --tb-border: #c9946a;
-  --tb-border2: rgba(240, 201, 164, 0.4);
-  --tb-text: #f5cfa4;
-  --tb-seal: #3a2416;
-  --tb-glow: rgba(201, 148, 106, 0.3);
-  background: linear-gradient(100deg, #1d120c 0%, #332014 70%, #422a1a 100%);
+  --tb-border: #7ecfe8;
+  --tb-border2: rgba(207, 242, 255, 0.42);
+  --tb-text: #d6f4ff;
+  --tb-seal: #123449;
+  --tb-glow: rgba(90, 190, 230, 0.35);
+  background:
+    radial-gradient(130% 190% at 18% 0%, rgba(80, 190, 235, 0.22), transparent 55%),
+    linear-gradient(100deg, #071c2a 0%, #10394f 70%, #165069 100%);
 }
 .weekly-plaque--4 {
   --tb-border: #92bfa9;

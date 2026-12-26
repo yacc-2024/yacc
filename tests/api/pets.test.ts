@@ -1380,6 +1380,40 @@ describe('灵宠：清心涤尘丹', () => {
   })
 })
 
+describe('灵宠：个人战力总榜', () => {
+  it('个人总榜按账号全部灵宠战力和排序：多只求和，取前 20', async () => {
+    const a = await registerVerified('总榜甲')
+    await claimStarter(a.token)
+    await openRoom(a)
+    await setPoints(a.id, 2000)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+    await call('POST', '/pets/slots/unlock', {}, a.token)
+    await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    await call('POST', '/pets/draw', { mode: 'single' }, a.token)
+    const meA = await call('GET', '/pets/me', undefined, a.token)
+    const pets = meA.body.data.pets
+    expect(pets.length).toBe(3)
+    await patchPet(pets[0].id, { power: 100 })
+    await patchPet(pets[1].id, { power: 200 })
+    await patchPet(pets[2].id, { power: 300 })
+
+    const b = await registerVerified('总榜乙')
+    const pb = await claimStarter(b.token)
+    await patchPet(pb.id, { power: 700 })
+
+    const board = await call('GET', '/pets/leaderboard?scope=personal')
+    expect(board.status).toBe(200)
+    const items = board.body.data.items
+    expect(items.length).toBe(2)
+    expect(items[0].owner.name).toBe('总榜乙')
+    expect(items[0].power).toBe(700)
+    expect(items[0].petCount).toBe(1)
+    expect(items[1].owner.name).toBe('总榜甲')
+    expect(items[1].power).toBe(600)
+    expect(items[1].petCount).toBe(3)
+  })
+})
+
 describe('灵宠：每周天榜称号', () => {
   it('结算前 20：1/2/3 名各有称号，4-20 同名；7 天有效并写入称号/铭牌', async () => {
     const names = ['周榜甲', '周榜乙', '周榜丙', '周榜丁']

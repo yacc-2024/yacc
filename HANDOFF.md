@@ -310,3 +310,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 
 - 根因：server app.ts BADGE_STYLES 白名单没有 tianbang1..4 → parseTitleStyles 把 titleStyles 过滤掉 → TitleBadges 用 kind 默认
 - 修复：server BADGE_STYLES 加 tianbang1..4；测试加 /auth/me titleStyles 断言
+
+**个人战力总榜 + 铭牌2/3档改色（2026-12-26）**
+
+- /pets/leaderboard scope=personal（SUM(power) GROUP BY owner_id, top20, 返回 petCount）
+- api petsLeaderboard 支持 personal union；Rank 新 tab，需跳过 petsQuestView
+- CSS weekly-plaque--2 紫、--3 蓝；docs/SVG 同步
+- pets 测试 72

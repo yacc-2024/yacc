@@ -890,6 +890,13 @@ export type PetActionEvent =
       effect: { name: string; expMul: number; minutes: number }
     }
 
+export interface PetPersonalBoardItem {
+  rank: number
+  owner: { name: string; uid: string }
+  power: number
+  petCount: number
+}
+
 export interface PetMeData {
   pets: PetView[]
   room: { open: boolean; slotsUnlocked: number; openedAt: string | null }
@@ -2024,16 +2031,17 @@ export const api = {
   petsQuestView: (scope: 'power' | 'deify') =>
     call<{ scope: string }>('/pets/quests/view', { method: 'POST', body: { scope } }),
 
-  petsLeaderboard: (scope: 'power' | 'deify') =>
+  petsLeaderboard: (scope: 'power' | 'deify' | 'personal') =>
     call<{
       scope: string
       weekly?: { weekKey: string; expiresAt: string }
       items: Array<
-        PetView & {
-          rank: number
-          owner: { name: string; uid: string }
-          weeklyTitle?: { title: string; style: string; rank: number } | null
-        }
+        | (PetView & {
+            rank: number
+            owner: { name: string; uid: string }
+            weeklyTitle?: { title: string; style: string; rank: number } | null
+          })
+        | PetPersonalBoardItem
       >
     }>(`/pets/leaderboard?scope=${scope}`, { ttl: 30_000 }),
 

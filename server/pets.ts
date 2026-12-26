@@ -1910,7 +1910,38 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
   /* ----- 公开：榜单 ----- */
 
   if (path === '/pets/leaderboard' && method === 'GET') {
-    const scope = url.searchParams.get('scope') === 'deify' ? 'deify' : 'power'
+    const scopeParam = url.searchParams.get('scope')
+    const scope = scopeParam === 'deify' ? 'deify' : scopeParam === 'personal' ? 'personal' : 'power'
+
+    if (scope === 'personal') {
+      // 个人战力总榜：每个账号全部灵宠的战力之和，前 20
+      const personal = await db
+        .prepare(
+          `SELECT p.owner_id, u.name AS owner_name, u.uid AS owner_uid,
+                  SUM(p.power) AS total_power, COUNT(*) AS pet_count
+           FROM pets p JOIN users u ON u.id = p.owner_id
+           GROUP BY p.owner_id
+           ORDER BY total_power DESC, MAX(p.power) DESC, MIN(p.created_at) ASC
+           LIMIT 20`,
+        )
+        .all<{
+          owner_id: string
+          owner_name: string
+          owner_uid: number | null
+          total_power: number
+          pet_count: number
+        }>()
+      return ok({
+        scope,
+        items: personal.map((r, i) => ({
+          rank: i + 1,
+          owner: { name: r.owner_name, uid: formatUid(r.owner_uid) },
+          power: Number(r.total_power),
+          petCount: Number(r.pet_count),
+        })),
+      })
+    }
+
     type BoardRow = PetRow & { owner_name: string; owner_uid: number | null }
     const rows =
       scope === 'power'
