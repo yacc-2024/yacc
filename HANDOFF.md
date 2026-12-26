@@ -336,3 +336,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 新 GET /pets/codex + api.petsCodex；新页面 src/pages/pets/Codex.tsx，App 路由 pets/codex，Pets 主页新入口卡片
 - CSS: .pet-codex-*、.pet-draw-batchbar__actions
 - pets 测试 75
+
+**成长率 0.002→0.03 + 旧宠补差（2026-12-26）**
+
+- DEFAULT_PET_CONFIG.level.growthRate 0.03
+- ensurePetGrowthRebalance：读旧 growthRate，new=max(old, .03)，写配置；逐宠按级取整求 old/new 累计差加 atk/def/hp/intel 并重算 power；marker pet_growth_rebalance_v2；app ensureSchema 两个路径都调用
+- pets 测试 76

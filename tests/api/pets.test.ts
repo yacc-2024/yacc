@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetWeeklyTitles, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetGrowthRebalance, ensurePetWeeklyTitles, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -1535,6 +1535,47 @@ describe('灵宠：个人战力总榜', () => {
     expect(items[1].owner.name).toBe('总榜甲')
     expect(items[1].power).toBe(600)
     expect(items[1].petCount).toBe(3)
+  })
+})
+
+describe('灵宠：升级成长率提高与已有灵宠补差', () => {
+  it('默认成长率 0.03；旧 0.002 配置迁移给 13 级灵宠补等级成长差并重算战力', async () => {
+    expect(DEFAULT_PET_CONFIG.level.growthRate).toBe(0.03)
+
+    const a = await registerVerified('成长甲')
+    const pet = await claimStarter(a.token)
+    const admin = await getAdmin()
+    await call('POST', '/admin/pets/config', { config: { level: { growthRate: 0.002 } } }, admin)
+
+    await patchPet(pet.id, {
+      level: 13,
+      atk: 1000,
+      def: 1000,
+      hp: 1000,
+      intel: 1000,
+      base_atk: 1000,
+      base_def: 1000,
+      base_hp: 1000,
+      base_intel: 1000,
+    })
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_growth_rebalance_v2'").run()
+    await ensurePetGrowthRebalance(env.db)
+
+    let delta = 0
+    for (let l = 1; l < 13; l += 1) {
+      delta += Math.round(1000 * 0.03 * (1 + l / 100)) - Math.round(1000 * 0.002 * (1 + l / 100))
+    }
+    expect(delta).toBeGreaterThan(0)
+    const row = await env.db
+      .prepare('SELECT atk, def, hp, intel, power FROM pets WHERE id = ?')
+      .bind(pet.id)
+      .first<{ atk: number; def: number; hp: number; intel: number; power: number }>()
+    expect(row?.atk).toBe(1000 + delta)
+    expect(row?.hp).toBe(1000 + delta)
+    expect(row?.power).toBe(powerOf({ atk: 1000 + delta, def: 1000 + delta, hp: 1000 + delta, intel: 1000 + delta }, DEFAULT_PET_CONFIG))
+
+    const cfg = await call('GET', '/admin/pets/config', undefined, admin)
+    expect(cfg.body.data.config.level.growthRate).toBe(0.03)
   })
 })
 

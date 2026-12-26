@@ -1119,3 +1119,16 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
   - 卡片网格：图片（无图用首字占位）、名字、稀有度·已收集/未收集、简介
   - 分批加载（每批 60 个 + 「显示更多」）
 - 测试 pets API 74 → 75：图鉴返回品种字段、owned/ownedCount/collected，匿名 owned=false
+
+## 40. 升级成长率太低 → 提高 15 倍并给旧灵宠补差（2026-12-26）
+
+- 现象：升级每级只加 `base × 0.002 × (1+level/100)`，1→13 级累计约 +3%，13 级军犬 1.2w 打不过 2 级紫狗 1.3w
+- 默认 `level.growthRate`: **0.002 → 0.03**（每级成长 ×15；成长率仍可在后台「数值配置」改）
+  - 1→13 级约 +40% 基础四维（原 +3%），13 级军犬可明显超过 2 级高一初始的紫狗
+  - 满级成长也更可观（等级 1000 约 180 倍基础 → 典藏可达封神战力线）
+- 新迁移 `ensurePetGrowthRebalance`（settings flag `pet_growth_rebalance_v2`，ensureSchema 调用）：
+  - 读旧配置 growthRate（如 0.002）；newRate = max(旧, 0.03)（管理员调更高则保留）
+  - 写回 pet_config.level.growthRate
+  - 对每只已有灵宠：按旧/新公式逐级取整求累计差额，**加在现有四维上**（保留训练/随机加点），再 powerOf 重算战力
+  - 顺带包含 from-base base_* 不变
+- 测试 pets API 75 → 76（0.002→0.03 迁移 13 级 +delta、保留手动加成、重算战力）

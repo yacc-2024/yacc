@@ -150,7 +150,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   level: {
     expPerLevel: 100,
     caps: { common: 150, rare: 280, epic: 520, legend: 1314, collection: 0 },
-    growthRate: 0.002,
+    growthRate: 0.03,
     roomOpenLevel: 10,
     earlyExpBoost: 1.5,
     earlyExpBoostMaxLevel: 100,
@@ -1712,6 +1712,70 @@ export async function ensurePetEnergyRules(db: DB): Promise<void> {
   await db
     .prepare(
       "INSERT INTO settings (key, value) VALUES ('pet_energy_rules_v2', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
+}
+
+/* ---------------- 升级成长率重平衡（2026-12-26：0.002 → 0.03） ---------------- */
+
+/** 按照旧的每级公式（按级取整）累计 level 次升级的成长差额 */
+function growthDeltaFor(base: number, level: number, oldRate: number, newRate: number): number {
+  let delta = 0
+  for (let l = 1; l < level; l += 1) {
+    const factor = 1 + l / 100
+    delta += Math.round(base * newRate * factor) - Math.round(base * oldRate * factor)
+  }
+  return delta
+}
+
+export async function ensurePetGrowthRebalance(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_growth_rebalance_v2'")
+    .first<{ value: string }>()
+  if (mark?.value === '1') return
+
+  const cfg = await getPetConfig(db)
+  const oldRate = Number(cfg.level.growthRate)
+  const newRate = Math.max(oldRate, DEFAULT_PET_CONFIG.level.growthRate)
+  if (newRate !== oldRate) {
+    cfg.level.growthRate = newRate
+    await savePetConfig(db, cfg)
+  }
+
+  const rows = await db
+    .prepare(
+      'SELECT id, level, atk, def, hp, intel, base_atk, base_def, base_hp, base_intel FROM pets',
+    )
+    .all<{
+      id: string
+      level: number
+      atk: number
+      def: number
+      hp: number
+      intel: number
+      base_atk: number
+      base_def: number
+      base_hp: number
+      base_intel: number
+    }>()
+  for (const r of rows) {
+    if (r.level <= 1) continue
+    const atk = r.atk + growthDeltaFor(r.base_atk, r.level, oldRate, newRate)
+    const def = r.def + growthDeltaFor(r.base_def, r.level, oldRate, newRate)
+    const hp = r.hp + growthDeltaFor(r.base_hp, r.level, oldRate, newRate)
+    const intel = r.intel + growthDeltaFor(r.base_intel, r.level, oldRate, newRate)
+    const power = powerOf({ atk, def, hp, intel }, cfg)
+    await db
+      .prepare(
+        'UPDATE pets SET atk = ?, def = ?, hp = ?, intel = ?, power = ?, updated_at = ? WHERE id = ?',
+      )
+      .bind(atk, def, hp, intel, power, nowIso(), r.id)
+      .run()
+  }
+
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_growth_rebalance_v2', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     )
     .run()
 }
