@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useApp } from '../../state/AppContext'
-import { NavBar, EmptyState } from '../../components/ui'
+import { NavBar, EmptyState, Segmented } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api } from '../../lib/api'
 import { RARITY_LABEL, RARITY_ORDER, rarityLabel } from './shared'
@@ -29,6 +29,7 @@ export function PetCodex() {
   const [data, setData] = useState<CodexData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [rarity, setRarity] = useState('all')
+  const [ownedFilter, setOwnedFilter] = useState<'all' | 'owned' | 'unowned'>('all')
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE_SIZE)
 
@@ -69,6 +70,8 @@ export function PetCodex() {
 
   const q = query.trim().toLowerCase()
   const filtered = data.items.filter((it) => {
+    if (ownedFilter === 'owned' && !it.owned) return false
+    if (ownedFilter === 'unowned' && it.owned) return false
     if (rarity === 'none' ? it.rarity !== null : rarity !== 'all' && it.rarity !== rarity) return false
     if (q && !`${it.name} ${it.description}`.toLowerCase().includes(q)) return false
     return true
@@ -89,6 +92,20 @@ export function PetCodex() {
             <span style={{ width: `${pct}%` }} />
           </div>
         </div>
+
+        <Segmented<'all' | 'owned' | 'unowned'>
+          label="收集状态"
+          value={ownedFilter}
+          onChange={(v) => {
+            setOwnedFilter(v)
+            setLimit(PAGE_SIZE)
+          }}
+          options={[
+            { value: 'all', label: '全部' },
+            { value: 'owned', label: '已拥有' },
+            { value: 'unowned', label: '未拥有' },
+          ]}
+        />
 
         <div className="pet-codex-tools">
           <input
