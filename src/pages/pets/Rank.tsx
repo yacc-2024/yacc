@@ -11,6 +11,7 @@ import {
   shortNum,
 } from './shared'
 import { PetArt } from './PetArt'
+import { WeeklyTitleBadge } from '../../components/Badge'
 
 type BoardItem = PetView & {
   rank: number
@@ -103,9 +104,10 @@ export function PetRank() {
                     {item.weeklyTitle ? (
                       <>
                         {' '}
-                        <span className={`svip svip--${item.weeklyTitle.style}`}>
-                          {item.weeklyTitle.title}
-                        </span>
+                        <WeeklyTitleBadge
+                          title={item.weeklyTitle.title}
+                          style={item.weeklyTitle.style}
+                        />
                       </>
                     ) : null}
                   </span>

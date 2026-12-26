@@ -278,3 +278,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - components.css 四档新铭牌；BadgeStyle/BADGE_STYLES 加 4 个
 - 设计稿 docs/pet-weekly-title-design.md + docs/design/pet-weekly-title-mockup.svg
 - pets 测试 69 条
+
+**天榜铭牌样式修正（2026-12-26）**
+
+- 删掉旧 .svip--tianbang* 配色版 CSS
+- 新增 WeeklyTitleBadge（Badge.tsx）+ .weekly-plaque 样式（组件：外框/内细线/云纹 wings/灵印方章/微字/榜首流光），Rank 与 TitleBadges 都走它
+- 4 档 CSS 变量：--tb-border/text/seal 等

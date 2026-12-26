@@ -57,6 +57,37 @@ export const BADGE_STYLES: Array<{ value: BadgeStyle; label: string }> = [
   { value: 'tianbang4', label: '天榜·微光同行' },
 ]
 
+const TIANBANG_SEALS: Record<string, string> = {
+  tianbang1: '壹',
+  tianbang2: '贰',
+  tianbang3: '叁',
+  tianbang4: '灵',
+}
+
+/** 灵宠天榜 · 每周称号铭牌（对应设计稿） */
+export function WeeklyTitleBadge({ title, style }: { title: string; style: string }) {
+  const tier = Object.prototype.hasOwnProperty.call(TIANBANG_SEALS, style) ? style : 'tianbang4'
+  const n = tier.slice(-1)
+  return (
+    <span className={`weekly-plaque weekly-plaque--${n}`}>
+      <span className="weekly-plaque__inner" aria-hidden="true" />
+      <svg className="weekly-plaque__wing" viewBox="0 0 7 14" aria-hidden="true">
+        <path d="M1 1 L6 3.5 L1 7 L6 10.5 L1 13" fill="none" stroke="currentColor" strokeWidth="1" />
+      </svg>
+      <span className="weekly-plaque__seal" aria-hidden="true">
+        {TIANBANG_SEALS[tier]}
+      </span>
+      <span className="weekly-plaque__title">{title}</span>
+      <span className="weekly-plaque__micro" aria-hidden="true">
+        WEEKLY · TOP 20
+      </span>
+      <svg className="weekly-plaque__wing weekly-plaque__wing--r" viewBox="0 0 7 14" aria-hidden="true">
+        <path d="M1 1 L6 3.5 L1 7 L6 10.5 L1 13" fill="none" stroke="currentColor" strokeWidth="1" />
+      </svg>
+    </span>
+  )
+}
+
 export function Badge({
   kind,
   style,
@@ -67,6 +98,10 @@ export function Badge({
   label?: string
 }) {
   const cls = style && style !== 'auto' ? style : kind
+  // 灵宠每周天榜称号：按设计稿用专属铭牌组件
+  if (cls.startsWith('tianbang')) {
+    return <WeeklyTitleBadge title={label ?? ''} style={cls} />
+  }
   // 认证类：蓝 V（剧组）/ 黄 V（学校认证）
   if (cls === 'crew' || cls === 'member') {
     return (

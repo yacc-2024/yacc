@@ -7890,94 +7890,144 @@ html[data-legacy="1"] .app {
 }
 
 /* ============================================================
-   灵宠天榜 · 每周称号铭牌（对应 4 个称号档位）
+   灵宠天榜 · 每周称号铭牌（按设计稿：双线框 + 灵印方章 + 宋体 + 云纹）
+   四档：1 破晓执炬 / 2 守夜星辰 / 3 回声之刃 / 4 微光同行
    ============================================================ */
 
-.svip--tianbang1,
-.svip--tianbang2,
-.svip--tianbang3,
-.svip--tianbang4 {
-  height: 18px;
-  padding: 0 8px 0 4px;
-  border-radius: 5px;
+.weekly-plaque {
+  --tb-border: #92bfa9;
+  --tb-border2: rgba(201, 234, 216, 0.42);
+  --tb-text: #d8efe2;
+  --tb-seal: #163a35;
+  --tb-glow: rgba(146, 191, 169, 0.25);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 7px 0 5px;
+  border-radius: 6px;
+  background: linear-gradient(100deg, #0b2523 0%, #173a35 70%, #1e463f 100%);
+  color: var(--tb-text);
   font-family: "Songti SC", "Noto Serif SC", "STSong", serif;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.8px;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+  box-sizing: border-box;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--tb-border), 0 1px 5px var(--tb-glow);
 }
-
-.svip--tianbang1::before,
-.svip--tianbang2::before,
-.svip--tianbang3::before,
-.svip--tianbang4::before {
+.weekly-plaque__inner {
+  position: absolute;
+  inset: 2.5px;
+  border: 1px solid var(--tb-border2);
+  border-radius: 4px;
+  pointer-events: none;
+}
+.weekly-plaque__wing {
+  position: relative;
+  z-index: 1;
+  width: 5px;
+  height: 11px;
+  flex: 0 0 auto;
+  color: var(--tb-border);
+  opacity: 0.6;
+}
+.weekly-plaque__wing--r {
+  transform: scaleX(-1);
+}
+.weekly-plaque__seal {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
-  height: 12px;
-  margin-right: 4px;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--tb-border);
   border-radius: 3px;
-  font-family: "Songti SC", "Noto Serif SC", "STSong", serif;
-  font-size: 8px;
+  background: var(--tb-seal);
+  color: var(--tb-text);
+  font-size: 9px;
+  letter-spacing: 0;
   line-height: 1;
-  clip-path: none;
+}
+.weekly-plaque__title {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 0 6px var(--tb-glow);
+}
+.weekly-plaque__micro {
+  position: relative;
+  z-index: 1;
+  margin-left: 2px;
+  font-family: "Optima", "PingFang SC", sans-serif;
+  font-size: 6.5px;
+  font-weight: 500;
+  letter-spacing: 0.7px;
+  color: var(--tb-border);
+  opacity: 0.55;
+  white-space: nowrap;
 }
 
-.svip--tianbang1 {
+.weekly-plaque--1 {
+  --tb-border: #f6d58c;
+  --tb-border2: rgba(255, 242, 201, 0.42);
+  --tb-text: #ffe7a8;
+  --tb-seal: #3b2a16;
+  --tb-glow: rgba(246, 213, 140, 0.4);
   background: linear-gradient(100deg, #150e27 0%, #2d1d49 60%, #3c2b61 100%);
-  color: #ffe7a8;
-  box-shadow: inset 0 0 0 1px #f6d58c, 0 1px 5px rgba(246, 213, 140, 0.4);
   text-shadow: 0 0 6px rgba(255, 231, 168, 0.35);
 }
-.svip--tianbang1::before {
-  content: "壹";
-  background: #3b2a16;
-  border: 1px solid #f6d58c;
-  color: #ffe6a4;
+.weekly-plaque--1::after {
+  content: "";
+  position: absolute;
+  top: -60%;
+  left: -60%;
+  width: 34%;
+  height: 220%;
+  transform: rotate(18deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 231, 168, 0.5), transparent);
+  animation: weekly-plaque-shine 4s ease-in-out infinite;
+  pointer-events: none;
 }
-.svip--tianbang1::after {
-  animation-duration: 4s;
+@keyframes weekly-plaque-shine {
+  0% { left: -60%; }
+  55%, 100% { left: 130%; }
 }
 
-.svip--tianbang2 {
+.weekly-plaque--2 {
+  --tb-border: #b8d9ee;
+  --tb-border2: rgba(234, 246, 255, 0.42);
+  --tb-text: #e6f5ff;
+  --tb-seal: #183249;
+  --tb-glow: rgba(184, 217, 238, 0.3);
   background: linear-gradient(100deg, #0c2031 0%, #1b3550 70%, #244663 100%);
-  color: #e6f5ff;
-  box-shadow: inset 0 0 0 1px #b8d9ee, 0 1px 5px rgba(184, 217, 238, 0.3);
 }
-.svip--tianbang2::before {
-  content: "贰";
-  background: #183249;
-  border: 1px solid #b8d9ee;
-  color: #e6f5ff;
-}
-.svip--tianbang2::after { display: none; }
-
-.svip--tianbang3 {
+.weekly-plaque--3 {
+  --tb-border: #dca77c;
+  --tb-border2: rgba(255, 217, 184, 0.42);
+  --tb-text: #ffd4ad;
+  --tb-seal: #40261a;
+  --tb-glow: rgba(220, 167, 124, 0.3);
   background: linear-gradient(100deg, #25130f 0%, #3e2417 70%, #4b2d1d 100%);
-  color: #ffd4ad;
-  box-shadow: inset 0 0 0 1px #dca77c, 0 1px 5px rgba(220, 167, 124, 0.3);
 }
-.svip--tianbang3::before {
-  content: "叁";
-  background: #40261a;
-  border: 1px solid #dca77c;
-  color: #ffd3ad;
-}
-.svip--tianbang3::after { display: none; }
-
-.svip--tianbang4 {
+.weekly-plaque--4 {
+  --tb-border: #92bfa9;
+  --tb-border2: rgba(201, 234, 216, 0.42);
+  --tb-text: #d8efe2;
+  --tb-seal: #163a35;
+  --tb-glow: rgba(146, 191, 169, 0.25);
   background: linear-gradient(100deg, #0b2523 0%, #173a35 70%, #1e463f 100%);
-  color: #d8efe2;
-  box-shadow: inset 0 0 0 1px #92bfa9, 0 1px 5px rgba(146, 191, 169, 0.25);
 }
-.svip--tianbang4::before {
-  content: "灵";
-  background: #163a35;
-  border: 1px solid #92bfa9;
-  color: #cfeadb;
-}
-.svip--tianbang4::after { display: none; }
 
+@media (max-width: 380px) {
+  .weekly-plaque__micro { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .svip--tianbang1::after { animation: none; }
+  .weekly-plaque--1::after { animation: none; }
 }
