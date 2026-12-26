@@ -852,7 +852,12 @@ describe('灵宠：每日签到 / 灵宠商店 / 个人仓库', () => {
 
     const me1 = await call('GET', '/pets/me', undefined, a.token)
     expect(me1.body.data.checkin.justChecked).toBe(true)
-    expect(me1.body.data.checkin.reward).toEqual({ points: 1000, expPill: 10, reviveCard: 10 })
+    expect(me1.body.data.checkin.reward.points).toBe(1000)
+    const rewardCounts = Object.fromEntries(
+      me1.body.data.checkin.reward.items.map((it: any) => [it.itemId, it.count]),
+    )
+    expect(rewardCounts.exp_pill).toBe(10)
+    expect(rewardCounts.revive_card).toBe(10)
     const afterRow = await env.db
       .prepare('SELECT points FROM user_stats WHERE user_id = ?')
       .bind(a.id)
@@ -1068,6 +1073,58 @@ describe('管理员：代批其他成员的设备登录授权申请', () => {
     const st = await call('GET', '/auth/request-status?id=reqtest01')
     expect(st.body.data.status).toBe('approved')
     expect(st.body.data.token).toBeTruthy()
+  })
+})
+
+describe('管理员：数值配置可调', () => {
+  it('后台改签到积分和签到道具后，签到按新配置发放', async () => {
+    const a = await registerVerified('配置签到甲')
+    await claimStarter(a.token)
+    const admin = await getAdmin()
+    const saved = await call(
+      'POST',
+      '/admin/pets/config',
+      {
+        config: {
+          checkin: {
+            points: 777,
+            items: [
+              { itemId: 'exp_pill', count: 2 },
+              { itemId: 'energy_pill_low', count: 3 },
+            ],
+          },
+        },
+      },
+      admin,
+    )
+    expect(saved.status).toBe(200)
+
+    const beforeRow = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    const before = Number(beforeRow?.points ?? 0)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.checkin.justChecked).toBe(true)
+    expect(me.body.data.checkin.reward.points).toBe(777)
+    const counts = Object.fromEntries(
+      me.body.data.checkin.reward.items.map((it: any) => [it.itemId, it.count]),
+    )
+    expect(counts.exp_pill).toBe(2)
+    expect(counts.energy_pill_low).toBe(3)
+
+    const inv = Object.fromEntries(
+      me.body.data.inventory.map((it: any) => [it.itemId, it.count]),
+    )
+    expect(inv.exp_pill).toBe(2)
+    expect(inv.energy_pill_low).toBe(3)
+
+    const afterRow = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(afterRow?.points)).toBe(before + 777)
   })
 })
 

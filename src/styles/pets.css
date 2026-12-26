@@ -1221,3 +1221,55 @@
   padding: 2px 8px;
   font-size: var(--fs-caption);
 }
+
+/* 后台数值配置表单 */
+.pet-config-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pet-config-savebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.pet-config-section {
+  padding: 14px;
+}
+.pet-config-section__title {
+  margin: 0 0 8px;
+  font-size: var(--fs-title3);
+  font-weight: 700;
+}
+.pet-config-advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.pet-checkin-items-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.pet-checkin-item-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.pet-checkin-item-row select {
+  flex: 1 1 140px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px 8px;
+  font-size: var(--fs-caption);
+}
+.pet-checkin-count {
+  width: 80px;
+  min-height: 32px;
+  padding: 2px 8px;
+  font-size: var(--fs-caption);
+}

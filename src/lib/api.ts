@@ -853,7 +853,7 @@ export interface PetItemView {
 export interface PetCheckin {
   justChecked: boolean
   streak: number
-  reward: { points: number; expPill: number; reviveCard: number } | null
+  reward: { points: number; items: Array<{ itemId: string; name: string; count: number }> } | null
 }
 
 export interface PetInventoryItem {

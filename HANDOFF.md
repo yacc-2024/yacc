@@ -243,3 +243,11 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - 精力：ensureEnergy 懒恢复；ensureDaily 只刷心情；growExp 不再涨 energy_max；新增列 energy_at/buff_*；ensurePetEnergyRules 迁移清零 energy_max=100
 - 新道具：energy_pill_low 聚气丹 50% 120分；energy_pill_high 九转回灵丹 回满 400分 40% 灵光护体（2h经验×1.5）；seed 版本 2→4 items
 - SCHEMA_VERSION 2026-12-26c；pets 测试 61 条
+
+**数值配置表单化 + 签到 items（2026-12-26）**
+
+- 新 `src/pages/admin/PetConfigEditor.tsx`：按分组自动 flatten 所有数值输入，含概率合计提示、tenPity select、数值数组 CSV、checkin 道具行编辑、高级 JSON 折叠
+- Pets.tsx 的 config tab 换成 PetConfigEditor；CSS .pet-config-section 等
+- checkin 模型：`{points, items:[{itemId,count}]}`；getPetConfig 兼容旧 expPill/reviveCard → items；doPetCheckin 循环发各道具并返回 name
+- api.ts PetCheckin.reward 类型改 items；Pets.tsx toast 动态
+- pets 测试 62 条（新增改签到配置测试）

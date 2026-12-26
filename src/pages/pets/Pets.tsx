@@ -20,9 +20,8 @@ export function Pets() {
       const next = await api.petsMe()
       if (next.checkin?.justChecked && next.checkin.reward) {
         const r = next.checkin.reward
-        toast(
-          `每日签到：+${r.points} 积分 · 经验丹×${r.expPill} · 复活卡×${r.reviveCard}`,
-        )
+        const parts = (r.items ?? []).map((it) => `${it.name}×${it.count}`).join(' · ')
+        toast(`每日签到：+${r.points} 积分${parts ? ` · ${parts}` : ''}`)
       }
       setData(next)
       setError(null)

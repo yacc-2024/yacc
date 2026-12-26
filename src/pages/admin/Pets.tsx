@@ -3,6 +3,7 @@ import { useApp } from '../../state/AppContext'
 import { NavBar, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type AssetGrantRecord, type PetItemView, type PetSpeciesAdmin, type PetView } from '../../lib/api'
+import { PetConfigEditor } from './PetConfigEditor'
 import { formatDateTime } from '../../lib/format'
 import { rarityLabel, formLabel } from '../pets/shared'
 import { PetEditForm } from './PetEditForm'
@@ -715,36 +716,21 @@ export function PetsAdmin() {
 
         {tab === 'config' ? (
           <>
-        <h2 className="section__title" style={{ marginTop: 26 }}>
-          数值配置
-        </h2>
-        <p className="t-caption faint" style={{ marginBottom: 10 }}>
-          所有灵宠数值都在这里：抽卡价格 / 概率 / 保底、等级经验、成长、行动、心情、精力、小窝扩位、对战、
-          封神门槛、新手任务。改完保存立即生效。概率合计必须正好 100%。
-        </p>
-        {loading ? (
-          <Spinner label="正在加载配置" />
-        ) : (
-          <>
-            <textarea
-              className="input pet-admin-json"
-              value={configText}
-              onChange={(e) => setConfigText(e.target.value)}
-              spellCheck={false}
-              rows={22}
+            <h2 className="section__title" style={{ marginTop: 8 }}>
+              数值配置
+            </h2>
+            <p className="t-caption faint" style={{ marginBottom: 10 }}>
+              抽奖概率 / 抽奖积分 / 战力公式 / 签到奖励 / 等级 / 行动 / 精力 / 心情 / 对战 / 封神 / 新手任务…
+              全部数值都可以在这里直接改。改完点保存立即生效。
+            </p>
+            <PetConfigEditor
+              configText={configText}
+              onChange={setConfigText}
+              items={items}
+              saving={saving}
+              loading={loading}
+              onSave={() => void save()}
             />
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={saving}
-              onClick={() => void save()}
-              style={{ marginTop: 12 }}
-            >
-              保存配置
-            </button>
-          </>
-        )}
-
           </>
         ) : null}
 

@@ -91,8 +91,8 @@ export interface PetConfig {
   }
   deify: { minLevel: number; minPower: number }
   starter: { free: boolean }
-  /** 每日签到奖励：积分 + 经验丹 + 复活卡 */
-  checkin: { points: number; expPill: number; reviveCard: number }
+  /** 每日签到奖励：积分 + 任意道具（itemId + 数量） */
+  checkin: { points: number; items: Array<{ itemId: string; count: number }> }
   quests: Array<{ key: string; exp: number; need?: number }>
   naming: { maxLength: number }
 }
@@ -163,7 +163,13 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   },
   deify: { minLevel: 1000, minPower: 1888888 },
   starter: { free: true },
-  checkin: { points: 1000, expPill: 10, reviveCard: 10 },
+  checkin: {
+    points: 1000,
+    items: [
+      { itemId: 'exp_pill', count: 10 },
+      { itemId: 'revive_card', count: 10 },
+    ],
+  },
   quests: [
     { key: 'starter', exp: 300 },
     { key: 'meditate', exp: 500, need: 2 },
@@ -241,6 +247,16 @@ export async function getPetConfig(db: DB): Promise<PetConfig> {
   try {
     const raw = JSON.parse(row.value) as Record<string, unknown>
     const merged = deepMerge(DEFAULT_PET_CONFIG, raw)
+    // 兼容旧版签到配置 { points, expPill, reviveCard } → items
+    const rawCheckin = (raw as { checkin?: Record<string, unknown> }).checkin
+    if (rawCheckin && !Array.isArray(rawCheckin.items)) {
+      const legacy: Array<{ itemId: string; count: number }> = []
+      const ep = Number(rawCheckin.expPill ?? 0)
+      const rc = Number(rawCheckin.reviveCard ?? 0)
+      if (Number.isFinite(ep) && ep > 0) legacy.push({ itemId: 'exp_pill', count: ep })
+      if (Number.isFinite(rc) && rc > 0) legacy.push({ itemId: 'revive_card', count: rc })
+      merged.checkin.items = legacy
+    }
     // 2026-12-26：初始四维整体 ÷10（战力档位不变）。旧配置里的 stats/power/battle 也一起换代。
     if (raw.balanceVersion !== DEFAULT_PET_CONFIG.balanceVersion) {
       merged.stats = DEFAULT_PET_CONFIG.stats
@@ -1500,7 +1516,7 @@ async function doPetCheckin(
 ): Promise<{
   justChecked: boolean
   streak: number
-  reward: { points: number; expPill: number; reviveCard: number } | null
+  reward: { points: number; items: Array<{ itemId: string; name: string; count: number }> } | null
 }> {
   const today = dayKey()
   const row = await db
@@ -1515,8 +1531,18 @@ async function doPetCheckin(
   const r = cfg.checkin
   await addPoints(db, userId, r.points)
   await addLedger(db, userId, r.points, 'checkin', today)
-  await addInventory(db, userId, 'exp_pill', r.expPill)
-  await addInventory(db, userId, 'revive_card', r.reviveCard)
+  const rewardItems: Array<{ itemId: string; name: string; count: number }> = []
+  for (const it of r.items ?? []) {
+    const itemId = String(it?.itemId ?? '')
+    const count = Math.max(0, Math.floor(Number(it?.count) || 0))
+    if (!itemId || count <= 0) continue
+    await addInventory(db, userId, itemId, count)
+    const itemRow = await db
+      .prepare('SELECT name FROM pet_items WHERE id = ?')
+      .bind(itemId)
+      .first<{ name: string }>()
+    rewardItems.push({ itemId, name: itemRow?.name ?? itemId, count })
+  }
   await db
     .prepare(
       `INSERT INTO pet_checkins (user_id, last_date, streak, total, updated_at)
@@ -1532,7 +1558,7 @@ async function doPetCheckin(
   return {
     justChecked: true,
     streak,
-    reward: { points: r.points, expPill: r.expPill, reviveCard: r.reviveCard },
+    reward: { points: r.points, items: rewardItems },
   }
 }
 
