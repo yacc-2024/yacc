@@ -1431,6 +1431,8 @@ describe('灵宠：每周天榜称号', () => {
     const me1 = await call('GET', '/auth/me', undefined, a.token)
     expect(me1.body.data.user.titles).toContain('天榜·破晓执炬')
     expect(me1.body.data.user.shownTitles).toContain('天榜·破晓执炬')
+    // 服务端 BADGE_STYLES 白名单也要认识 tianbang 样式，否则会被 parseTitleStyles 滤掉 → 回退身份默认铭牌
+    expect(me1.body.data.user.titleStyles['天榜·破晓执炬']).toBe('tianbang1')
 
     const u = await env.db
       .prepare('SELECT title_expires FROM users WHERE id = ?')

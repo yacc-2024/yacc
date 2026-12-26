@@ -624,6 +624,10 @@ const BADGE_STYLES = [
   'neon',
   'rosy',
   'plain',
+  'tianbang1',
+  'tianbang2',
+  'tianbang3',
+  'tianbang4',
 ]
 
 /** 身份称号与铭牌固定搭配 */

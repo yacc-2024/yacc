@@ -305,3 +305,8 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - /pets/shop 带 bought/limitLeft；/pets/shop/buy 条件 UPSERT 限购（并发超限退积分）
 - 后台 PetItemAdmin 勾选限购+数量；Shop 显示已购/剩余、售罄禁用、最多可买受剩余限制
 - pets 测试 71 条
+
+**修复天榜称号被回退默认铭牌（2026-12-26）**
+
+- 根因：server app.ts BADGE_STYLES 白名单没有 tianbang1..4 → parseTitleStyles 把 titleStyles 过滤掉 → TitleBadges 用 kind 默认
+- 修复：server BADGE_STYLES 加 tianbang1..4；测试加 /auth/me titleStyles 断言

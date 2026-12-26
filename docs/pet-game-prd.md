@@ -1057,3 +1057,9 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
   「最多买 N 个」受剩余额度限制；关闭限购后恢复正常购买
 - SCHEMA_VERSION → `2026-12-26f`
 - 测试：pets API 70 → 71 条（限购 2 → 买 2 成功、再买 400、关闭后可买）
+
+### 修复：天榜称号在个人主页/论坛显示成身份默认铭牌（2026-12-26）
+- 根因：`parseTitleStyles` 用服务端 `BADGE_STYLES` 白名单校验，之前只把 `tianbang1..4` 加到了前端常量，
+  服务端读 `title_styles` 时把这些键过滤掉 → `TitleBadges` 拿不到 style → 回退成身份默认铭牌。
+  （榜单行用的是 `weeklyTitle.style` 直接渲染，所以榜单当时反而是新的铭牌。）
+- 修复：服务端 `BADGE_STYLES` 白名单加上 `tianbang1..4`；测试加 `/auth/me` 的 titleStyles 断言。
