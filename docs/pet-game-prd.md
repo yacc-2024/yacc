@@ -833,7 +833,7 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - 十连保底（至少 1 张史诗+）仍保留；十连保底替换的级别内相对权重也跟着新 rates 走
 - 测试：新增归一化后的五档率断言（和 = 1、各值等于 55/110.1 …）
 
-## 26. 签到 / 仓库 / 灵充商店 / 封神榜排序 / 后台 UI 重构（2026-12-26）
+## 26. 签到 / 仓库 / 灵宠商店 / 封神榜排序 / 后台 UI 重构（2026-12-26）
 
 ### 每日签到
 - 认证用户每天**首次打开灵宠界面（GET /pets/me）自动签到**：+1000 积分、经验丹×10、复活卡×10（北京时间 0 点重置）
@@ -849,10 +849,10 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
   - 复活卡：只对 status='dead' 的灵宠 → status='alive'，仓库 -1
 - `/pets/me` 响应加 `inventory: [{itemId,count,name,description,kind,value,price,active}]`
 
-### 灵充商店
+### 灵宠商店
 - 页面 `/pets/shop`：显示上架道具 + 价格 + 已有数量；购买（1 个/次，确认框）
 - 接口：`GET /pets/shop`、`POST /pets/shop/buy {itemId, count}`（积分扣款、写 ledger `shop_buy`、加仓库）
-- 入口：灵宠主页「灵充商店 / 我的仓库」两个卡片
+- 入口：灵宠主页「灵宠商店 / 我的仓库」两个卡片
 - 个人仓库页 `/pets/inventory`：展示持有道具与数量；可点「使用」→ Sheet 选灵宠（经验丹选活宠、复活卡选死宠）
 
 ### 管理员：商店道具 + 后台 UI 重构

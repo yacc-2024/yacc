@@ -86,7 +86,7 @@ export function PetInventory() {
         back
         action={
           <Link to="/pets/shop" className="linklike">
-            灵充商店
+            灵宠商店
           </Link>
         }
       />
@@ -104,13 +104,13 @@ export function PetInventory() {
             </span>
           </div>
           <Link to="/pets/shop" className="btn btn--primary pet-wallet__btn">
-            去灵充商店
+            去灵宠商店
           </Link>
         </div>
 
         <h2 className="section__title">我的道具</h2>
         {items.length === 0 ? (
-          <EmptyState icon="heart" title="仓库还是空的" desc="签到或到灵充商店买点道具吧。" />
+          <EmptyState icon="heart" title="仓库还是空的" desc="签到或到灵宠商店买点道具吧。" />
         ) : (
           <div className="pet-inventory-list">
             {items.map((it) => (

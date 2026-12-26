@@ -272,7 +272,7 @@ export function Pets() {
             灵宠封神榜
           </Link>
           <Link to="/pets/shop" className="card pet-link">
-            灵充商店
+            灵宠商店
           </Link>
           <Link to="/pets/inventory" className="card pet-link">
             我的仓库

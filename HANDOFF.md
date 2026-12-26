@@ -217,7 +217,7 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - `balanceVersion → 5`，getPetConfig 迁移时重置 `gacha.rates`
 - 测试加了归一化断言；pets API 51 条
 
-**签到 / 仓库 / 灵充商店 / 封神榜排序 / 后台 UI 重构（2026-12-26）**
+**签到 / 仓库 / 灵宠商店 / 封神榜排序 / 后台 UI 重构（2026-12-26）**
 
 - 新表：pet_items、pet_inventory、pet_checkins；SCHEMA_VERSION `2026-12-26b`
 - 签到：GET /pets/me 每天首次自动（verified）→ +1000 分、exp_pill×10、revive_card×10（pet_config.checkin 可调）

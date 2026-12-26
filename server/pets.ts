@@ -1893,7 +1893,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     return ok({ refunded: refund })
   }
 
-  /* ----- 灵充商店 ----- */
+  /* ----- 灵宠商店 ----- */
 
   if (path === '/pets/shop' && method === 'GET') {
     const rows = await db

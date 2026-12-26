@@ -39,15 +39,15 @@ export function PetShop() {
   if (mode !== 'online') {
     return (
       <>
-        <NavBar title="灵充商店" back />
-        <EmptyState icon="heart" title="离线模式没有灵充商店" desc="连上服务器后再来。" />
+        <NavBar title="灵宠商店" back />
+        <EmptyState icon="heart" title="离线模式没有灵宠商店" desc="连上服务器后再来。" />
       </>
     )
   }
   if (!account) {
     return (
       <>
-        <NavBar title="灵充商店" back />
+        <NavBar title="灵宠商店" back />
         <div className="page__body">
           <EmptyState icon="heart" title="先登录" desc="登录后才能购买道具。" />
         </div>
@@ -57,7 +57,7 @@ export function PetShop() {
   if (!items || !me) {
     return (
       <>
-        <NavBar title="灵充商店" back />
+        <NavBar title="灵宠商店" back />
         <div className="page__body">
           {error ? <EmptyState icon="heart" title="加载失败" desc={error} /> : <Spinner label="正在加载商店" />}
         </div>
@@ -90,7 +90,7 @@ export function PetShop() {
   return (
     <>
       <NavBar
-        title="灵充商店"
+        title="灵宠商店"
         back
         action={
           <Link to="/pets/inventory" className="linklike">

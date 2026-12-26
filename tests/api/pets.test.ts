@@ -840,7 +840,7 @@ describe('灵宠：数值平衡 v3（稀有以上初始战力档下调）', () =
   })
 })
 
-describe('灵宠：每日签到 / 灵充商店 / 个人仓库', () => {
+describe('灵宠：每日签到 / 灵宠商店 / 个人仓库', () => {
   it('每日首次打开灵宠界面自动签到：+1000 积分、经验丹×10、复活卡×10；同一天不重复', async () => {
     const a = await registerVerified('签到甲')
     await claimStarter(a.token)
@@ -872,7 +872,7 @@ describe('灵宠：每日签到 / 灵充商店 / 个人仓库', () => {
     expect(Number(after2?.points)).toBe(before + 1000)
   })
 
-  it('灵充商店：默认有经验丹 / 复活卡，花积分买道具进仓库', async () => {
+  it('灵宠商店：默认有经验丹 / 复活卡，花积分买道具进仓库', async () => {
     const a = await registerVerified('商店甲')
     await claimStarter(a.token)
     const shop = await call('GET', '/pets/shop')
