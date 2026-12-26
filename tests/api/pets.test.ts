@@ -1076,6 +1076,35 @@ describe('管理员：代批其他成员的设备登录授权申请', () => {
   })
 })
 
+describe('灵宠：商店批量购买', () => {
+  it('一次买 3 个按单价×数量扣积分、库存加 3，超量/积分不足被拒', async () => {
+    const a = await registerVerified('商店批甲')
+    await claimStarter(a.token)
+    await setPoints(a.id, 1000)
+
+    const res = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 3 }, a.token)
+    expect(res.status).toBe(200)
+    expect(res.body.data.spent).toBe(300)
+    expect(res.body.data.count).toBe(3)
+
+    const pointsRow = await env.db
+      .prepare('SELECT points FROM user_stats WHERE user_id = ?')
+      .bind(a.id)
+      .first<{ points: number }>()
+    expect(Number(pointsRow?.points)).toBe(700)
+    const invRow = await env.db
+      .prepare('SELECT count FROM pet_inventory WHERE user_id = ? AND item_id = ?')
+      .bind(a.id, 'exp_pill')
+      .first<{ count: number }>()
+    expect(Number(invRow?.count)).toBe(3)
+
+    const over = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 100 }, a.token)
+    expect(over.status).toBe(400)
+    const poor = await call('POST', '/pets/shop/buy', { itemId: 'exp_pill', count: 50 }, a.token)
+    expect(poor.status).toBe(400)
+  })
+})
+
 describe('管理员：数值配置可调', () => {
   it('后台改签到积分和签到道具后，签到按新配置发放', async () => {
     const a = await registerVerified('配置签到甲')

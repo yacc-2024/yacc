@@ -251,3 +251,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - checkin 模型：`{points, items:[{itemId,count}]}`；getPetConfig 兼容旧 expPill/reviveCard → items；doPetCheckin 循环发各道具并返回 name
 - api.ts PetCheckin.reward 类型改 items；Pets.tsx toast 动态
 - pets 测试 62 条（新增改签到配置测试）
+
+**商店批量购买（2026-12-26）**
+
+- Shop.tsx：qty state(req per item) + −/＋ + 输入 + 最多买 N + 合计 + 购买 ×N；调用 api.petsBuy(id,n)
+- CSS .pet-shop-qty
+- 后端 shop/buy 原已支持 count（1~99）；测试 63 条

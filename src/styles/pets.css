@@ -1273,3 +1273,32 @@
   padding: 2px 8px;
   font-size: var(--fs-caption);
 }
+
+/* 灵宠商店：批量购买数量选择 */
+.pet-shop-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pet-shop-qty__btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.pet-shop-qty__btn:disabled {
+  opacity: 0.4;
+}
+.pet-shop-qty__input {
+  width: 48px;
+  min-height: 28px;
+  padding: 2px 4px;
+  text-align: center;
+  font-size: var(--fs-tag);
+}

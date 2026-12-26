@@ -20,6 +20,7 @@ export function PetShop() {
   const [me, setMe] = useState<PetMeData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [qty, setQty] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     if (mode !== 'online' || !account) return
@@ -70,17 +71,27 @@ export function PetShop() {
   const owned = (id: string) =>
     me.inventory.find((x) => x.itemId === id)?.count ?? 0
 
+  const qtyOf = (id: string) => {
+    const n = Math.floor(Number(qty[id] ?? 1) || 1)
+    return Math.max(1, Math.min(99, n))
+  }
+  const setQtyOf = (id: string, value: string) => setQty((q) => ({ ...q, [id]: value }))
+  const maxAffordable = (it: PetItemView) =>
+    Math.max(1, Math.min(99, Math.floor(me.points / Math.max(1, it.price))))
+
   const buy = async (it: PetItemView) => {
+    const n = qtyOf(it.id)
     const yes = await confirm({
-      title: `购买「${it.name}」？`,
-      message: `将消耗 ${it.price} 积分，购买 1 个「${it.name}」。`,
+      title: `购买「${it.name}」×${n}？`,
+      message: `将消耗 ${it.price * n} 积分，购买 ${n} 个「${it.name}」。`,
       confirmText: '购买',
     })
     if (!yes) return
     setBusy(it.id)
     try {
-      await api.petsBuy(it.id, 1)
-      toast(`已购买「${it.name}」×1`)
+      await api.petsBuy(it.id, n)
+      toast(`已购买「${it.name}」×${n}`)
+      setQty((q) => ({ ...q, [it.id]: '1' }))
       await load()
     } catch (err) {
       toast(err instanceof Error ? err.message : '购买失败', 'error')
@@ -138,15 +149,54 @@ export function PetShop() {
                   </span>
                 </span>
                 <span className="pet-shop-item__buy">
-                  <span className="pet-shop-item__price t-num">{it.price} 积分</span>
+                  <span className="pet-shop-item__price t-num">{it.price} 积分 / 个</span>
+                  <span className="pet-shop-qty">
+                    <button
+                      type="button"
+                      className="pet-shop-qty__btn"
+                      aria-label="减少数量"
+                      disabled={busy === it.id || qtyOf(it.id) <= 1}
+                      onClick={() => setQtyOf(it.id, String(qtyOf(it.id) - 1))}
+                    >
+                      −
+                    </button>
+                    <input
+                      className="input pet-shop-qty__input"
+                      type="number"
+                      min={1}
+                      max={99}
+                      aria-label={`购买「${it.name}」的数量`}
+                      value={qty[it.id] ?? '1'}
+                      onChange={(e) => setQtyOf(it.id, e.target.value)}
+                      onBlur={() => setQtyOf(it.id, String(qtyOf(it.id)))}
+                    />
+                    <button
+                      type="button"
+                      className="pet-shop-qty__btn"
+                      aria-label="增加数量"
+                      disabled={busy === it.id || qtyOf(it.id) >= 99}
+                      onClick={() => setQtyOf(it.id, String(qtyOf(it.id) + 1))}
+                    >
+                      ＋
+                    </button>
+                  </span>
+                  <button
+                    type="button"
+                    className="linklike"
+                    disabled={busy === it.id}
+                    onClick={() => setQtyOf(it.id, String(maxAffordable(it)))}
+                  >
+                    最多买 {maxAffordable(it)} 个
+                  </button>
                   <button
                     type="button"
                     className="btn btn--primary"
                     disabled={busy === it.id}
                     onClick={() => void buy(it)}
                   >
-                    {busy === it.id ? '购买中…' : '购买'}
+                    {busy === it.id ? '购买中…' : `购买 ×${qtyOf(it.id)}`}
                   </button>
+                  <span className="t-caption faint">合计 {it.price * qtyOf(it.id)} 积分</span>
                   <span className="pet-shop-item__owned">仓库已有：{owned(it.id)}</span>
                 </span>
               </div>
