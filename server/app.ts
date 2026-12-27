@@ -35,7 +35,7 @@ import {
   normaliseSpec,
   type IdSpec,
 } from './uid'
-import { ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetEnergyRules, ensurePetExpBoostV3, ensurePetGrowthRebalance, ensurePetItemsSeed, ensurePetSpeciesSeed, handlePetRoutes } from './pets'
+import { ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetEnergyRules, ensurePetExpBoostV3, ensurePetGrowthRebalance, ensurePetItemsSeed, ensurePetPityCountReset, ensurePetSpeciesSeed, handlePetRoutes } from './pets'
 
 export interface Env {
   db: DB
@@ -250,6 +250,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
         await ensurePetEnergyRules(db)
         await ensurePetGrowthRebalance(db)
         await ensurePetExpBoostV3(db)
+        await ensurePetPityCountReset(db)
         const repairMark = await db
           .prepare('SELECT value FROM settings WHERE key = ?')
           .bind(STARTUP_REPAIR_KEY)
@@ -389,6 +390,7 @@ function ensureSchema(db: DB, createSuper = true): Promise<void> {
       await ensurePetEnergyRules(db)
       await ensurePetGrowthRebalance(db)
       await ensurePetExpBoostV3(db)
+      await ensurePetPityCountReset(db)
       await ensureIdentityTitles(db)
       await db
         .prepare(

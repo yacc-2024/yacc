@@ -1189,3 +1189,13 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
   `每 100 抽必得典藏品质灵宠 · 已累计 N 抽（进度/100）`；若已达成待空位自动发会标出
 - 自选保底保留按钮（每 150 抽可自选），点击弹层；弹层从文字列表改成**带灵宠图片的卡片网格**（无图首字占位）
 - 首页：删掉 hero 和最新推荐中间的大灵宠卡片；灵宠系统移到顶栏右上角小图标入口（与公告铃铛并排，NavBar 新 actionClassName 多动作容器）
+
+## 45. 清空保底历史累计，从 0 重新记（2026-12-27）
+
+- 新设置 `pet_pity_count_since` = 清零时间点；`petPityTotalDraws` 只统计 `created_at >= 该时间` 的抽卡
+  - 旧 `pet_draws` 记录保留（首只资格、十连成本等还要用）
+  - 顺带修正：累计只统计 `kind IN ('single','ten')`，不再把 `starter` 免费领取算成 1 抽
+- 清空所有 `pet_pity_state`（random_claimed/select_claimed 归零）
+- 迁移 `ensurePetPityCountReset`（settings `pet_pity_count_reset_v1`，ensureSchema 调用，一次）：
+  设置 since = now → DELETE pet_pity_state → 写标记
+- 测试 pets API 79 → 80：历史抽卡不算、已领状态清零、重置后新抽卡从 0 累计

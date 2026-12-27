@@ -368,3 +368,9 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - Draw: remove claimPityRandom btn/fn；hint .pet-pity-hint under draw actions；self select card .pet-pity-pool with imageUrl
 - NavBar actionClassName; Home 顶栏 two icons (heart+pets, bell+news) ; remove .home-pet-entry block
 - pets tests 79
+
+**保底历史累计清零（2026-12-27）**
+
+- settings pet_pity_count_since 过滤 petPityTotalDraws（同时只统计 kind single/ten，排除 starter）
+- ensurePetPityCountReset migration: set since=now, delete pet_pity_state; pet_pity_count_reset_v1
+- pets 测试 80

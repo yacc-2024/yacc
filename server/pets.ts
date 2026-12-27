@@ -2048,12 +2048,23 @@ export async function ensurePetWeeklyTitles(db: DB): Promise<void> {
 /* ---------------- 抽卡保底 ---------------- */
 
 async function petPityTotalDraws(db: DB, userId: string): Promise<number> {
-  const row = await db
-    .prepare(
-      "SELECT COALESCE(SUM(CASE kind WHEN 'ten' THEN 10 ELSE 1 END), 0) AS n FROM pet_draws WHERE user_id = ?",
-    )
-    .bind(userId)
-    .first<{ n: number }>()
+  const sinceRow = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_pity_count_since'")
+    .first<{ value: string }>()
+  const since = sinceRow?.value ?? null
+  const row = since
+    ? await db
+        .prepare(
+          "SELECT COALESCE(SUM(CASE kind WHEN 'ten' THEN 10 ELSE 1 END), 0) AS n FROM pet_draws WHERE user_id = ? AND kind IN ('single', 'ten') AND created_at >= ?",
+        )
+        .bind(userId, since)
+        .first<{ n: number }>()
+    : await db
+        .prepare(
+          "SELECT COALESCE(SUM(CASE kind WHEN 'ten' THEN 10 ELSE 1 END), 0) AS n FROM pet_draws WHERE user_id = ? AND kind IN ('single', 'ten')",
+        )
+        .bind(userId)
+        .first<{ n: number }>()
   return Number(row?.n ?? 0)
 }
 
@@ -2183,6 +2194,27 @@ async function petPityView(
     },
     selectPool: pityPoolFor(cfg, speciesPool, 'select').map((sp) => speciesView(sp)),
   }
+}
+
+/** 2026-12-27：清空保底历史累计，所有玩家从 0 抽重新记（旧 pet_draws 保留） */
+export async function ensurePetPityCountReset(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_pity_count_reset_v1'")
+    .first<{ value: string }>()
+  if (mark?.value === '1') return
+  const now = nowIso()
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_pity_count_since', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(now)
+    .run()
+  await db.prepare('DELETE FROM pet_pity_state').run()
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_pity_count_reset_v1', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
 }
 
 export async function handlePetRoutes(input: PetRouteInput): Promise<Response | null> {

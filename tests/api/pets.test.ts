@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { createNodeDb, type DB } from '../../server/db'
 import { handleApi, type Env } from '../../server/app'
 import { PET_SPECIES_SEED } from '../../server/petSpeciesSeed'
-import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetGrowthRebalance, ensurePetWeeklyTitles, powerOf } from '../../server/pets'
+import { DEFAULT_PET_CONFIG, energyCostOf, ensurePetBalanceV2, ensurePetBalanceV3, ensurePetBalanceV4, ensurePetGrowthRebalance, ensurePetPityCountReset, ensurePetWeeklyTitles, powerOf } from '../../server/pets'
 import { existsSync } from 'node:fs'
 
 const nodeRequire = createRequire(import.meta.url)
@@ -1447,6 +1447,50 @@ describe('灵宠：抽卡保底', () => {
 
     const selAgain = await call('POST', '/pets/pity/claim-select', { speciesId: sp.id }, b.token)
     expect(selAgain.status).toBe(400)
+  })
+})
+
+describe('灵宠：保底累计清零', () => {
+  it('历史抽卡不算、已领状态清空；重置后新抽卡从 0 重新累计', async () => {
+    const a = await registerVerified('清零甲')
+    const addDraw = (iso: string) =>
+      env.db
+        .prepare(
+          "INSERT INTO pet_draws (id, user_id, batch_id, kind, rarity, cost, created_at) VALUES (?, ?, NULL, 'single', NULL, 0, ?)",
+        )
+        .bind(`reset-${Math.random().toString(36).slice(2)}`, a.id, iso)
+        .run()
+
+    // 重置前的老抽卡（beforeEach 的 ensureSchema 已设了现在的计数起点）
+    await addDraw(new Date(Date.now() - 60_000).toISOString())
+    let me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pity.totalDraws).toBe(0)
+
+    // 计入新抽卡
+    await new Promise((r) => setTimeout(r, 20))
+    await addDraw(new Date().toISOString())
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pity.totalDraws).toBe(1)
+
+    // 再触发一次重置：已领状态清空，累计归 0
+    await env.db
+      .prepare("INSERT OR REPLACE INTO pet_pity_state (user_id, random_claimed, select_claimed, updated_at) VALUES (?, 1, 1, ?)")
+      .bind(a.id, new Date().toISOString())
+      .run()
+    await env.db.prepare("DELETE FROM settings WHERE key = 'pet_pity_count_reset_v1'").run()
+    await new Promise((r) => setTimeout(r, 20))
+    await ensurePetPityCountReset(env.db)
+
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pity.totalDraws).toBe(0)
+    expect(me.body.data.pity.random.claimed).toBe(0)
+    expect(me.body.data.pity.select.claimed).toBe(0)
+
+    // 重置之后的新抽卡才从 0 重新累计
+    await new Promise((r) => setTimeout(r, 20))
+    await addDraw(new Date().toISOString())
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pity.totalDraws).toBe(1)
   })
 })
 
