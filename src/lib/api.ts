@@ -921,6 +921,8 @@ export interface PetPityView {
   random: PetPityTier
   select: PetPityTier
   selectPool: PetPitySpecies[]
+  /** 本次 /pets/me 自动发放的随机保底灵宠（只有刚触发时才有） */
+  autoGranted?: PetView[]
 }
 
 export interface PetMeData {

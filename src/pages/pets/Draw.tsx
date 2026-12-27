@@ -40,6 +40,13 @@ export function PetDraw() {
       const next = await api.petsMe()
       setData(next)
       setError(null)
+      if (next.pity?.autoGranted?.length) {
+        toast(
+          `随机保底自动发放：${next.pity.autoGranted
+            .map((p) => `「${p.name}」（${rarityLabel(p.rarity)}）`)
+            .join('、')}`,
+        )
+      }
       setBatch((prev) => {
         if (prev) return prev
         const pending = next.pendingBatches[0]
@@ -55,7 +62,7 @@ export function PetDraw() {
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败')
     }
-  }, [mode, account])
+  }, [mode, account, toast])
 
   useEffect(() => {
     void load()
@@ -204,19 +211,6 @@ export function PetDraw() {
     }
   }
 
-  const claimPityRandom = async () => {
-    setPityBusy(true)
-    try {
-      const res = await api.petsPityClaimRandom()
-      toast(`随机保底：抽到了「${res.pet.name}」（${rarityLabel(res.pet.rarity)}）`)
-      await load()
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '领取失败', 'error')
-    } finally {
-      setPityBusy(false)
-    }
-  }
-
   const claimPitySelect = async (speciesId: string) => {
     setPityBusy(true)
     try {
@@ -254,40 +248,17 @@ export function PetDraw() {
 
         {data.pity?.enabled ? (
           <div className="card pet-pity">
-            <p className="pet-pity__title">抽卡保底</p>
-            <p className="t-caption faint">累计已抽 {data.pity.totalDraws} 次</p>
+            <p className="pet-pity__title">自选保底</p>
+            <p className="t-caption faint">
+              每 {data.pity.select.every} 抽可自选一只{rarityLabel(data.pity.select.rarity)}品质灵宠
+              · 累计已抽 {data.pity.totalDraws} 次
+            </p>
             <div className="pet-pity__row">
               <span className="grow">
-                随机保底：每 {data.pity.random.every} 抽必得
-                {rarityLabel(data.pity.random.rarity)}
-                <span className="t-caption faint" style={{ display: 'block' }}>
-                  进度 {data.pity.random.progress}/{data.pity.random.every}
-                  {data.pity.random.available > 0
-                    ? ` · 可领取 ${data.pity.random.available} 次`
-                    : ` · 还差 ${data.pity.random.every - data.pity.random.progress} 抽`}
-                </span>
-              </span>
-              {data.pity.random.available > 0 ? (
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={pityBusy}
-                  onClick={() => void claimPityRandom()}
-                >
-                  领取随机保底（×{data.pity.random.available}）
-                </button>
-              ) : null}
-            </div>
-            <div className="pet-pity__row">
-              <span className="grow">
-                自选保底：每 {data.pity.select.every} 抽可自选
-                {rarityLabel(data.pity.select.rarity)}
-                <span className="t-caption faint" style={{ display: 'block' }}>
-                  进度 {data.pity.select.progress}/{data.pity.select.every}
-                  {data.pity.select.available > 0
-                    ? ` · 可领取 ${data.pity.select.available} 次`
-                    : ` · 还差 ${data.pity.select.every - data.pity.select.progress} 抽`}
-                </span>
+                进度 {data.pity.select.progress}/{data.pity.select.every}
+                {data.pity.select.available > 0
+                  ? ` · 可领取 ${data.pity.select.available} 次`
+                  : ` · 还差 ${data.pity.select.every - data.pity.select.progress} 抽`}
               </span>
               {data.pity.select.available > 0 ? (
                 <button
@@ -394,6 +365,20 @@ export function PetDraw() {
               </button>
             </div>
 
+            {data.pity?.enabled ? (
+              <p className="pet-pity-hint">
+                每 {data.pity.random.every} 抽必得{rarityLabel(data.pity.random.rarity)}品质灵宠
+                <span className="t-caption faint">
+                  {' '}
+                  · 已累计 {data.pity.totalDraws} 抽（{data.pity.random.progress}/
+                  {data.pity.random.every}）
+                  {data.pity.random.available > 0
+                    ? ' · 已达成，待小窝空位后自动发放'
+                    : ''}
+                </span>
+              </p>
+            ) : null}
+
             {data.starterClaimed && full ? (
               <p className="t-caption faint" style={{ marginTop: 10 }}>
                 小窝没有空位了，先回灵宠页解锁位置或放生一只。
@@ -442,20 +427,29 @@ export function PetDraw() {
         {data.pity.selectPool.length === 0 ? (
           <p className="t-caption faint">管理员还没有配置自选保底灵宠池。</p>
         ) : (
-          <div className="list">
+          <div className="pet-pity-pool">
             {data.pity.selectPool.map((sp) => (
               <button
                 key={sp.id}
                 type="button"
-                className="list__row"
+                className="pet-pity-pool__card"
                 disabled={pityBusy}
                 onClick={() => void claimPitySelect(sp.id)}
               >
-                <span className="grow" style={{ textAlign: 'left' }}>
-                  {sp.name}
-                  <span className="t-caption faint"> · {rarityLabel(sp.rarity ?? '')}</span>
-                </span>
-                <span className="t-caption">选择</span>
+                {sp.imageUrl ? (
+                  <img
+                    className="pet-pity-pool__art"
+                    src={sp.imageUrl}
+                    alt={sp.name}
+                    loading="lazy"
+                  />
+                ) : (
+                  <span className="pet-pity-pool__art pet-pity-pool__art--empty">
+                    {sp.name.slice(0, 1)}
+                  </span>
+                )}
+                <span className="pet-pity-pool__name">{sp.name}</span>
+                <span className="t-caption faint">{rarityLabel(sp.rarity ?? '')}</span>
               </button>
             ))}
           </div>

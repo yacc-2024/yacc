@@ -23,6 +23,11 @@ export function Pets() {
         const parts = (r.items ?? []).map((it) => `${it.name}×${it.count}`).join(' · ')
         toast(`每日签到：+${r.points} 积分${parts ? ` · ${parts}` : ''}`)
       }
+      if (next.pity?.autoGranted?.length) {
+        toast(
+          `随机保底自动发放：${next.pity.autoGranted.map((p) => `「${p.name}」`).join('、')}`,
+        )
+      }
       setData(next)
       setError(null)
     } catch (err) {

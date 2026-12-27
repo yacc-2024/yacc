@@ -1425,18 +1425,19 @@ describe('灵宠：抽卡保底', () => {
     await addDraws(a.id, 3)
     const me = await call('GET', '/pets/me', undefined, a.token)
     expect(me.body.data.pity.totalDraws).toBe(3)
-    expect(me.body.data.pity.random.available).toBe(1)
+    // 随机保底到达阈值自动发到小窝，不再需要手动领取
+    expect(me.body.data.pity.autoGranted.length).toBe(1)
+    expect(me.body.data.pity.autoGranted[0].species.id).toBe(sp.id)
+    expect(me.body.data.pets.some((p: any) => p.species.id === sp.id)).toBe(true)
+    expect(me.body.data.pity.random.available).toBe(0)
     expect(me.body.data.pity.select.available).toBe(1)
     expect(me.body.data.pity.selectPool.some((x: any) => x.id === sp.id)).toBe(true)
-
-    const randomClaim = await call('POST', '/pets/pity/claim-random', {}, a.token)
-    expect(randomClaim.status).toBe(200)
-    expect(randomClaim.body.data.pet.species.id).toBe(sp.id)
-    expect(randomClaim.body.data.pity.random.available).toBe(0)
 
     const randomAgain = await call('POST', '/pets/pity/claim-random', {}, a.token)
     expect(randomAgain.status).toBe(400)
 
+    // 把随机阈值调大，避免乙的随机保底自动发出来占掉小窝（只测自选）
+    await call('POST', '/admin/pets/config', { config: { pity: { randomEvery: 999 } } }, admin)
     const b = await registerVerified('保底乙')
     await addDraws(b.id, 3)
     const selClaim = await call('POST', '/pets/pity/claim-select', { speciesId: sp.id }, b.token)

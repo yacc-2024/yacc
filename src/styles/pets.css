@@ -1589,3 +1589,66 @@
   gap: 4px;
   font-size: var(--fs-caption);
 }
+
+/* 抽卡保底文字提示（单抽/十连按钮下方） */
+.pet-pity-hint {
+  margin-top: 8px;
+  font-size: var(--fs-caption);
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* 自选保底：带图片的灵宠卡片网格 */
+.pet-pity-pool {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+.pet-pity-pool__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  cursor: pointer;
+}
+.pet-pity-pool__card:disabled {
+  opacity: 0.5;
+}
+.pet-pity-pool__art {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.pet-pity-pool__art--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--control-bg);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.pet-pity-pool__name {
+  font-weight: 700;
+  font-size: var(--fs-caption);
+  text-align: center;
+  word-break: break-all;
+}
+
+/* 首页顶栏：灵宠系统入口移到右上角，不占正文中间 */
+.nav__action.home-nav-actions {
+  display: flex;
+  align-items: center;
+  width: auto;
+  gap: 0;
+}
+.home-nav-actions .nav__action {
+  margin-right: 0;
+}

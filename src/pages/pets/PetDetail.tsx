@@ -41,12 +41,17 @@ export function PetDetail() {
     if (mode !== 'online' || !account) return
     try {
       const next = await api.petsMe()
+      if (next.pity?.autoGranted?.length) {
+        toast(
+          `随机保底自动发放：${next.pity.autoGranted.map((p) => `「${p.name}」`).join('、')}`,
+        )
+      }
       setData(next)
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载失败')
     }
-  }, [mode, account])
+  }, [mode, account, toast])
 
   useEffect(() => {
     void load()

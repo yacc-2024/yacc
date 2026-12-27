@@ -96,11 +96,13 @@ interface NavBarProps {
   large?: boolean
   sub?: string
   action?: ReactNode
+  /** 顶部 action 容器额外 class（多个动作按钮时用） */
+  actionClassName?: string
   /** 桌面端左侧已经有品牌字标时，不再重复显示大标题 */
   brand?: boolean
 }
 
-export function NavBar({ title, back, large, sub, action, brand }: NavBarProps) {
+export function NavBar({ title, back, large, sub, action, actionClassName, brand }: NavBarProps) {
   const navigate = useNavigate()
   // 大标题：滚动 0–64px 之间连续收缩；二级页直接按已收缩处理
   const progress = useScrollProgress(large ? 48 : 1)
@@ -129,7 +131,11 @@ export function NavBar({ title, back, large, sub, action, brand }: NavBarProps) 
         ) : null}
         {!large ? <h1 className="nav__inline">{title}</h1> : null}
         <div className="grow" />
-        {action ? <div className="nav__action">{action}</div> : null}
+        {action ? (
+          <div className={`nav__action${actionClassName ? ` ${actionClassName}` : ''}`}>
+            {action}
+          </div>
+        ) : null}
       </div>
       {large ? (
         <>

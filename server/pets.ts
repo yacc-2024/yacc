@@ -2098,6 +2098,55 @@ function rollSpecForPity(cfg: PetConfig, species: PetSpeciesRow, rarity: PetRari
   }
 }
 
+/** 随机保底自动发放：累计抽数达到每 N 抽就送随机品质灵宠（小窝满/有十连未选时暂缓） */
+async function autoClaimRandomPity(
+  db: DB,
+  userId: string,
+  cfg: PetConfig,
+  speciesPool: PetSpeciesRow[],
+): Promise<PetRow[]> {
+  if (!cfg.pity?.enabled) return []
+  const total = await petPityTotalDraws(db, userId)
+  const every = Math.max(1, Math.floor(Number(cfg.pity.randomEvery) || 100))
+  const st = await db
+    .prepare('SELECT random_claimed FROM pet_pity_state WHERE user_id = ?')
+    .bind(userId)
+    .first<{ random_claimed: number }>()
+  let avail = Math.floor(total / every) - Number(st?.random_claimed ?? 0)
+  if (avail <= 0) return []
+
+  // 十连还没选完先不发，避免自动奖励占掉小窝导致从十连里选不了
+  const pending = await db
+    .prepare("SELECT 1 AS x FROM pet_batches WHERE user_id = ? AND status = 'pending' LIMIT 1")
+    .bind(userId)
+    .first<{ x: number }>()
+  if (pending) return []
+
+  const pool = pityPoolFor(cfg, speciesPool, 'random')
+  if (pool.length === 0) return []
+
+  let owned = await countPets(db, userId)
+  const slots = await slotsFor(db, userId)
+  const granted: PetRow[] = []
+  const rarity = pityRarityFor(cfg, 'random')
+  while (avail > 0 && owned < slots) {
+    const species = pool[randomInt(0, pool.length - 1)]
+    const pet = await insertPet(db, userId, rollSpecForPity(cfg, species, rarity), cfg)
+    granted.push(pet)
+    owned += 1
+    avail -= 1
+  }
+  if (granted.length === 0) return granted
+  await db
+    .prepare(
+      `INSERT INTO pet_pity_state (user_id, random_claimed, select_claimed, updated_at) VALUES (?, ?, 0, ?)
+       ON CONFLICT(user_id) DO UPDATE SET random_claimed = random_claimed + excluded.random_claimed, updated_at = excluded.updated_at`,
+    )
+    .bind(userId, granted.length, nowIso())
+    .run()
+  return granted
+}
+
 async function petPityView(
   db: DB,
   userId: string,
@@ -2393,8 +2442,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       }
     })
 
+    const autoPityPets = await autoClaimRandomPity(db, me.id, cfg, speciesPool)
+
     return ok({
-      pets: pets.map((p) => petView(p, cfg, spMap)),
+      pets: [...pets, ...autoPityPets].map((p) => petView(p, cfg, spMap)),
       room: room
         ? { open: true, slotsUnlocked: Number(room.slots_unlocked), openedAt: room.opened_at }
         : { open: false, slotsUnlocked: 1, openedAt: null },
@@ -2407,7 +2458,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       checkin,
       inventory,
       quizzes,
-      pity: await petPityView(db, me.id, cfg, speciesPool),
+      pity: {
+        ...(await petPityView(db, me.id, cfg, speciesPool)),
+        autoGranted: autoPityPets.map((p) => petView(p, cfg, spMap)),
+      },
     })
   }
 

@@ -361,3 +361,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - earlyExpBoost 3 + ensurePetExpBoostV3 migration
 - pity config/state table/endpoints (/pets/pity/claim-random, claim-select), /pets/me pity, Draw pity card + sheet, admin PityEditor + SpeciesPoolPicker; api types
 - docs/pet-gacha-pool-plan.md; pets tests 79
+
+**保底交互 + 首页入口（2026-12-27）**
+
+- autoClaimRandomPity in /pets/me -> pity.autoGranted；pets list includes autoPityPets；toasts in Draw/Pets/PetDetail
+- Draw: remove claimPityRandom btn/fn；hint .pet-pity-hint under draw actions；self select card .pet-pity-pool with imageUrl
+- NavBar actionClassName; Home 顶栏 two icons (heart+pets, bell+news) ; remove .home-pet-entry block
+- pets tests 79
