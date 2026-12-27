@@ -97,6 +97,8 @@ export function PetDetail() {
   const energyMax = pet.energyMax ?? 0
   const energyPct = energyMax > 0 ? Math.min(100, (energy / energyMax) * 100) : 0
   const firstBattle = data.quests.find((q) => q.key === 'first_battle')
+  const reviveCount =
+    (data.inventory ?? []).find((x) => x.itemId === 'revive_card')?.count ?? 0
 
   const runAction = async (kind: 'meditate' | 'train' | 'explore') => {
     if (!pet) return
@@ -147,6 +149,20 @@ export function PetDetail() {
       toast(err instanceof Error ? err.message : '作答失败', 'error')
     } finally {
       setAnswering(false)
+    }
+  }
+
+  const revivePet = async () => {
+    if (!pet) return
+    setBusy(true)
+    try {
+      await api.petsUseItem(pet.id, 'revive_card')
+      toast(`「${pet.name}」已用复活卡复活`)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '复活失败', 'error')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -237,7 +253,28 @@ export function PetDetail() {
         {pet.status === 'dead' ? (
           <div className="card pet-dead">
             <p className="pet-dead__title">这只灵宠已经死亡</p>
-            <p className="t-caption faint">它不会消失，等「复活丹」做好之后可以复活。</p>
+            <p className="t-caption faint">
+              它不会消失。使用「复活卡」可以立刻复活它。
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+              {reviveCount > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={busy}
+                  onClick={() => void revivePet()}
+                >
+                  使用复活卡复活（剩 {reviveCount} 张）
+                </button>
+              ) : (
+                <Link to="/pets/shop" className="btn btn--primary">
+                  去灵宠商店买复活卡
+                </Link>
+              )}
+              <Link to="/pets/inventory" className="btn btn--ghost">
+                我的仓库
+              </Link>
+            </div>
           </div>
         ) : null}
 

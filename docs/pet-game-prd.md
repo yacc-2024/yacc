@@ -1144,3 +1144,39 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - `/admin/pet-species` POST 校验（非法 400）、保存；更新时未传 gender 保留旧值；`speciesView` 返回 gender
 - 抽卡 `rollSpec`：品种 gender 是合法值（female/male/neutral）时 **固定使用**；否则仍随机 female/male/neutral
 - 测试 pets API 76 → 77：设雌→抽到雌；改中性→新抽中性；清空→null；非法 400
+
+## 43. 图鉴排序/灰罩、死亡复活提示、随机事件防重复、经验加速、抽卡保底（2026-12-27）
+
+### 图鉴
+- 「全部」时已拥有的排最前（客户端稳定排序 owned 优先）
+- 未拥有：图片灰度 + 半透明（`.pet-codex-card:not(.pet-codex-card--owned)`），已拥有正常色
+
+### 死亡提示
+- 灵宠详情页死亡块：提示「使用复活卡可以立刻复活它」；
+  有复活卡（inventory revive_card）→ 「使用复活卡复活（剩 N 张）」按钮；没有 → 「去灵宠商店买复活卡」
+- 战报页：attacker pet 死亡时提示 + 「去灵宠详情用复活卡复活」链接
+
+### 随机事件防重复
+- config `randomEvents.cooldownMinutes` 默认 720（12h）
+- 新表 `pet_event_log(id, pet_id, user_id, event_id, created_at)`
+- 选择随机事件前过滤：该 pet 在 cooldown 内已触发过的 event_id 不再参与抽选；候选为空则不触发
+- 触发后写 log（quiz 和 effect 都写）；后台随机事件编辑新增「冷却分钟」数值
+- 测试：chance=1 只有一个事件 → 第1次生效，紧接着另一次行动 event null
+
+### 经验加速
+- `level.earlyExpBoost` 1.5 → **3**（前期额外经验最高 4 倍，100级线性回落到1倍）
+- 迁移 `ensurePetExpBoostV3`（settings `pet_exp_boost_v3`，不会降低管理员设得更高的值）
+- 模拟：一天把 100+288 精力用满 ≈38 次行动，从 1 级到 **13 级**（原来 9 级）；后期靠 level^0.85 放缓
+
+### 抽卡保底
+- config `pity`: `enabled, randomEvery, randomRarity, randomSpeciesIds[], selectEvery, selectRarity, selectSpeciesIds[]`
+  - 默认 每 100 抽随机典藏；每 150 抽自选典藏；pool 为空=该品质全部品种
+- 累计抽数 = `pet_draws` 的 SUM(kind ten→10, single→1)；领取状态 `pet_pity_state(user_id, random_claimed, select_claimed)`
+- `/pets/me` 加 `pity: {enabled,totalDraws,random:{every,rarity,available,claimed,progress},select:{...},selectPool:[species views]}`
+- 新接口 `POST /pets/pity/claim-random`（随机池随机一只）、`POST /pets/pity/claim-select {speciesId}`（自选池挑一只）
+  - 校验可用次数/槽位；领取直接入窝，不扣积分、不计抽数；返回 pet + pity
+  - 保底宠按对应品质 roll 四维；品种 gender 若设了沿用
+- 抽卡页保底卡：累计抽数、两种保底进度/还差多少、可领次数、领取按钮、自选保底弹层选池内灵宠
+- 后台抽卡保底编辑：开关、随机/自选每多少抽、品质、可选品种池（可搜索复选，多选，空=该品质全部）
+- 后续奖池系列规划：`docs/pet-gacha-pool-plan.md`
+- SCHEMA_VERSION → `2026-12-27a`；测试 pets API 77 → 79（保底、事件冷却）

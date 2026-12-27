@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
-import { NavBar, EmptyState, useConfirm } from '../../components/ui'
+import { NavBar, EmptyState, Sheet, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
 import { api, type PetMeData, type PetView } from '../../lib/api'
 import {
@@ -31,6 +31,8 @@ export function PetDraw() {
   } | null>(null)
   const [singleResult, setSingleResult] = useState<PetView | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pityBusy, setPityBusy] = useState(false)
+  const [selectOpen, setSelectOpen] = useState(false)
 
   const load = useCallback(async () => {
     if (mode !== 'online' || !account) return
@@ -202,6 +204,33 @@ export function PetDraw() {
     }
   }
 
+  const claimPityRandom = async () => {
+    setPityBusy(true)
+    try {
+      const res = await api.petsPityClaimRandom()
+      toast(`随机保底：抽到了「${res.pet.name}」（${rarityLabel(res.pet.rarity)}）`)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '领取失败', 'error')
+    } finally {
+      setPityBusy(false)
+    }
+  }
+
+  const claimPitySelect = async (speciesId: string) => {
+    setPityBusy(true)
+    try {
+      const res = await api.petsPityClaimSelect(speciesId)
+      toast(`自选保底：获得了「${res.pet.name}」`)
+      setSelectOpen(false)
+      await load()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '领取失败', 'error')
+    } finally {
+      setPityBusy(false)
+    }
+  }
+
   return (
     <>
       <NavBar title="抽取灵宠" back />
@@ -222,6 +251,57 @@ export function PetDraw() {
         <p className="t-caption faint" style={{ marginTop: 6 }}>
           积分不够？<Link to="/store" className="linklike">去积分商城用会员积分兑换</Link>
         </p>
+
+        {data.pity?.enabled ? (
+          <div className="card pet-pity">
+            <p className="pet-pity__title">抽卡保底</p>
+            <p className="t-caption faint">累计已抽 {data.pity.totalDraws} 次</p>
+            <div className="pet-pity__row">
+              <span className="grow">
+                随机保底：每 {data.pity.random.every} 抽必得
+                {rarityLabel(data.pity.random.rarity)}
+                <span className="t-caption faint" style={{ display: 'block' }}>
+                  进度 {data.pity.random.progress}/{data.pity.random.every}
+                  {data.pity.random.available > 0
+                    ? ` · 可领取 ${data.pity.random.available} 次`
+                    : ` · 还差 ${data.pity.random.every - data.pity.random.progress} 抽`}
+                </span>
+              </span>
+              {data.pity.random.available > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={pityBusy}
+                  onClick={() => void claimPityRandom()}
+                >
+                  领取随机保底（×{data.pity.random.available}）
+                </button>
+              ) : null}
+            </div>
+            <div className="pet-pity__row">
+              <span className="grow">
+                自选保底：每 {data.pity.select.every} 抽可自选
+                {rarityLabel(data.pity.select.rarity)}
+                <span className="t-caption faint" style={{ display: 'block' }}>
+                  进度 {data.pity.select.progress}/{data.pity.select.every}
+                  {data.pity.select.available > 0
+                    ? ` · 可领取 ${data.pity.select.available} 次`
+                    : ` · 还差 ${data.pity.select.every - data.pity.select.progress} 抽`}
+                </span>
+              </span>
+              {data.pity.select.available > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={pityBusy}
+                  onClick={() => setSelectOpen(true)}
+                >
+                  自选保底
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {!data.starterClaimed ? (
           <div className="card pet-welcome">
@@ -348,6 +428,39 @@ export function PetDraw() {
             : '十连不设保底。'}
         </p>
       </div>
+
+      <Sheet
+        open={selectOpen}
+        title="自选保底 · 选择一只灵宠"
+        onClose={() => setSelectOpen(false)}
+        footer={
+          <button type="button" className="btn btn--ghost" onClick={() => setSelectOpen(false)}>
+            关闭
+          </button>
+        }
+      >
+        {data.pity.selectPool.length === 0 ? (
+          <p className="t-caption faint">管理员还没有配置自选保底灵宠池。</p>
+        ) : (
+          <div className="list">
+            {data.pity.selectPool.map((sp) => (
+              <button
+                key={sp.id}
+                type="button"
+                className="list__row"
+                disabled={pityBusy}
+                onClick={() => void claimPitySelect(sp.id)}
+              >
+                <span className="grow" style={{ textAlign: 'left' }}>
+                  {sp.name}
+                  <span className="t-caption faint"> · {rarityLabel(sp.rarity ?? '')}</span>
+                </span>
+                <span className="t-caption">选择</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Sheet>
     </>
   )
 }

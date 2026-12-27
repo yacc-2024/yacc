@@ -747,6 +747,7 @@ export function PetsAdmin() {
               configText={configText}
               onChange={setConfigText}
               items={items}
+              species={species}
               saving={saving}
               loading={loading}
               onSave={() => void save()}

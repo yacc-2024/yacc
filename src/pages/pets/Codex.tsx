@@ -76,7 +76,9 @@ export function PetCodex() {
     if (q && !`${it.name} ${it.description}`.toLowerCase().includes(q)) return false
     return true
   })
-  const visible = filtered.slice(0, limit)
+  // 「全部」时已拥有的排在前面；筛选/搜索不影响
+  const sorted = [...filtered].sort((a, b) => Number(b.owned) - Number(a.owned))
+  const visible = sorted.slice(0, limit)
   const pct = data.total > 0 ? Math.min(100, (data.collected / data.total) * 100) : 0
 
   return (

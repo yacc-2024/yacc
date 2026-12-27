@@ -1380,6 +1380,116 @@ describe('灵宠：清心涤尘丹', () => {
   })
 })
 
+describe('灵宠：抽卡保底', () => {
+  it('累计抽数达到阈值：可领随机保底 / 自选保底，领取后次数扣减', async () => {
+    const admin = await getAdmin()
+    const created = await call(
+      'POST',
+      '/admin/pet-species',
+      { name: '保底神兽', rarity: 'collection' },
+      admin,
+    )
+    const sp = created.body.data.species
+    const cfg = await call(
+      'POST',
+      '/admin/pets/config',
+      {
+        config: {
+          pity: {
+            enabled: true,
+            randomEvery: 2,
+            randomRarity: 'collection',
+            randomSpeciesIds: [sp.id],
+            selectEvery: 3,
+            selectRarity: 'collection',
+            selectSpeciesIds: [sp.id],
+          },
+        },
+      },
+      admin,
+    )
+    expect(cfg.status).toBe(200)
+
+    const addDraws = async (userId: string, n: number) => {
+      for (let i = 0; i < n; i += 1) {
+        await env.db
+          .prepare(
+            "INSERT INTO pet_draws (id, user_id, batch_id, kind, rarity, cost, created_at) VALUES (?, ?, NULL, 'single', NULL, 0, ?)",
+          )
+          .bind(`drawtest-${userId}-${i}`, userId, new Date().toISOString())
+          .run()
+      }
+    }
+
+    const a = await registerVerified('保底甲')
+    await addDraws(a.id, 3)
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pity.totalDraws).toBe(3)
+    expect(me.body.data.pity.random.available).toBe(1)
+    expect(me.body.data.pity.select.available).toBe(1)
+    expect(me.body.data.pity.selectPool.some((x: any) => x.id === sp.id)).toBe(true)
+
+    const randomClaim = await call('POST', '/pets/pity/claim-random', {}, a.token)
+    expect(randomClaim.status).toBe(200)
+    expect(randomClaim.body.data.pet.species.id).toBe(sp.id)
+    expect(randomClaim.body.data.pity.random.available).toBe(0)
+
+    const randomAgain = await call('POST', '/pets/pity/claim-random', {}, a.token)
+    expect(randomAgain.status).toBe(400)
+
+    const b = await registerVerified('保底乙')
+    await addDraws(b.id, 3)
+    const selClaim = await call('POST', '/pets/pity/claim-select', { speciesId: sp.id }, b.token)
+    expect(selClaim.status).toBe(200)
+    expect(selClaim.body.data.pet.species.id).toBe(sp.id)
+    expect(selClaim.body.data.pity.select.available).toBe(0)
+
+    const selAgain = await call('POST', '/pets/pity/claim-select', { speciesId: sp.id }, b.token)
+    expect(selAgain.status).toBe(400)
+  })
+})
+
+describe('灵宠：随机事件防重复', () => {
+  it('同一灵宠 12h 内不重复触发同一事件；其它事件仍可出', async () => {
+    const admin = await getAdmin()
+    await call(
+      'POST',
+      '/admin/pets/config',
+      {
+        config: {
+          randomEvents: {
+            chance: 1,
+            cooldownMinutes: 720,
+            events: [
+              {
+                id: 'ev_buff_cd',
+                name: '冷却测试',
+                kind: 'buff',
+                weight: 1,
+                text: '测试',
+                options: [],
+                answer: 0,
+                outcome: { name: '冷却测试', expMul: 1.2, minutes: 60 },
+              },
+            ],
+          },
+        },
+      },
+      admin,
+    )
+    const a = await registerVerified('冷却甲')
+    const pet = await claimStarter(a.token)
+
+    const first = await call('POST', `/pets/${pet.id}/action`, { kind: 'meditate' }, a.token)
+    expect(first.status).toBe(200)
+    expect(first.body.data.event?.type).toBe('effect')
+
+    const second = await call('POST', `/pets/${pet.id}/action`, { kind: 'train' }, a.token)
+    expect(second.status).toBe(200)
+    expect(second.body.data.event).toBeNull()
+  })
+})
+
 describe('灵宠：同周重新发放天榜称号', () => {
   it('按新榜单重发：旧称号/展示/铭牌被清掉，新称号按新名次发', async () => {
     const a = await registerVerified('重发甲')

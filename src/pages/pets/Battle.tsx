@@ -89,6 +89,16 @@ export function PetBattle() {
           </div>
         ) : null}
 
+        {battle.attacker.pet && battle.attacker.pet.status === 'dead' ? (
+          <div className="card pet-dead" style={{ marginTop: 10 }}>
+            <p className="pet-dead__title">你的灵宠在战斗中死亡了</p>
+            <p className="t-caption faint">使用「复活卡」可以让它复活，灵宠不会消失。</p>
+            <Link to={`/pets/${battle.attacker.pet.id}`} className="btn btn--primary" style={{ marginTop: 8 }}>
+              去灵宠详情用复活卡复活
+            </Link>
+          </div>
+        ) : null}
+
         <p className="t-caption faint" style={{ marginTop: 10 }}>
           {formatDateTime(battle.createdAt)} · 共 {battle.log.rounds.length} 回合
           {battle.log.rounds.length >= battle.log.maxRounds ? '（到上限按剩余血量判）' : ''}

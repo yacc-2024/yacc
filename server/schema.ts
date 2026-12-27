@@ -776,4 +776,21 @@ CREATE TABLE IF NOT EXISTS pet_item_purchases (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (user_id, item_id)
 );
+
+-- 随机事件触发记录（同一灵宠重复事件冷却用）
+CREATE TABLE IF NOT EXISTS pet_event_log (
+  id TEXT PRIMARY KEY,
+  pet_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 抽卡保底已领取次数（累计抽数来自 pet_draws）
+CREATE TABLE IF NOT EXISTS pet_pity_state (
+  user_id TEXT PRIMARY KEY,
+  random_claimed INTEGER NOT NULL DEFAULT 0,
+  select_claimed INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
 `

@@ -898,6 +898,31 @@ export interface PetPersonalBoardItem {
   petCount: number
 }
 
+export interface PetPityTier {
+  every: number
+  rarity: string
+  available: number
+  claimed: number
+  progress: number
+}
+
+export interface PetPitySpecies {
+  id: string
+  name: string
+  description: string
+  rarity: string | null
+  imageUrl: string | null
+  gender?: string | null
+}
+
+export interface PetPityView {
+  enabled: boolean
+  totalDraws: number
+  random: PetPityTier
+  select: PetPityTier
+  selectPool: PetPitySpecies[]
+}
+
 export interface PetMeData {
   pets: PetView[]
   room: { open: boolean; slotsUnlocked: number; openedAt: string | null }
@@ -914,6 +939,7 @@ export interface PetMeData {
   checkin: PetCheckin | null
   inventory: PetInventoryItem[]
   quizzes: PetQuiz[]
+  pity: PetPityView
   config: {
     gacha: {
       singleCost: number
@@ -1936,6 +1962,18 @@ export const api = {
     call<{ pet: PetView }>('/pets/draw/choose', {
       method: 'POST',
       body: { batchId, index },
+    }),
+
+  petsPityClaimRandom: () =>
+    call<{ pet: PetView; pity: PetPityView }>('/pets/pity/claim-random', {
+      method: 'POST',
+      body: {},
+    }),
+
+  petsPityClaimSelect: (speciesId: string) =>
+    call<{ pet: PetView; pity: PetPityView }>('/pets/pity/claim-select', {
+      method: 'POST',
+      body: { speciesId },
     }),
 
   petsAction: (id: string, kind: 'meditate' | 'train' | 'explore') =>

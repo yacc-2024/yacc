@@ -70,6 +70,15 @@ export interface PetConfig {
     /** 十连全部放弃时返还的比例（0.1 = 10%） */
     tenAbandonRefundRate: number
   }
+  pity: {
+    enabled: boolean
+    randomEvery: number
+    randomRarity: PetRarity
+    randomSpeciesIds: string[]
+    selectEvery: number
+    selectRarity: PetRarity
+    selectSpeciesIds: string[]
+  }
   level: {
     expPerLevel: number
     caps: Record<PetRarity, number>
@@ -126,7 +135,7 @@ export interface PetConfig {
   /** 每日签到奖励：积分 + 任意道具（itemId + 数量） */
   checkin: { points: number; items: Array<{ itemId: string; count: number }> }
   /** 行动随机事件（冥想/修炼/探险都可能触发） */
-  randomEvents: { chance: number; events: PetRandomEventDef[] }
+  randomEvents: { chance: number; cooldownMinutes: number; events: PetRandomEventDef[] }
   quests: Array<{ key: string; exp: number; need?: number }>
   naming: { maxLength: number }
 }
@@ -147,12 +156,21 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
     tenPity: 'epic',
     tenAbandonRefundRate: 0.1,
   },
+  pity: {
+    enabled: true,
+    randomEvery: 100,
+    randomRarity: 'collection',
+    randomSpeciesIds: [],
+    selectEvery: 150,
+    selectRarity: 'collection',
+    selectSpeciesIds: [],
+  },
   level: {
     expPerLevel: 100,
     caps: { common: 150, rare: 280, epic: 520, legend: 1314, collection: 0 },
     growthRate: 0.03,
     roomOpenLevel: 10,
-    earlyExpBoost: 1.5,
+    earlyExpBoost: 3,
     earlyExpBoostMaxLevel: 100,
     expLevelExponent: 0.85,
   },
@@ -209,6 +227,7 @@ export const DEFAULT_PET_CONFIG: PetConfig = {
   },
   randomEvents: {
     chance: 0.12,
+    cooldownMinutes: 720,
     events: [
       {
         id: 'quiz_dao',
@@ -1787,6 +1806,29 @@ export async function ensurePetGrowthRebalance(db: DB): Promise<void> {
     .run()
 }
 
+/* ---------------- 前期经验加成提高（2026-12-27：1.5 → 3） ---------------- */
+
+export async function ensurePetExpBoostV3(db: DB): Promise<void> {
+  const mark = await db
+    .prepare("SELECT value FROM settings WHERE key = 'pet_exp_boost_v3'")
+    .first<{ value: string }>()
+  if (mark?.value === '1') return
+  const cfg = await getPetConfig(db)
+  const target = Math.max(
+    Number(cfg.level.earlyExpBoost) || 0,
+    DEFAULT_PET_CONFIG.level.earlyExpBoost,
+  )
+  if (target !== cfg.level.earlyExpBoost) {
+    cfg.level.earlyExpBoost = target
+    await savePetConfig(db, cfg)
+  }
+  await db
+    .prepare(
+      "INSERT INTO settings (key, value) VALUES ('pet_exp_boost_v3', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .run()
+}
+
 /* ---------------- 配置校验（后台保存时） ---------------- */
 
 function validatePetConfig(cfg: PetConfig): string | null {
@@ -2000,6 +2042,97 @@ export async function ensurePetWeeklyTitles(db: DB): Promise<void> {
       )
       .bind(JSON.stringify(titles), JSON.stringify(shown), JSON.stringify(styles), JSON.stringify(exp), row.owner_id)
       .run()
+  }
+}
+
+/* ---------------- 抽卡保底 ---------------- */
+
+async function petPityTotalDraws(db: DB, userId: string): Promise<number> {
+  const row = await db
+    .prepare(
+      "SELECT COALESCE(SUM(CASE kind WHEN 'ten' THEN 10 ELSE 1 END), 0) AS n FROM pet_draws WHERE user_id = ?",
+    )
+    .bind(userId)
+    .first<{ n: number }>()
+  return Number(row?.n ?? 0)
+}
+
+function pityPoolFor(
+  cfg: PetConfig,
+  speciesPool: PetSpeciesRow[],
+  which: 'random' | 'select',
+): PetSpeciesRow[] {
+  const ids =
+    which === 'random' ? cfg.pity.randomSpeciesIds : cfg.pity.selectSpeciesIds
+  if (Array.isArray(ids) && ids.length > 0) {
+    const set = new Set(ids)
+    return speciesPool.filter((s) => set.has(s.id))
+  }
+  const rarity = which === 'random' ? cfg.pity.randomRarity : cfg.pity.selectRarity
+  return speciesPool.filter((s) => s.rarity === rarity)
+}
+
+function pityRarityFor(cfg: PetConfig, which: 'random' | 'select'): PetRarity {
+  const raw = which === 'random' ? cfg.pity.randomRarity : cfg.pity.selectRarity
+  return (RARITIES as string[]).includes(String(raw)) ? (raw as PetRarity) : 'collection'
+}
+
+function rollSpecForPity(cfg: PetConfig, species: PetSpeciesRow, rarity: PetRarity): PetSpec {
+  const range = cfg.stats.initialRanges[rarity]
+  const element = ELEMENTS[randomInt(0, ELEMENTS.length - 1)]
+  const validGender =
+    species.gender === 'female' || species.gender === 'male' || species.gender === 'neutral'
+  const gender = validGender
+    ? species.gender!
+    : (['female', 'male', 'neutral'] as const)[randomInt(0, 2)]
+  return {
+    name: species.name,
+    gender,
+    element,
+    rarity,
+    atk: randomInt(range.atk[0], range.atk[1]),
+    def: randomInt(range.def[0], range.def[1]),
+    hp: randomInt(range.hp[0], range.hp[1]),
+    intel: randomInt(range.intel[0], range.intel[1]),
+    speciesId: species.id,
+  }
+}
+
+async function petPityView(
+  db: DB,
+  userId: string,
+  cfg: PetConfig,
+  speciesPool: PetSpeciesRow[],
+) {
+  const total = await petPityTotalDraws(db, userId)
+  const st = await db
+    .prepare('SELECT random_claimed, select_claimed FROM pet_pity_state WHERE user_id = ?')
+    .bind(userId)
+    .first<{ random_claimed: number; select_claimed: number }>()
+  const randomEvery = Math.max(1, Math.floor(Number(cfg.pity.randomEvery) || 100))
+  const selectEvery = Math.max(1, Math.floor(Number(cfg.pity.selectEvery) || 150))
+  const randomClaimed = Number(st?.random_claimed ?? 0)
+  const selectClaimed = Number(st?.select_claimed ?? 0)
+  const randomAvailable = Math.max(0, Math.floor(total / randomEvery) - randomClaimed)
+  const selectAvailable = Math.max(0, Math.floor(total / selectEvery) - selectClaimed)
+  return {
+    enabled: Boolean(cfg.pity.enabled),
+    totalDraws: total,
+    random: {
+      every: randomEvery,
+      rarity: pityRarityFor(cfg, 'random'),
+      available: randomAvailable,
+      claimed: randomClaimed,
+      progress: total % randomEvery,
+    },
+    select: {
+      every: selectEvery,
+      rarity: pityRarityFor(cfg, 'select'),
+      available: selectAvailable,
+      claimed: selectClaimed,
+      progress: total % selectEvery,
+    },
+    selectPool: pityPoolFor(cfg, speciesPool, 'select').map((sp) => speciesView(sp)),
   }
 }
 
@@ -2274,6 +2407,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       checkin,
       inventory,
       quizzes,
+      pity: await petPityView(db, me.id, cfg, speciesPool),
     })
   }
 
@@ -2489,6 +2623,67 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       total: items.length,
       collected: rows.filter((sp) => ownedMap.has(sp.id)).length,
       items,
+    })
+  }
+
+  /* ----- 抽卡保底领取 ----- */
+
+  if (path === '/pets/pity/claim-random' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    if (!cfg.pity.enabled) return fail('保底机制未开启', 400)
+    const pv = await petPityView(db, me.id, cfg, speciesPool)
+    if (pv.random.available < 1) return fail('保底抽数还不够，继续抽卡吧', 400)
+    const pool = pityPoolFor(cfg, speciesPool, 'random')
+    if (pool.length === 0) return fail('管理员还没有配置随机保底灵宠池', 400)
+    const owned = await countPets(db, me.id)
+    const slots = await slotsFor(db, me.id)
+    if (owned >= slots) return fail('灵宠小窝没有空位了，先解锁位置或放生一只', 400)
+    const species = pool[randomInt(0, pool.length - 1)]
+    const rarity = pityRarityFor(cfg, 'random')
+    const pet = await insertPet(db, me.id, rollSpecForPity(cfg, species, rarity), cfg)
+    await db
+      .prepare(
+        `INSERT INTO pet_pity_state (user_id, random_claimed, select_claimed, updated_at) VALUES (?, 1, 0, ?)
+         ON CONFLICT(user_id) DO UPDATE SET random_claimed = random_claimed + 1, updated_at = excluded.updated_at`,
+      )
+      .bind(me.id, nowIso())
+      .run()
+    return ok({
+      pet: petView(pet, cfg, spMap),
+      pity: await petPityView(db, me.id, cfg, speciesPool),
+    })
+  }
+
+  if (path === '/pets/pity/claim-select' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    if (!cfg.pity.enabled) return fail('保底机制未开启', 400)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const speciesId = String(body.speciesId ?? '')
+    const pv = await petPityView(db, me.id, cfg, speciesPool)
+    if (pv.select.available < 1) return fail('自选保底抽数还不够，继续抽卡吧', 400)
+    const pool = pityPoolFor(cfg, speciesPool, 'select')
+    const species = pool.find((sp) => sp.id === speciesId)
+    if (!species) return fail('这个灵宠不在自选保底池里', 400)
+    const owned = await countPets(db, me.id)
+    const slots = await slotsFor(db, me.id)
+    if (owned >= slots) return fail('灵宠小窝没有空位了，先解锁位置或放生一只', 400)
+    const rarity = pityRarityFor(cfg, 'select')
+    const pet = await insertPet(db, me.id, rollSpecForPity(cfg, species, rarity), cfg)
+    await db
+      .prepare(
+        `INSERT INTO pet_pity_state (user_id, random_claimed, select_claimed, updated_at) VALUES (?, 0, 1, ?)
+         ON CONFLICT(user_id) DO UPDATE SET select_claimed = select_claimed + 1, updated_at = excluded.updated_at`,
+      )
+      .bind(me.id, nowIso())
+      .run()
+    return ok({
+      pet: petView(pet, cfg, spMap),
+      pity: await petPityView(db, me.id, cfg, speciesPool),
     })
   }
 
@@ -2958,11 +3153,23 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       re.events.length > 0 &&
       randomFloat() < Math.max(0, Math.min(1, Number(re.chance) || 0))
     ) {
+      const cooldownMinutes = Math.max(0, Number(re.cooldownMinutes ?? 0))
+      let candidates = re.events.filter((ev0) => Math.max(0, Number(ev0.weight) || 0) > 0)
+      if (cooldownMinutes > 0 && candidates.length > 0) {
+        const since = new Date(Date.now() - cooldownMinutes * 60_000).toISOString()
+        const recent = await db
+          .prepare('SELECT DISTINCT event_id FROM pet_event_log WHERE pet_id = ? AND created_at > ?')
+          .bind(fresh.id, since)
+          .all<{ event_id: string }>()
+        const used = new Set(recent.map((r) => r.event_id))
+        candidates = candidates.filter((ev0) => !used.has(ev0.id))
+      }
+
       let totalWeight = 0
-      for (const ev0 of re.events) totalWeight += Math.max(0, Number(ev0.weight) || 0)
+      for (const ev0 of candidates) totalWeight += Math.max(0, Number(ev0.weight) || 0)
       let rollWeight = randomFloat() * totalWeight
       let picked: PetRandomEventDef | null = null
-      for (const ev0 of re.events) {
+      for (const ev0 of candidates) {
         const w = Math.max(0, Number(ev0.weight) || 0)
         if (rollWeight < w) {
           picked = ev0
@@ -2970,33 +3177,42 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
         }
         rollWeight -= w
       }
-      if (!picked) picked = re.events[0]
+      if (!picked && candidates.length > 0) picked = candidates[0]
 
-      if (picked.kind === 'quiz') {
-        const quizId = randomHex(8)
+      if (picked) {
         await db
           .prepare(
-            'INSERT INTO pet_random_quizzes (id, pet_id, user_id, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+            'INSERT INTO pet_event_log (id, pet_id, user_id, event_id, created_at) VALUES (?, ?, ?, ?, ?)',
           )
-          .bind(quizId, fresh.id, me.id, JSON.stringify(picked), nowIso())
+          .bind(randomHex(8), fresh.id, me.id, String(picked.id ?? ''), nowIso())
           .run()
-        eventPayload = {
-          type: 'quiz',
-          id: quizId,
-          petId: fresh.id,
-          name: picked.name,
-          text: picked.text,
-          options: Array.isArray(picked.options) ? picked.options : [],
-        }
-      } else if (picked.outcome) {
-        await addPetEffect(db, fresh, picked.outcome, picked.kind === 'debuff' ? 'debuff' : 'buff')
-        fresh = (await petById(db, fresh.id)) ?? fresh
-        eventPayload = {
-          type: 'effect',
-          name: picked.name,
-          kind: picked.kind,
-          text: picked.text,
-          effect: picked.outcome,
+
+        if (picked.kind === 'quiz') {
+          const quizId = randomHex(8)
+          await db
+            .prepare(
+              'INSERT INTO pet_random_quizzes (id, pet_id, user_id, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+            )
+            .bind(quizId, fresh.id, me.id, JSON.stringify(picked), nowIso())
+            .run()
+          eventPayload = {
+            type: 'quiz',
+            id: quizId,
+            petId: fresh.id,
+            name: picked.name,
+            text: picked.text,
+            options: Array.isArray(picked.options) ? picked.options : [],
+          }
+        } else if (picked.outcome) {
+          await addPetEffect(db, fresh, picked.outcome, picked.kind === 'debuff' ? 'debuff' : 'buff')
+          fresh = (await petById(db, fresh.id)) ?? fresh
+          eventPayload = {
+            type: 'effect',
+            name: picked.name,
+            kind: picked.kind,
+            text: picked.text,
+            effect: picked.outcome,
+          }
         }
       }
     }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { PetItemView } from '../../lib/api'
+import type { PetItemView, PetSpeciesAdmin } from '../../lib/api'
 import {
   FORM_LABEL,
   MOOD_LABEL,
@@ -245,6 +245,7 @@ export interface PetConfigEditorProps {
   configText: string
   onChange: (text: string) => void
   items: PetItemView[] | null
+  species: PetSpeciesAdmin[] | null
   saving: boolean
   onSave: () => void
   loading: boolean
@@ -254,6 +255,7 @@ export function PetConfigEditor({
   configText,
   onChange,
   items,
+  species,
   saving,
   onSave,
   loading,
@@ -327,7 +329,8 @@ export function PetConfigEditor({
     (e) =>
       e.path !== 'balanceVersion' &&
       !e.path.startsWith('checkin.') &&
-      !e.path.startsWith('randomEvents.'),
+      !e.path.startsWith('randomEvents.') &&
+      !e.path.startsWith('pity.'),
   )
   const groups: Record<string, Entry[]> = {}
   for (const e of entries) {
@@ -476,10 +479,77 @@ export function PetConfigEditor({
         </div>
       </Section>
 
+      <Section
+        title="抽卡保底"
+        hint="累计抽数来自已完成的抽取（单抽 1 次、十连 10 次）；达到后在抽卡页面领取。下方的可选灵宠不选=该品质的全部品种。"
+      >
+        <label className="pet-edit-checks">
+          <input
+            type="checkbox"
+            checked={Boolean(cfg.pity?.enabled)}
+            onChange={(e) => setPath('pity.enabled', e.target.checked)}
+          />{' '}
+          启用抽卡保底
+        </label>
+        <NumField
+          label="随机保底：每多少抽"
+          value={Number(cfg.pity?.randomEvery ?? 100)}
+          onCommit={(n) => setPath('pity.randomEvery', Math.max(1, Math.floor(n)))}
+        />
+        <label className="pet-edit-field">
+          <span>随机保底品质</span>
+          <select
+            className="input"
+            value={String(cfg.pity?.randomRarity ?? 'collection')}
+            onChange={(e) => setPath('pity.randomRarity', e.target.value)}
+          >
+            {RARITY_ORDER.map((r) => (
+              <option key={r} value={r}>
+                {RARITY_LABEL[r]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <NumField
+          label="自选保底：每多少抽"
+          value={Number(cfg.pity?.selectEvery ?? 150)}
+          onCommit={(n) => setPath('pity.selectEvery', Math.max(1, Math.floor(n)))}
+        />
+        <label className="pet-edit-field">
+          <span>自选保底品质</span>
+          <select
+            className="input"
+            value={String(cfg.pity?.selectRarity ?? 'collection')}
+            onChange={(e) => setPath('pity.selectRarity', e.target.value)}
+          >
+            {RARITY_ORDER.map((r) => (
+              <option key={r} value={r}>
+                {RARITY_LABEL[r]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </Section>
+
+      <SpeciesPoolPicker
+        title="随机保底可选灵宠（不选=该品质全部）"
+        ids={Array.isArray(cfg.pity?.randomSpeciesIds) ? cfg.pity.randomSpeciesIds : []}
+        species={species ?? []}
+        onChange={(ids) => setPath('pity.randomSpeciesIds', ids)}
+      />
+      <SpeciesPoolPicker
+        title="自选保底可选灵宠（不选=该品质全部）"
+        ids={Array.isArray(cfg.pity?.selectSpeciesIds) ? cfg.pity.selectSpeciesIds : []}
+        species={species ?? []}
+        onChange={(ids) => setPath('pity.selectSpeciesIds', ids)}
+      />
+
       <RandomEventsEditor
         chance={Number(cfg.randomEvents?.chance ?? 0)}
+        cooldownMinutes={Number(cfg.randomEvents?.cooldownMinutes ?? 0)}
         events={Array.isArray(cfg.randomEvents?.events) ? cfg.randomEvents.events : []}
         onChangeChance={(n) => setPath('randomEvents.chance', n)}
+        onChangeCooldownMinutes={(n) => setPath('randomEvents.cooldownMinutes', n)}
         onChangeEvents={(next) => setPath('randomEvents.events', next)}
       />
 
@@ -571,13 +641,17 @@ function OutcomeEditor({
 
 function RandomEventsEditor({
   chance,
+  cooldownMinutes,
   events,
   onChangeChance,
+  onChangeCooldownMinutes,
   onChangeEvents,
 }: {
   chance: number
+  cooldownMinutes: number
   events: RandomEventRow[]
   onChangeChance: (n: number) => void
+  onChangeCooldownMinutes: (n: number) => void
   onChangeEvents: (next: RandomEventRow[]) => void
 }) {
   const [openIdx, setOpenIdx] = useState<number | null>(null)
@@ -606,6 +680,11 @@ function RandomEventsEditor({
         hint="每次行动按概率触发，再按权重抽一个事件；点「编辑」展开内容。"
       >
         <NumField label="每次行动触发概率（0~1）" value={chance} onCommit={onChangeChance} />
+        <NumField
+          label="同一灵宠重复事件冷却（分钟，0=不限）"
+          value={cooldownMinutes}
+          onCommit={onChangeCooldownMinutes}
+        />
       </Section>
 
       <div className="pet-event-list">
@@ -738,5 +817,66 @@ function RandomEventsEditor({
         </button>
       </div>
     </>
+  )
+}
+
+
+function SpeciesPoolPicker({
+  title,
+  ids,
+  species,
+  onChange,
+}: {
+  title: string
+  ids: string[]
+  species: PetSpeciesAdmin[]
+  onChange: (ids: string[]) => void
+}) {
+  const [q, setQ] = useState('')
+  const active = species.filter((sp) => sp.active)
+  const query = q.trim().toLowerCase()
+  const shown = active.filter((sp) => !query || sp.name.toLowerCase().includes(query))
+
+  return (
+    <details className="pet-pity-picker">
+      <summary>
+        {title} · 已选 {ids.length > 0 ? `${ids.length} 只` : '默认'}
+      </summary>
+      <div className="pet-pity-picker__body">
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            className="input"
+            placeholder="搜索品种名"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          {ids.length > 0 ? (
+            <button type="button" className="linklike" onClick={() => onChange([])}>
+              清空（改用该品质全部）
+            </button>
+          ) : null}
+        </div>
+        <div className="pet-pity-picker__list">
+          {shown.map((sp) => (
+            <label key={sp.id} className="pet-pity-picker__item">
+              <input
+                type="checkbox"
+                checked={ids.includes(sp.id)}
+                onChange={(e) => {
+                  if (e.target.checked) onChange([...ids, sp.id])
+                  else onChange(ids.filter((x) => x !== sp.id))
+                }}
+              />{' '}
+              {sp.name}
+              <span className="t-caption faint">
+                {' '}
+                {sp.rarity ? RARITY_LABEL[sp.rarity] ?? sp.rarity : '通用'}
+              </span>
+            </label>
+          ))}
+          {shown.length === 0 ? <p className="t-caption faint">没有匹配的品种。</p> : null}
+        </div>
+      </div>
+    </details>
   )
 }

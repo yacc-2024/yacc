@@ -1522,3 +1522,70 @@
   justify-content: center;
   margin-top: 14px;
 }
+
+/* 图鉴：未拥有的灵宠灰罩/灰度，与已拥有形成对照 */
+.pet-codex-card:not(.pet-codex-card--owned) .pet-codex-art {
+  filter: grayscale(1) brightness(0.8);
+  opacity: 0.5;
+}
+.pet-codex-card:not(.pet-codex-card--owned) {
+  background: var(--control-bg);
+}
+.pet-codex-card:not(.pet-codex-card--owned) .pet-codex-name {
+  color: var(--text-2);
+}
+
+/* 抽卡保底卡 */
+.pet-pity {
+  margin-top: 10px;
+  padding: 12px;
+}
+.pet-pity__title {
+  font-weight: 700;
+  font-size: var(--fs-title3);
+  margin-bottom: 2px;
+}
+.pet-pity__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.pet-pity__row .btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--fs-tag);
+}
+
+/* 后台：抽卡保底品种池选择 */
+.pet-pity-picker {
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  padding: 10px 12px;
+}
+.pet-pity-picker summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pet-pity-picker__body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pet-pity-picker__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 10px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px 0;
+}
+.pet-pity-picker__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-caption);
+}

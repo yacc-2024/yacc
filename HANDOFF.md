@@ -352,3 +352,12 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - admin pet-species POST validation/save；admin Pets.tsx create + SpeciesEditForm 下拉
 - rollSpec 优先 species.gender（合法值），否则随机
 - pets 测试 77
+
+**图鉴排序/灰罩、复活提示、事件防重复、经验加速、抽卡保底（2026-12-27）**
+
+- Codex sort owned first; CSS grayscale unowned
+- PetDetail dead block revive button; Battle dead link
+- pet_event_log + randomEvents.cooldownMinutes 720; admin field; schema 2026-12-27a
+- earlyExpBoost 3 + ensurePetExpBoostV3 migration
+- pity config/state table/endpoints (/pets/pity/claim-random, claim-select), /pets/me pity, Draw pity card + sheet, admin PityEditor + SpeciesPoolPicker; api types
+- docs/pet-gacha-pool-plan.md; pets tests 79
