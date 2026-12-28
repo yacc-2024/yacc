@@ -834,6 +834,7 @@ export interface PetSpeciesAdmin {
   imageUrl: string | null
   rarity: string | null
   gender: string | null
+  baseLevel: number
   active: boolean
   sort: number
   hasImage: boolean
@@ -898,6 +899,28 @@ export interface PetPersonalBoardItem {
   petCount: number
 }
 
+export interface PetSpeciesGrant {
+  id: string
+  userId: string
+  userName: string
+  userUid: string
+  note: string
+  createdAt: string
+}
+
+export interface PetSpeciesGrantUser {
+  id: string
+  name: string
+  uid: string
+  verified: boolean
+}
+
+export interface PetSpeciesSubmitInfo {
+  canSubmit: boolean
+  grants: Array<{ id: string; note: string; createdAt: string }>
+  submissions: PetSpeciesAdmin[]
+}
+
 export interface PetPityTier {
   every: number
   rarity: string
@@ -942,6 +965,7 @@ export interface PetMeData {
   inventory: PetInventoryItem[]
   quizzes: PetQuiz[]
   pity: PetPityView
+  addGrantCount: number
   config: {
     gacha: {
       singleCost: number
@@ -2037,6 +2061,38 @@ export const api = {
 
   petsBattleView: (id: string) => call<PetBattleView>(`/pets/battles/${id}`),
 
+  petsSpeciesSubmitInfo: () => call<PetSpeciesSubmitInfo>('/pets/species-submit'),
+
+  petsSpeciesSubmit: (input: {
+    name: string
+    description: string
+    rarity: string
+    gender: string
+    baseLevel: number
+    image: { mime: string; content: string; name?: string }
+  }) =>
+    call<{ species: PetSpeciesAdmin }>('/pets/species-submit', {
+      method: 'POST',
+      body: input,
+    }),
+
+  adminPetSpeciesGrants: () => call<{ grants: PetSpeciesGrant[] }>('/admin/pet-species-grants'),
+
+  adminPetSpeciesGrantUsers: () =>
+    call<{ users: PetSpeciesGrantUser[] }>('/admin/pet-species-grants/users'),
+
+  createPetSpeciesGrant: (input: { userId: string; note?: string }) =>
+    call<{ grant: PetSpeciesGrant }>('/admin/pet-species-grants', {
+      method: 'POST',
+      body: input,
+    }),
+
+  revokePetSpeciesGrant: (id: string) =>
+    call<{ revoked: boolean }>(`/admin/pet-species-grants/${id}`, {
+      method: 'DELETE',
+      body: {},
+    }),
+
   petsShop: () => call<{ items: PetItemView[] }>('/pets/shop'),
 
   petsCodex: () =>
@@ -2149,6 +2205,7 @@ export const api = {
     sort?: number
     rarity?: string | null
     gender?: string | null
+    baseLevel?: number
   }) => call<{ species: PetSpeciesAdmin }>('/admin/pet-species', { method: 'POST', body: input }),
 
   uploadPetSpeciesImage: (id: string, payload: { mime: string; content: string; name?: string }) =>

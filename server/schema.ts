@@ -687,6 +687,8 @@ CREATE TABLE IF NOT EXISTS pet_species (
   image_url TEXT,
   rarity TEXT,
   gender TEXT,
+  base_level INTEGER NOT NULL DEFAULT 1,
+  submitted_by TEXT,
   description TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   sort INTEGER NOT NULL DEFAULT 0,
@@ -792,5 +794,15 @@ CREATE TABLE IF NOT EXISTS pet_pity_state (
   random_claimed INTEGER NOT NULL DEFAULT 0,
   select_claimed INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
+);
+
+-- 管理员给账号授予「提交新图鉴品种」的权限
+CREATE TABLE IF NOT EXISTS pet_species_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
 );
 `

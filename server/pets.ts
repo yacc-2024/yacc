@@ -518,6 +518,8 @@ export interface PetSpeciesRow {
   image_url: string | null
   rarity: string | null
   gender: string | null
+  base_level: number
+  submitted_by: string | null
   description: string
   active: number
   sort: number
@@ -546,6 +548,7 @@ function speciesView(sp: PetSpeciesRow | undefined) {
     description: sp.description,
     rarity: sp.rarity,
     gender: sp.gender ?? null,
+    baseLevel: Number(sp.base_level ?? 1),
     imageUrl: sp.image_key
       ? `/api/pet-species/${sp.id}/image?v=${encodeURIComponent(sp.updated_at)}`
       : sp.image_url ?? null,
@@ -829,6 +832,8 @@ interface PetSpec {
   hp: number
   intel: number
   speciesId?: string | null
+  /** 新品种可指定初始等级（默认 1） */
+  level?: number
 }
 
 const NAME_HEADS: Record<string, string[]> = {
@@ -883,6 +888,7 @@ function rollSpec(cfg: PetConfig, speciesPool: PetSpeciesRow[], minRarity?: PetR
     hp: randomInt(range.hp[0], range.hp[1]),
     intel: randomInt(range.intel[0], range.intel[1]),
     speciesId: species?.id ?? null,
+    level: Math.max(1, Math.floor(Number(species?.base_level ?? 1) || 1)),
   }
 }
 
@@ -897,13 +903,27 @@ async function insertPet(
   const now = nowIso()
   const energyMax = energyCapOf(cfg)
   const mood = rollMood(cfg)
-  const power = powerOf(spec, cfg)
+  const rarityCap = cfg.level.caps[spec.rarity as PetRarity] ?? 0
+  const wantedLevel = Math.max(1, Math.floor(Number(spec.level ?? 1) || 1))
+  const startLevel = rarityCap > 0 ? Math.min(wantedLevel, rarityCap) : wantedLevel
+  let startAtk = spec.atk
+  let startDef = spec.def
+  let startHp = spec.hp
+  let startIntel = spec.intel
+  for (let l = 1; l < startLevel; l += 1) {
+    const factor = 1 + l / 100
+    startAtk += round(spec.atk * cfg.level.growthRate * factor)
+    startDef += round(spec.def * cfg.level.growthRate * factor)
+    startHp += round(spec.hp * cfg.level.growthRate * factor)
+    startIntel += round(spec.intel * cfg.level.growthRate * factor)
+  }
+  const power = powerOf({ atk: startAtk, def: startDef, hp: startHp, intel: startIntel }, cfg)
   await db
     .prepare(
       `INSERT INTO pets (id, owner_id, species_id, name, gender, element, rarity, level, exp,
          atk, def, hp, intel, energy, energy_max, energy_at, mood, status, power,
          base_atk, base_def, base_hp, base_intel, shown, daily_date, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'alive', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'alive', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -913,10 +933,11 @@ async function insertPet(
       spec.gender,
       spec.element,
       spec.rarity,
-      spec.atk,
-      spec.def,
-      spec.hp,
-      spec.intel,
+      startLevel,
+      startAtk,
+      startDef,
+      startHp,
+      startIntel,
       energyMax,
       energyMax,
       now,
@@ -2106,6 +2127,7 @@ function rollSpecForPity(cfg: PetConfig, species: PetSpeciesRow, rarity: PetRari
     hp: randomInt(range.hp[0], range.hp[1]),
     intel: randomInt(range.intel[0], range.intel[1]),
     speciesId: species.id,
+    level: Math.max(1, Math.floor(Number(species.base_level ?? 1) || 1)),
   }
 }
 
@@ -2475,6 +2497,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     })
 
     const autoPityPets = await autoClaimRandomPity(db, me.id, cfg, speciesPool)
+    const addGrantCountRow = await db
+      .prepare('SELECT COUNT(*) AS n FROM pet_species_grants WHERE user_id = ? AND revoked_at IS NULL')
+      .bind(me.id)
+      .first<{ n: number }>()
 
     return ok({
       pets: [...pets, ...autoPityPets].map((p) => petView(p, cfg, spMap)),
@@ -2490,6 +2516,7 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       checkin,
       inventory,
       quizzes,
+      addGrantCount: Number(addGrantCountRow?.n ?? 0),
       pity: {
         ...(await petPityView(db, me.id, cfg, speciesPool)),
         autoGranted: autoPityPets.map((p) => petView(p, cfg, spMap)),
@@ -3812,6 +3839,209 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     return ok({ deleted: true })
   }
 
+  /* ----- 管理员：给账号授予「提交新图鉴品种」权限 ----- */
+
+  if (path === '/admin/pet-species-grants' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const rows = await db
+      .prepare(
+        `SELECT g.*, u.name AS user_name, u.uid AS user_uid
+         FROM pet_species_grants g JOIN users u ON u.id = g.user_id
+         WHERE g.revoked_at IS NULL ORDER BY g.created_at DESC LIMIT 200`,
+      )
+      .all<{
+        id: string
+        user_id: string
+        note: string
+        created_at: string
+        user_name: string
+        user_uid: number | null
+      }>()
+    return ok({
+      grants: rows.map((g) => ({
+        id: g.id,
+        userId: g.user_id,
+        userName: g.user_name,
+        userUid: formatUid(g.user_uid),
+        note: g.note,
+        createdAt: g.created_at,
+      })),
+    })
+  }
+
+  if (path === '/admin/pet-species-grants/users' && method === 'GET') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const rows = await db
+      .prepare('SELECT id, name, uid, verified FROM users ORDER BY uid ASC LIMIT 1000')
+      .all<{ id: string; name: string; uid: number | null; verified: number }>()
+    return ok({
+      users: rows.map((u) => ({
+        id: u.id,
+        name: u.name,
+        uid: formatUid(u.uid),
+        verified: u.verified === 1,
+      })),
+    })
+  }
+
+  if (path === '/admin/pet-species-grants' && method === 'POST') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const userId = String(body.userId ?? '')
+    const note = String(body.note ?? '').trim().slice(0, 60)
+    if (!userId) return fail('请选择要授权的账号')
+    const userRow = await db
+      .prepare('SELECT id, name, uid FROM users WHERE id = ?')
+      .bind(userId)
+      .first<{ id: string; name: string; uid: number | null }>()
+    if (!userRow) return fail('找不到这个账号', 404)
+    const exists = await db
+      .prepare('SELECT id FROM pet_species_grants WHERE user_id = ? AND revoked_at IS NULL LIMIT 1')
+      .bind(userId)
+      .first<{ id: string }>()
+    if (exists) return fail('这个账号已经有添加灵宠品种的权限了')
+    const id = randomHex(8)
+    const now = nowIso()
+    await db
+      .prepare(
+        'INSERT INTO pet_species_grants (id, user_id, note, created_by, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .bind(id, userId, note, me.id, now)
+      .run()
+    return ok({
+      grant: {
+        id,
+        userId,
+        userName: userRow.name,
+        userUid: formatUid(userRow.uid),
+        note,
+        createdAt: now,
+      },
+    })
+  }
+
+  const adminSpeciesGrantOne = /^\/admin\/pet-species-grants\/([a-z0-9]+)$/.exec(path)
+  if (adminSpeciesGrantOne && method === 'DELETE') {
+    if (!isAdmin) return fail('没有权限', 403)
+    if (!me || (me.role !== 'superadmin' && !me.perms.includes('content:publish'))) {
+      return fail('没有这个权限', 403)
+    }
+    await db
+      .prepare('UPDATE pet_species_grants SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+      .bind(nowIso(), adminSpeciesGrantOne[1])
+      .run()
+    return ok({ revoked: true })
+  }
+
+  /* ----- 被授权账号：提交新的图鉴品种 ----- */
+
+  if (path === '/pets/species-submit' && method === 'GET') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const grantRows = await db
+      .prepare(
+        'SELECT id, note, created_at FROM pet_species_grants WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC',
+      )
+      .bind(me.id)
+      .all<{ id: string; note: string; created_at: string }>()
+    const mine = await db
+      .prepare('SELECT * FROM pet_species WHERE submitted_by = ? ORDER BY created_at DESC')
+      .bind(me.id)
+      .all<PetSpeciesRow>()
+    return ok({
+      canSubmit: grantRows.length > 0,
+      grants: grantRows.map((g) => ({ id: g.id, note: g.note, createdAt: g.created_at })),
+      submissions: mine.map(speciesAdminView),
+    })
+  }
+
+  if (path === '/pets/species-submit' && method === 'POST') {
+    const denied = needVerified()
+    if (denied) return denied
+    if (!me) return fail('未登录', 401)
+    const grant = await db
+      .prepare('SELECT id FROM pet_species_grants WHERE user_id = ? AND revoked_at IS NULL LIMIT 1')
+      .bind(me.id)
+      .first<{ id: string }>()
+    if (!grant) return fail('没有添加灵宠品种的权限', 403)
+    const body = await readJson(request)
+    if (!body) return fail('请求格式不对')
+    const name = String(body.name ?? '').trim()
+    if (!name) return fail('品种名不能为空')
+    if (name.length > 20) return fail('品种名最多 20 个字')
+    const description = String(body.description ?? '').trim().slice(0, 120)
+    const rawRarity = String(body.rarity ?? '')
+    if (rawRarity !== '' && !RARITIES.includes(rawRarity as PetRarity)) {
+      return fail('稀有度不合法')
+    }
+    const rawGender = String(body.gender ?? '')
+    if (rawGender !== '' && !['female', 'male', 'neutral'].includes(rawGender)) {
+      return fail('性别不合法')
+    }
+    const baseLevel = Math.floor(Number(body.baseLevel ?? 1))
+    if (!Number.isFinite(baseLevel) || baseLevel < 1 || baseLevel > 1000) {
+      return fail('初始等级要是 1~1000 的整数')
+    }
+    const image = body.image as { mime?: unknown; content?: unknown; name?: unknown } | undefined
+    const mime = String(image?.mime ?? '').toLowerCase()
+    const content = String(image?.content ?? '')
+    if (!content) return fail('请上传灵宠图片')
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+      return fail('图片只支持 JPG、PNG 或 WebP')
+    }
+    const raw = Buffer.from(content, 'base64')
+    if (raw.length === 0) return fail('图片内容为空')
+    if (raw.length > 1_000_000) return fail('图片超过 1MB')
+
+    const id = randomHex(8)
+    const now = nowIso()
+    await db
+      .prepare(
+        `INSERT INTO pet_species (id, name, description, active, sort, rarity, gender, base_level, submitted_by, created_at, updated_at)
+         VALUES (?, ?, ?, 1, 0, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        name,
+        description,
+        rawRarity || null,
+        rawGender || null,
+        baseLevel,
+        me.id,
+        now,
+        now,
+      )
+      .run()
+    const storage = pickStorage(db)
+    const key = `pet-species:${id}`
+    await storage.put({
+      key,
+      data: raw,
+      mime,
+      name: String(image?.name ?? 'species').slice(0, 80),
+    })
+    await db
+      .prepare('UPDATE pet_species SET image_key = ?, updated_at = ? WHERE id = ?')
+      .bind(key, nowIso(), id)
+      .run()
+    const row = await db
+      .prepare('SELECT * FROM pet_species WHERE id = ?')
+      .bind(id)
+      .first<PetSpeciesRow>()
+    return ok({ species: speciesAdminView(row!) })
+  }
+
   /* ----- 管理员：品种管理 ----- */
 
   if (path === '/admin/pet-species' && method === 'GET') {
@@ -3844,6 +4074,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
       return fail('性别只能是雌/雄/中性或留空')
     }
     const genderValue = rawGender === undefined ? undefined : rawGender === '' ? null : rawGender
+    const rawBaseLevel = body.baseLevel === undefined ? undefined : Math.floor(Number(body.baseLevel))
+    if (rawBaseLevel !== undefined && (!Number.isFinite(rawBaseLevel) || rawBaseLevel < 1 || rawBaseLevel > 1000)) {
+      return fail('初始等级要是 1~1000 的整数')
+    }
     const now = nowIso()
 
     if (id) {
@@ -3875,10 +4109,10 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
     const newId = randomHex(8)
     await db
       .prepare(
-        `INSERT INTO pet_species (id, name, description, active, sort, rarity, gender, created_at, updated_at)
-         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pet_species (id, name, description, active, sort, rarity, gender, base_level, created_at, updated_at)
+         VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(newId, name, description, sort, rarityValue ?? null, genderValue ?? null, now, now)
+      .bind(newId, name, description, sort, rarityValue ?? null, genderValue ?? null, rawBaseLevel ?? 1, now, now)
       .run()
     const row = await db
       .prepare('SELECT * FROM pet_species WHERE id = ?')

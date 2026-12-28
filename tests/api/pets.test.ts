@@ -1535,6 +1535,83 @@ describe('灵宠：随机事件防重复', () => {
   })
 })
 
+const TINY_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+describe('灵宠：管理员授权提交新品种', () => {
+  it('授权后上传图片+资料制作新图鉴品种，进入抽卡池；撤销后不能提交', async () => {
+    const admin = await getAdmin()
+    const a = await registerVerified('投稿甲')
+    const before = await call('GET', '/pets/species-submit', undefined, a.token)
+    expect(before.body.data.canSubmit).toBe(false)
+
+    const denied = await call('POST', '/admin/pet-species-grants', { userId: a.id }, a.token)
+    expect(denied.status).toBe(403)
+
+    const granted = await call(
+      'POST',
+      '/admin/pet-species-grants',
+      { userId: a.id, note: '活动投稿' },
+      admin,
+    )
+    expect(granted.status).toBe(200)
+    const gid = granted.body.data.grant.id
+
+    const info = await call('GET', '/pets/species-submit', undefined, a.token)
+    expect(info.body.data.canSubmit).toBe(true)
+
+    const me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.addGrantCount).toBe(1)
+
+    const payload = {
+      name: '云霓灵鹿',
+      description: '投稿测试品种',
+      rarity: 'collection',
+      gender: 'female',
+      baseLevel: 30,
+      image: { mime: 'image/png', content: TINY_PNG, name: 'y.png' },
+    }
+    const submitted = await call('POST', '/pets/species-submit', payload, a.token)
+    expect(submitted.status).toBe(200)
+    const sp = submitted.body.data.species
+    expect(sp.name).toBe('云霓灵鹿')
+    expect(sp.rarity).toBe('collection')
+    expect(sp.gender).toBe('female')
+    expect(sp.baseLevel).toBe(30)
+    expect(sp.imageUrl).toBeTruthy()
+
+    const info2 = await call('GET', '/pets/species-submit', undefined, a.token)
+    expect(info2.body.data.submissions.length).toBe(1)
+
+    const codex = await call('GET', '/pets/codex')
+    expect(codex.body.data.items.some((it: any) => it.id === sp.id)).toBe(true)
+
+    // 抽卡池：把概率设为 100% collection，另一个账号领首只应抽到这个新品种
+    await call(
+      'POST',
+      '/admin/pets/config',
+      { config: { gacha: { rates: { common: 0, rare: 0, epic: 0, legend: 0, collection: 1 } } } },
+      admin,
+    )
+    const b = await registerVerified('抽中甲')
+    const petB = await claimStarter(b.token)
+    expect(petB.species.id).toBe(sp.id)
+    expect(petB.gender).toBe('female')
+    expect(petB.level).toBeGreaterThanOrEqual(30)
+
+    await call('DELETE', `/admin/pet-species-grants/${gid}`, {}, admin)
+    const after = await call(
+      'POST',
+      '/pets/species-submit',
+      { ...payload, name: '再试兽' },
+      a.token,
+    )
+    expect(after.status).toBe(403)
+    const info3 = await call('GET', '/pets/species-submit', undefined, a.token)
+    expect(info3.body.data.canSubmit).toBe(false)
+  })
+})
+
 describe('灵宠：同周重新发放天榜称号', () => {
   it('按新榜单重发：旧称号/展示/铭牌被清掉，新称号按新名次发', async () => {
     const a = await registerVerified('重发甲')

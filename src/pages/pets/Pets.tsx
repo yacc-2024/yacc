@@ -284,6 +284,11 @@ export function Pets() {
           <Link to="/pets/codex" className="card pet-link">
             灵宠图鉴
           </Link>
+          {(data.addGrantCount ?? 0) > 0 ? (
+            <Link to="/pets/grant-add" className="card pet-link">
+              添加灵宠品种（{data.addGrantCount}）
+            </Link>
+          ) : null}
         </div>
       </div>
     </>

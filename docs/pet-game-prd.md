@@ -1199,3 +1199,20 @@ v3 把 settings `pet_balance_version` 写成 `'3'` 后，下一次请求 v2 迁�
 - 迁移 `ensurePetPityCountReset`（settings `pet_pity_count_reset_v1`，ensureSchema 调用，一次）：
   设置 since = now → DELETE pet_pity_state → 写标记
 - 测试 pets API 79 → 80：历史抽卡不算、已领状态清零、重置后新抽卡从 0 累计
+
+## 46. 管理员授权其他账号“添加灵宠品种”（2026-12-27）
+
+- 新表 `pet_species_grants(id,user_id,note,created_by,created_at,revoked_at)`：管理员给账号授予「提交新图鉴品种」权限
+- 品种新列：`base_level INTEGER NOT NULL DEFAULT 1`（抽出时的初始等级）、`submitted_by`（投稿人）
+- 后台「灵宠管理」新增「授权添加」tab（需 content:publish）：搜索选择账号 + 备注 → 授予；
+  列表显示有效授权并可撤销；非管理员/无权限 403
+- 被授权人（灵宠主页出现「添加灵宠品种（N）」入口 → `/pets/grant-add`）：
+  - 上传图片（≤1MB，JPG/PNG/WebP；base64），填 名称 / 简介 / 稀有度 / 性别 / 初始等级(1~1000)
+  - 提交 `POST /pets/species-submit` → 新建 pet_species（active=1, submitted_by=me, image_key）→ 自动进图鉴池 + 抽卡池
+  - 页面列出自己提交过的品种
+  - `GET /pets/species-submit` 返回 canSubmit / grants / submissions
+- 抽卡：`rollSpec`/`rollSpecForPity` 的 PetSpec 带 level=species.base_level；`insertPet` 按成长公式把 1→初始等级的成长
+  计入四维（clamp 到品质等级上限），power 重算；新品种的性别/稀有度规则沿用原有逻辑
+- 管理后台品种新增/编辑也可填「初始等级」（baseLevel），保存校验 1~1000
+- `/pets/me` 新增 `addGrantCount`（当前有效权限数）
+- SCHEMA_VERSION → `2026-12-28a`；测试 pets API 80 → 81

@@ -103,6 +103,7 @@ const PetBattle = lazy(() => import('./pages/pets/Battle').then((m) => ({ defaul
 const PetShop = lazy(() => import('./pages/pets/Shop').then((m) => ({ default: m.PetShop })))
 const PetInventory = lazy(() => import('./pages/pets/Inventory').then((m) => ({ default: m.PetInventory })))
 const PetCodex = lazy(() => import('./pages/pets/Codex').then((m) => ({ default: m.PetCodex })))
+const PetGrantAdd = lazy(() => import('./pages/pets/GrantAdd').then((m) => ({ default: m.PetGrantAdd })))
 const PetsAdmin = lazy(() => import('./pages/admin/Pets').then((m) => ({ default: m.PetsAdmin })))
 
 /** 记住每个历史记录项的滚动位置，返回时还原 */
@@ -283,6 +284,7 @@ export function App() {
         <Route path="pets/shop" element={<PetShop />} />
         <Route path="pets/inventory" element={<PetInventory />} />
         <Route path="pets/codex" element={<PetCodex />} />
+        <Route path="pets/grant-add" element={<PetGrantAdd />} />
         <Route path="pets/battle/:id" element={<PetBattle />} />
         <Route path="pets/:id" element={<PetDetail />} />
         <Route path="legal" element={<LegalIndex />} />

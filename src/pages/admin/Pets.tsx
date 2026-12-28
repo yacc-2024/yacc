@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../../state/AppContext'
 import { NavBar, useConfirm } from '../../components/ui'
 import { Spinner, usePageRefresh } from '../../components/PullToRefresh'
-import { api, type AssetGrantRecord, type PetItemView, type PetSpeciesAdmin, type PetView } from '../../lib/api'
+import { api, type AssetGrantRecord, type PetItemView, type PetSpeciesAdmin, type PetSpeciesGrant, type PetSpeciesGrantUser, type PetView } from '../../lib/api'
 import { PetConfigEditor } from './PetConfigEditor'
 import { formatDateTime } from '../../lib/format'
 import { rarityLabel, formLabel } from '../pets/shared'
@@ -38,6 +38,7 @@ export function PetsAdmin() {
   const [spBusy, setSpBusy] = useState(false)
   const [spRarity, setSpRarity] = useState('')
   const [spGender, setSpGender] = useState('')
+  const [spBaseLevel, setSpBaseLevel] = useState('1')
   const [spSort, setSpSort] = useState('0')
   const [spFile, setSpFile] = useState<File | null>(null)
   const [spFileKey, setSpFileKey] = useState(0)
@@ -47,7 +48,7 @@ export function PetsAdmin() {
   const [spPage, setSpPage] = useState(0)
   const SP_PAGE_SIZE = 12
   const [items, setItems] = useState<PetItemView[] | null>(null)
-  const [tab, setTab] = useState<'species' | 'config' | 'pets' | 'grant' | 'items'>('species')
+  const [tab, setTab] = useState<'species' | 'config' | 'pets' | 'grant' | 'items' | 'addgrant'>('species')
 
   const PET_PAGE = 20
   const [petQueryInput, setPetQueryInput] = useState('')
@@ -181,6 +182,7 @@ export function PetsAdmin() {
         description: spDesc.trim(),
         rarity: spRarity || null,
         gender: spGender || null,
+        baseLevel: Math.max(1, Math.floor(Number(spBaseLevel) || 1)),
         sort: Number(spSort) || 0,
       })
       if (spFile) {
@@ -196,6 +198,7 @@ export function PetsAdmin() {
       setSpDesc('')
       setSpRarity('')
       setSpGender('')
+      setSpBaseLevel('1')
       setSpSort('0')
       setSpFile(null)
       setSpFileKey((k) => k + 1)
@@ -373,6 +376,7 @@ export function PetsAdmin() {
               ['pets', '全服灵宠'],
               ['grant', '全服发放'],
               ['items', '商店道具'],
+              ['addgrant', '授权添加'],
             ] as Array<[typeof tab, string]>
           ).map(([k, label]) => (
             <button
@@ -439,6 +443,16 @@ export function PetsAdmin() {
             <option value="male">固定为雄</option>
             <option value="neutral">固定为中性</option>
           </select>
+          <input
+            className="input"
+            type="number"
+            min={1}
+            max={1000}
+            placeholder="初始等级（默认 1）"
+            aria-label="初始等级"
+            value={spBaseLevel}
+            onChange={(e) => setSpBaseLevel(e.target.value)}
+          />
           <input
             className="input"
             type="number"
@@ -836,6 +850,7 @@ export function PetsAdmin() {
         ) : null}
 
         {tab === 'items' ? <PetItemAdmin items={items} onChanged={() => void load()} /> : null}
+        {tab === 'addgrant' ? <PetSpeciesGrantAdmin /> : null}
       </div>
     </>
   )
@@ -856,6 +871,7 @@ function SpeciesEditForm({
   const [description, setDescription] = useState(sp.description)
   const [rarity, setRarity] = useState(sp.rarity ?? '')
   const [gender, setGender] = useState(sp.gender ?? '')
+  const [baseLevel, setBaseLevel] = useState(String(sp.baseLevel ?? 1))
   const [sort, setSort] = useState(String(sp.sort))
   const [saving, setSaving] = useState(false)
 
@@ -873,6 +889,7 @@ function SpeciesEditForm({
         description: description.trim(),
         rarity: rarity || null,
         gender: gender || null,
+        baseLevel: Math.max(1, Math.floor(Number(baseLevel) || 1)),
         sort: Number(sort) || 0,
         active: sp.active,
       })
@@ -920,6 +937,17 @@ function SpeciesEditForm({
           <option value="male">雄</option>
           <option value="neutral">中性</option>
         </select>
+      </label>
+      <label className="pet-edit-field">
+        <span>初始等级（抽出时的等级）</span>
+        <input
+          className="input"
+          type="number"
+          min={1}
+          max={1000}
+          value={baseLevel}
+          onChange={(e) => setBaseLevel(e.target.value)}
+        />
       </label>
       <label className="pet-edit-field">
         <span>排序（越小越靠前）</span>
@@ -1191,6 +1219,179 @@ function PetItemAdmin({
                   删除
                 </button>
               </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+
+function PetSpeciesGrantAdmin() {
+  const { toast } = useApp()
+  const confirm = useConfirm()
+  const [grants, setGrants] = useState<PetSpeciesGrant[] | null>(null)
+  const [users, setUsers] = useState<PetSpeciesGrantUser[] | null>(null)
+  const [userQ, setUserQ] = useState('')
+  const [userId, setUserId] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const loadGrants = useCallback(async () => {
+    try {
+      const res = await api.adminPetSpeciesGrants()
+      setGrants(res.grants)
+    } catch (err) {
+      setGrants([])
+      toast(err instanceof Error ? err.message : '加载授权失败', 'error')
+    }
+  }, [toast])
+
+  useEffect(() => {
+    void loadGrants()
+  }, [loadGrants])
+
+  useEffect(() => {
+    api
+      .adminPetSpeciesGrantUsers()
+      .then((res) => setUsers(res.users))
+      .catch(() => setUsers([]))
+  }, [])
+
+  const q = userQ.trim().toLowerCase()
+  const filteredUsers = (users ?? []).filter(
+    (u) => !q || u.name.toLowerCase().includes(q) || u.uid.includes(q),
+  )
+
+  const grant = async () => {
+    if (!userId) {
+      toast('请选择要授权的账号', 'error')
+      return
+    }
+    setBusy(true)
+    try {
+      await api.createPetSpeciesGrant({ userId, note: note.trim() })
+      toast('已授予「添加灵宠品种」权限')
+      setUserId('')
+      setUserQ('')
+      setNote('')
+      await loadGrants()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '授权失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const revoke = async (g: PetSpeciesGrant) => {
+    const ok = await confirm({
+      title: `撤销「${g.userName}」的添加灵宠品种权限？`,
+      message: '撤销后对方不能再提交新的灵宠品种。已提交的品种和玩家已经抽到的灵宠不受影响。',
+      confirmText: '撤销权限',
+      danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      await api.revokePetSpeciesGrant(g.id)
+      toast('已撤销授权')
+      await loadGrants()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '撤销失败', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <h2 className="section__title" style={{ marginTop: 8 }}>
+        给其他账号授权添加灵宠
+      </h2>
+      <p className="t-caption faint" style={{ marginBottom: 10 }}>
+        管理员只授予权限；被授权人自己上传图片、填写名称 / 稀有度 / 性别 / 初始等级，
+        制作成一个新的「图鉴品种」，提交后立刻进入全服抽卡池和灵宠图鉴池。
+      </p>
+
+      <div className="card pet-item-form">
+        <div className="pet-edit-grid">
+          <label className="pet-edit-field">
+            <span>搜索账号（名字 / UID）</span>
+            <input
+              className="input"
+              value={userQ}
+              placeholder="例如：小鹿 / 20001"
+              onChange={(e) => setUserQ(e.target.value)}
+            />
+          </label>
+          <label className="pet-edit-field">
+            <span>要授权的账号</span>
+            <select
+              className="input"
+              value={userId}
+              onChange={(e) => setUserId(e.target.value)}
+              disabled={!users}
+            >
+              <option value="">{users ? '请选择账号' : '账号加载中…'}</option>
+              {filteredUsers.slice(0, 100).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}（{u.uid}）{u.verified ? ' · 认证' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="pet-edit-field">
+            <span>授权备注（可选）</span>
+            <input
+              className="input"
+              value={note}
+              maxLength={60}
+              placeholder="例如：活动投稿作者"
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() => void grant()}
+          >
+            {busy ? '授权中…' : '授予添加灵宠品种权限'}
+          </button>
+        </div>
+      </div>
+
+      <h3 className="section__title" style={{ marginTop: 18 }}>
+        有效的授权（{grants?.length ?? 0}）
+      </h3>
+      {grants === null ? (
+        <Spinner label="正在加载授权" />
+      ) : grants.length === 0 ? (
+        <p className="t-caption faint">还没有给任何账号授权。</p>
+      ) : (
+        <div className="list">
+          {grants.map((g) => (
+            <div key={g.id} className="list__row list__row--plain">
+              <span className="grow">
+                <span className="list__title" style={{ display: 'block' }}>
+                  {g.userName}
+                  <span className="t-caption faint"> {g.userUid}</span>
+                  {g.note ? ` · ${g.note}` : ''}
+                </span>
+                <span className="list__sub">{formatDateTime(g.createdAt)}</span>
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={busy}
+                onClick={() => void revoke(g)}
+              >
+                撤销
+              </button>
             </div>
           ))}
         </div>

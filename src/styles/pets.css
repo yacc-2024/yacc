@@ -1652,3 +1652,42 @@
 .home-nav-actions .nav__action {
   margin-right: 0;
 }
+
+/* 授权添加灵宠品种 */
+.pet-grant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.pet-grant-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.pet-grant-card__art {
+  width: 76px;
+  height: 76px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.pet-grant-card__art--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--control-bg);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.pet-grant-card__name {
+  font-weight: 700;
+  font-size: var(--fs-caption);
+  text-align: center;
+  word-break: break-all;
+}

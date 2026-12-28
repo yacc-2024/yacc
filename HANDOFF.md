@@ -374,3 +374,14 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - settings pet_pity_count_since 过滤 petPityTotalDraws（同时只统计 kind single/ten，排除 starter）
 - ensurePetPityCountReset migration: set since=now, delete pet_pity_state; pet_pity_count_reset_v1
 - pets 测试 80
+
+**授权提交新品种（2026-12-27）**
+
+- pet_species + base_level/submitted_by；pet_species_grants table；SCHEMA_VERSION 2026-12-28a
+- admin /admin/pet-species-grants (GET/POST/DELETE) + /users，guard prefix /admin/pet-species already covers
+- recipients: GET/POST /pets/species-submit (image base64, name/desc/rarity/gender/baseLevel); store via pickStorage key pet-species:<id>
+- insertPet supports spec.level -> growth from level1..startLevel; rollSpec/rollSpecForPity set level
+- UI: GrantAdd.tsx (upload form + my submissions), App route pets/grant-add, Pets home addGrantCount entry, admin Pets addgrant tab (PetSpeciesGrantAdmin)
+- admin species forms baseLevel fields + admin POST support
+- api types/methods added
+- pets tests 81
