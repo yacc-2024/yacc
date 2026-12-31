@@ -2180,6 +2180,9 @@ export const api = {
   adminUpdatePet: (id: string, patch: Record<string, unknown>) =>
     call<{ pet: PetView }>(`/admin/pets/${id}`, { method: 'POST', body: patch }),
 
+  adminReleasePet: (id: string) =>
+    call<{ released: boolean }>(`/admin/pets/${id}`, { method: 'DELETE', body: {} }),
+
   adminPetSpecies: () => call<{ items: PetSpeciesAdmin[] }>('/admin/pet-species'),
 
   adminGrants: () =>

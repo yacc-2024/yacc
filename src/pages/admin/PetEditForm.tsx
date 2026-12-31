@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type PetSpeciesAdmin, type PetView } from '../../lib/api'
 import { useApp } from '../../state/AppContext'
+import { useConfirm } from '../../components/ui'
 import {
   ELEMENT_LABEL,
   GENDER_LABEL,
@@ -72,6 +73,7 @@ export function PetEditForm({
   onSaved: () => void
 }) {
   const { toast } = useApp()
+  const confirm = useConfirm()
   const [d, setD] = useState<Draft>(() => draftOf(pet))
   const [saving, setSaving] = useState(false)
 
@@ -109,6 +111,39 @@ export function PetEditForm({
       onSaved()
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const revivePet = async () => {
+    setSaving(true)
+    try {
+      await api.adminUpdatePet(pet.id, { status: 'alive' })
+      toast(`已复活「${pet.name}」`)
+      onSaved()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '复活失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const releasePet = async () => {
+    const ok = await confirm({
+      title: `放生「${pet.name}」？`,
+      message: `将把这只灵宠从 ${pet.owner.name}（${pet.owner.uid}）的灵宠小窝中删除，无法恢复。`,
+      confirmText: '放生',
+      danger: true,
+    })
+    if (!ok) return
+    setSaving(true)
+    try {
+      await api.adminReleasePet(pet.id)
+      toast(`已放生「${pet.name}」`)
+      onSaved()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '放生失败', 'error')
     } finally {
       setSaving(false)
     }
@@ -238,9 +273,19 @@ export function PetEditForm({
         <span className="t-caption faint">战力：{pet.power} → 保存后自动按新数值重算</span>
       </div>
 
-      <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void save()}>
-        {saving ? '保存中…' : '保存这只灵宠的数值'}
-      </button>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void save()}>
+          {saving ? '保存中…' : '保存这只灵宠的数值'}
+        </button>
+        {pet.status === 'dead' ? (
+          <button type="button" className="btn btn--ghost" disabled={saving} onClick={() => void revivePet()}>
+            复活这只灵宠
+          </button>
+        ) : null}
+        <button type="button" className="btn btn--danger" disabled={saving} onClick={() => void releasePet()}>
+          管理员放生
+        </button>
+      </div>
     </div>
   )
 }

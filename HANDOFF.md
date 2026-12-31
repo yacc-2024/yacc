@@ -385,3 +385,10 @@ PRD：`docs/pet-game-prd.md`（规则、数据模型、接口、页面、测试�
 - admin species forms baseLevel fields + admin POST support
 - api types/methods added
 - pets tests 81
+
+**管理员管理他人灵宠（2026-12-31）**
+
+- server: DELETE /admin/pets/:id -> delete pet, require isAdmin
+- api.adminReleasePet; PetEditForm 加 useConfirm + revivePet (adminUpdatePet status alive) + releasePet 按钮
+- admin list description 补管理员复活放生
+- pets 测试 82

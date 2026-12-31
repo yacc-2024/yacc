@@ -4243,6 +4243,13 @@ export async function handlePetRoutes(input: PetRouteInput): Promise<Response | 
   }
 
   const adminPetMatch = /^\/admin\/pets\/([a-z0-9]+)$/.exec(path)
+  if (adminPetMatch && method === 'DELETE') {
+    if (!isAdmin) return fail('没有权限', 403)
+    const pet = await petById(db, adminPetMatch[1])
+    if (!pet) return fail('找不到这只灵宠', 404)
+    await db.prepare('DELETE FROM pets WHERE id = ?').bind(pet.id).run()
+    return ok({ released: true })
+  }
   if (adminPetMatch && method === 'POST') {
     if (!isAdmin) return fail('没有权限', 403)
     const body = await readJson(request)

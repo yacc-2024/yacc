@@ -777,6 +777,7 @@ export function PetsAdmin() {
         <p className="t-caption faint" style={{ marginBottom: 8 }}>
           每只灵宠都能点「展开调整」直接改数值：等级、经验、攻击、防御、血量、智力、精力、心情、状态、
           稀有度、元素、性别、品种、成长基准、封神… 保存后战力按新数值自动重算。
+          管理员还可以复活死亡灵宠，或「管理员放生」（从玩家小窝删除，不可恢复）。
         </p>
         <form className="pet-admin-search" onSubmit={submitPetSearch}>
           <input

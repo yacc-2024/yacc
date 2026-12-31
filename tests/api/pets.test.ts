@@ -1538,6 +1538,32 @@ describe('灵宠：随机事件防重复', () => {
 const TINY_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 
+describe('管理员：管理他人灵宠（复活 / 放生）', () => {
+  it('管理员可复活他人的死亡灵宠并放生；普通用户不能放生', async () => {
+    const a = await registerVerified('管理甲')
+    const pet = await claimStarter(a.token)
+    const admin = await getAdmin()
+
+    await call('POST', `/admin/pets/${pet.id}`, { status: 'dead' }, admin)
+    let me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pets.find((p: any) => p.id === pet.id).status).toBe('dead')
+
+    const revived = await call('POST', `/admin/pets/${pet.id}`, { status: 'alive' }, admin)
+    expect(revived.status).toBe(200)
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pets.find((p: any) => p.id === pet.id).status).toBe('alive')
+
+    const denied = await call('DELETE', `/admin/pets/${pet.id}`, {}, a.token)
+    expect(denied.status).toBe(403)
+
+    const released = await call('DELETE', `/admin/pets/${pet.id}`, {}, admin)
+    expect(released.status).toBe(200)
+    expect(released.body.data.released).toBe(true)
+    me = await call('GET', '/pets/me', undefined, a.token)
+    expect(me.body.data.pets.some((p: any) => p.id === pet.id)).toBe(false)
+  })
+})
+
 describe('灵宠：管理员授权提交新品种', () => {
   it('授权后上传图片+资料制作新图鉴品种，进入抽卡池；撤销后不能提交', async () => {
     const admin = await getAdmin()
